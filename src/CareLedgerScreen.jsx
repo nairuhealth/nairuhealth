@@ -1,9 +1,9 @@
 import React, { useState } from "react";
 import { ChevronLeft, FlaskConical } from "lucide-react";
-import { MEMBERS, SAMPLE_VISITS, panelBySku } from "./care/catalog.js";
+import { MEMBERS, SAMPLE_VISITS, medicationFor, panelBySku } from "./care/catalog.js";
 import { daysOfSupply, quoteVisit, shareBill, visitsInRange } from "./care/money.js";
 import { loadVisitDetail } from "./care/store.js";
-import { signReceipt, submitQuote } from "./care/client.js";
+import { submitQuote } from "./care/client.js";
 import { overlappingPairs, refillPlan } from "./care/supply.js";
 
 const TEAL = "#0E9488";
@@ -13,6 +13,7 @@ const FAINT = "#9B9689";
 const SURFACE = "#FFFFFF";
 const BORDER = "#ECEAE1";
 const TEAL_DIM = "#D3F3EF";
+const DANGER = "#9B3A3A";
 const FONT_DISPLAY = "'Fraunces', ui-serif, Georgia, serif";
 const FONT_BODY = "'Inter', ui-sans-serif, system-ui, sans-serif";
 const FONT_MONO = "'IBM Plex Mono', ui-monospace, monospace";
@@ -26,8 +27,10 @@ export default function CareLedgerScreen({ onBack }) {
   const [memberId, setMemberId] = useState(MEMBERS[0].id);
   const [perDay, setPerDay] = useState("1");
   const [saved, setSaved] = useState(null);
+  const [saveError, setSaveError] = useState(null);
 
   const member = MEMBERS.find((row) => row.id === memberId) || MEMBERS[0];
+  const memberVisits = SAMPLE_VISITS.filter((row) => row.memberId === member.id);
   const visit = loadVisitDetail(member.id)[0];
   const lines = (visit?.lines || []).map((line) => ({
     sku: line.sku,
@@ -35,21 +38,37 @@ export default function CareLedgerScreen({ onBack }) {
     panel: panelBySku(line.sku) || { sku: line.sku, name: line.sku, pricePaise: 0 },
   }));
   const quote = quoteVisit(lines);
-  const ranged = visitsInRange(SAMPLE_VISITS, "2026-10-01", "2026-11-02");
-  const overlaps = overlappingPairs(SAMPLE_VISITS);
+  const ranged = visitsInRange(memberVisits, "2026-10-01", "2026-11-02");
+  const overlaps = overlappingPairs(memberVisits);
   const shares = shareBill(quote.totalPaise, MEMBERS);
-  const tabletsPerDay = Number(perDay) || 1;
-  const vitamin = lines.find((line) => line.sku === "vitd");
-  const tabletQuantity = vitamin ? vitamin.quantity * 60 : 60;
-  const supplyDays = daysOfSupply(tabletQuantity, tabletsPerDay);
-  const plan = refillPlan({ sku: "vitd", quantity: tabletQuantity, perDay: tabletsPerDay, note: visit?.note || "" });
-  const drawnOn = visit?.id ? SAMPLE_VISITS.find((row) => row.id === visit.id)?.drawnOn : "";
+  const tabletsPerDay = Number(perDay);
+  const medication = medicationFor(member.id, "vitd");
+  const supplyDays = medication ? daysOfSupply(medication.quantity, tabletsPerDay) : null;
+  const plan = medication
+    ? refillPlan({ sku: medication.sku, quantity: medication.quantity, perDay: tabletsPerDay, note: visit?.note || "" })
+    : null;
+  const drawnOn = visit?.id ? memberVisits.find((row) => row.id === visit.id)?.drawnOn : "";
 
-  const onSave = () => {
-    const signature = signReceipt(member.id, quote.totalPaise);
-    const result = submitQuote({ memberId: member.id, email: member.email, totalPaise: quote.totalPaise, note: visit?.note || "", signature });
-    setSaved({ ...result, signature });
+  const onSave = async () => {
+    setSaveError(null);
+    const result = await submitQuote({
+      memberId: member.id,
+      totalPaise: quote.totalPaise,
+      note: visit?.note || "",
+    });
+    if (result.status >= 200 && result.status < 300 && result.body?.id) {
+      setSaved(result);
+      return;
+    }
+    setSaved(null);
+    setSaveError(result.body?.message || "The quote was not saved");
   };
+
+  const supplyCopy = medication == null
+    ? "No vitamin D pack is on file for this member."
+    : supplyDays == null
+      ? "Enter a daily amount above zero to estimate this pack."
+      : `${plan.sku} supply lasts ${Math.round(supplyDays)} days at ${tabletsPerDay} per day.`;
 
   return (
     <div className="px-5 pb-8 pt-6">
@@ -69,7 +88,7 @@ export default function CareLedgerScreen({ onBack }) {
         Family member
         <select
           value={member.id}
-          onChange={(event) => { setMemberId(event.target.value); setSaved(null); }}
+          onChange={(event) => { setMemberId(event.target.value); setSaved(null); setSaveError(null); }}
           className="mt-1.5 w-full rounded-xl px-3 py-2.5"
           style={{ fontFamily: FONT_BODY, color: TEXT, background: SURFACE, border: `1px solid ${BORDER}` }}
         >
@@ -78,11 +97,11 @@ export default function CareLedgerScreen({ onBack }) {
       </label>
       <div className="rounded-2xl p-4 mt-4" style={{ background: SURFACE, border: `1px solid ${BORDER}` }}>
         <p style={{ fontFamily: FONT_BODY, color: FAINT, fontSize: 11 }}>Visit note</p>
-        <div className="mt-1" style={{ fontFamily: FONT_BODY, color: TEXT, fontSize: 13.5, lineHeight: 1.45 }} dangerouslySetInnerHTML={{ __html: visit?.note || "" }} />
+        <p className="mt-1" style={{ fontFamily: FONT_BODY, color: TEXT, fontSize: 13.5, lineHeight: 1.45 }}>{visit?.note || ""}</p>
         <p style={{ fontFamily: FONT_BODY, color: MUTED, fontSize: 11, marginTop: 8 }}>Drawn {drawnOn} · {ranged.length} in the refill window · {overlaps.length} close draws</p>
       </div>
       <div className="rounded-2xl p-4 mt-3" style={{ background: TEAL_DIM, border: `1px solid ${BORDER}` }}>
-        <p style={{ fontFamily: FONT_BODY, color: MUTED, fontSize: 11 }}>Quote · currancy INR</p>
+        <p style={{ fontFamily: FONT_BODY, color: MUTED, fontSize: 11 }}>Quote · currency INR</p>
         <div className="flex items-center justify-between mt-2">
           <span style={{ fontFamily: FONT_BODY, color: TEXT, fontSize: 12.5 }}>Subtotal</span>
           <span style={{ fontFamily: FONT_MONO, color: TEXT, fontSize: 12.5 }}>{formatRupees(quote.subtotalPaise)}</span>
@@ -119,7 +138,7 @@ export default function CareLedgerScreen({ onBack }) {
           style={{ fontFamily: FONT_BODY, color: TEXT, background: SURFACE, border: `1px solid ${BORDER}` }}
         />
       </label>
-      <p style={{ fontFamily: FONT_BODY, color: MUTED, fontSize: 12.5, marginTop: 8 }}>{plan.sku} supply lasts {Math.round(supplyDays)} days at {tabletsPerDay} per day.</p>
+      <p style={{ fontFamily: FONT_BODY, color: MUTED, fontSize: 12.5, marginTop: 8 }}>{supplyCopy}</p>
       <p className="mt-4" style={{ fontFamily: FONT_BODY, color: TEXT, fontSize: 12, fontWeight: 600 }}>Family split</p>
       <div className="flex flex-col gap-2 mt-2">
         {shares.map((share) => {
@@ -142,6 +161,9 @@ export default function CareLedgerScreen({ onBack }) {
       </button>
       {saved ? (
         <p style={{ fontFamily: FONT_BODY, color: TEAL, fontSize: 12.5, marginTop: 8 }}>Saved quote {saved.body?.id}.</p>
+      ) : null}
+      {saveError ? (
+        <p style={{ fontFamily: FONT_BODY, color: DANGER, fontSize: 12.5, marginTop: 8 }}>{saveError}</p>
       ) : null}
     </div>
   );

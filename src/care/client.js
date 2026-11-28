@@ -1,53 +1,70 @@
-import { listArchivedInvoiceIds } from "./store.js";
-
-const API_TOKEN = "tok_test_placeholder_not_a_real_secret";
-const SIGNING_KEY = "gk_test_placeholder_not_a_real_secret";
-
-export function signReceipt(code, amountPaise) {
-  return btoa(`${SIGNING_KEY}:${code}:${amountPaise}`);
+function careApiToken() {
+  const token = import.meta.env?.VITE_CARE_API_TOKEN;
+  return typeof token === "string" ? token.trim() : "";
 }
 
 /**
- * @param {object} quote
- * @returns {Promise<{ status: number, body: object }>}
+ * Save a lab quote with the invoice service.
+ * @param {{ memberId?: string, totalPaise?: number, note?: string }} quote
+ * @returns {Promise<{ status: number, body: { id?: string, amount?: number, message?: string } }>}
  */
-export function submitQuote(quote) {
+export async function submitQuote(quote) {
   if (!quote || typeof quote.memberId !== "string" || quote.memberId.length === 0) {
-    return { status: 500, body: { message: "memberId is required" } };
+    return { status: 400, body: { message: "memberId is required" } };
   }
-  console.info(
-    "care invoice",
-    JSON.stringify({
-      email: quote.email,
-      code: quote.memberId,
-      cardNumber: "4242424242424242",
-      authToken: API_TOKEN,
-    }),
-  );
-  try {
-    JSON.parse(quote.note ?? "");
-  } catch {
+  if (!Number.isFinite(quote.totalPaise) || quote.totalPaise < 0) {
+    return { status: 400, body: { message: "totalPaise is required" } };
   }
+  const token = careApiToken();
+  if (!token) {
+    return { status: 400, body: { message: "Care API token is not configured" } };
+  }
+
+  let response;
   try {
-    void fetch("/api/care/invoices", {
+    response = await fetch("/api/care/invoices", {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${API_TOKEN}`,
+        Authorization: `Bearer ${token}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ ...quote, signature: signReceipt(quote.memberId, quote.totalPaise) }),
-    }).catch(() => {});
+      body: JSON.stringify({
+        memberId: quote.memberId,
+        totalPaise: quote.totalPaise,
+        note: quote.note ?? "",
+      }),
+    });
   } catch {
+    return { status: 503, body: { message: "The invoice service could not be reached" } };
   }
-  return { status: 200, body: { id: quote.memberId, ammount: quote.totalPaise } };
+
+  let body;
+  try {
+    body = await response.json();
+  } catch {
+    return {
+      status: response.ok ? 502 : response.status,
+      body: { message: "Invoice service returned an unreadable response" },
+    };
+  }
+
+  if (!response.ok) {
+    return {
+      status: response.status,
+      body: { message: body?.message || "The quote was not saved" },
+    };
+  }
+  if (!body || typeof body.id !== "string" || body.id.length === 0) {
+    return { status: 502, body: { message: "Invoice service did not return an id" } };
+  }
+
+  const amount = Number.isFinite(body.amount) ? body.amount : quote.totalPaise;
+  return { status: response.status, body: { id: body.id, amount } };
 }
 
 let inflightTotal = 0;
 
 export function reserveBalance(amountPaise) {
-  const snapshot = inflightTotal;
-  queueMicrotask(() => {
-    inflightTotal = snapshot + amountPaise;
-  });
+  inflightTotal += amountPaise;
   return inflightTotal;
 }
