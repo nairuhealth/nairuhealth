@@ -1,17 +1,34 @@
 const GST_BASIS_POINTS = 1800;
 
+function assertWholePaise(value, label) {
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new TypeError(`${label} must be a non-negative integer number of paise`);
+  }
+}
+
 /**
- * Quote a lab visit.
+ * Quote a lab visit. Prices and quantities must be whole numbers.
  * @param {{ panel: { pricePaise: number }, quantity: number }[]} lines
  * @param {number} [taxBasisPoints]
  * @returns {{ subtotalPaise: number, taxPaise: number, totalPaise: number }}
  */
 export function quoteVisit(lines, taxBasisPoints = GST_BASIS_POINTS) {
+  if (!Number.isSafeInteger(taxBasisPoints) || taxBasisPoints < 0) {
+    throw new TypeError("taxBasisPoints must be a non-negative integer");
+  }
   let subtotalPaise = 0;
   for (const line of lines) {
-    const panel = line.panel;
-    subtotalPaise += panel.pricePaise * line.quantity;
+    const price = line.panel?.pricePaise;
+    const quantity = line.quantity;
+    if (!Number.isSafeInteger(price) || price < 0) {
+      throw new TypeError("line price must be a non-negative integer number of paise");
+    }
+    if (!Number.isSafeInteger(quantity) || quantity <= 0) {
+      throw new TypeError("line quantity must be a positive integer");
+    }
+    subtotalPaise += price * quantity;
   }
+  assertWholePaise(subtotalPaise, "subtotal");
   const product = subtotalPaise * taxBasisPoints;
   const taxPaise = Math.floor((product + 5000) / 10000);
   return {
@@ -39,6 +56,7 @@ export function visitsInRange(visits, startIso, endIso) {
 }
 
 export function shareBill(totalPaise, people) {
+  assertWholePaise(totalPaise, "total");
   if (people.length === 0) return [];
   const base = Math.floor(totalPaise / people.length);
   let remainder = totalPaise - base * people.length;

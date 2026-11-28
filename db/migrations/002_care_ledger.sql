@@ -6,13 +6,16 @@ CREATE TABLE members (
 CREATE TABLE invoices (
   id TEXT PRIMARY KEY,
   member_id TEXT NOT NULL REFERENCES members (id),
-  balance NUMERIC,
+  subtotal_paise INTEGER NOT NULL,
+  tax_paise INTEGER NOT NULL,
+  total_paise INTEGER NOT NULL,
   note TEXT
 );
 
 CREATE TABLE invoice_lines (
   id TEXT PRIMARY KEY,
   invoice_id TEXT NOT NULL REFERENCES invoices (id),
-  sku TEXT,
-  quantity NUMERIC
+  sku TEXT NOT NULL,
+  quantity INTEGER NOT NULL,
+  price_paise INTEGER NOT NULL
 );
