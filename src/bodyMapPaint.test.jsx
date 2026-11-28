@@ -200,6 +200,82 @@ test("a held connector press across a resize opens the system under the pointer"
   dom.window.close();
 });
 
+test("a drag that returns to its screen point after a resize does not open the system", async () => {
+  const dom = installDom();
+  let width = 480;
+  let originX = 0;
+  let originY = 0;
+  let observer = null;
+  dom.window.SVGElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.tagName.toLowerCase() === "svg") {
+      return { x: 0, y: 0, top: 0, left: 0, right: width, bottom: 300, width, height: 300, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; observer = this; }
+    observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(<BodySystemMap memberId="appa" onSystemClick={(key) => opened.push(key)} />);
+  });
+  const svg = document.querySelector("svg");
+  svg.createSVGPoint = () => ({
+    x: 0,
+    y: 0,
+    matrixTransform() { return { x: this.x + originX, y: this.y + originY }; },
+  });
+  svg.getScreenCTM = () => ({ inverse() { return {}; } });
+  const vision = document.querySelector('line[data-connector-key="vision"]');
+  const marker = document.querySelector('circle[data-marker-key="vision"]');
+  const at = (type, x, y) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: x, clientY: y, pointerId: 1, isPrimary: true,
+  });
+  const resizeOffScreenPoint = (x, y) => {
+    width = 320;
+    originX = -x;
+    originY = -y;
+    observer.callback([{ target: svg, contentRect: svg.getBoundingClientRect() }]);
+  };
+  await act(async () => {
+    vision.dispatchEvent(at("pointerdown", 280, 40));
+    dom.window.dispatchEvent(at("pointermove", 20, 300));
+    dom.window.dispatchEvent(at("pointermove", 280, 40));
+    resizeOffScreenPoint(280, 40);
+    dom.window.dispatchEvent(at("pointerup", 280, 40));
+  });
+  assert.deepEqual(opened, [], "a drag back to the same screen point misses the connector after the map moves");
+
+  originX = 0;
+  originY = 0;
+  width = 480;
+  await act(async () => {
+    marker.dispatchEvent(at("pointerdown", 192, 38));
+    dom.window.dispatchEvent(at("pointermove", 20, 300));
+    dom.window.dispatchEvent(at("pointermove", 192, 38));
+    resizeOffScreenPoint(192, 38);
+    dom.window.dispatchEvent(at("pointerup", 192, 38));
+  });
+  assert.deepEqual(opened, [], "a drag back to the same screen point misses the marker after the map moves");
+
+  originX = 0;
+  originY = 0;
+  width = 480;
+  await act(async () => {
+    vision.dispatchEvent(at("pointerdown", 280, 40));
+    resizeOffScreenPoint(280, 40);
+    dom.window.dispatchEvent(at("pointerup", 280, 40));
+  });
+  assert.deepEqual(opened, ["vision"], "a press that never moves still opens the connector after the map moves");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("a connector scroll that returns, or a release past the map edge, does not open it", async () => {
   const dom = installDom();
   dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {

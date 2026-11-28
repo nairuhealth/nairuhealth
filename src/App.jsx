@@ -3604,6 +3604,7 @@ export function BodySystemMap({ memberId, onSystemClick }) {
         unwatch: () => {},
         hit,
         pointerId: event.pointerId,
+        moved: false,
       };
       if (scroller) {
         state.unwatch = subscribeScrollerScroll(scroller, () => {
@@ -3642,7 +3643,7 @@ export function BodySystemMap({ memberId, onSystemClick }) {
         return;
       }
       const hasPoint = Number.isFinite(event.clientX) && Number.isFinite(event.clientY);
-      const stationary = !hasPoint || (event.clientX === state.x && event.clientY === state.y);
+      const stationary = !state.moved && (!hasPoint || (event.clientX === state.x && event.clientY === state.y));
       const releasePoint = svgLocalPoint(svg, event);
       const stillOnShape = stationary || selectionContainsPoint(state, releasePoint);
       const inView = !hasPoint || releaseOnVisibleSvg(svg, event);
@@ -3655,6 +3656,12 @@ export function BodySystemMap({ memberId, onSystemClick }) {
       if (event.type === "pointercancel" || (event.button != null && event.button !== 0) || !stillOnShape || !inView || scrolled || !stillMounted || !state.key) return;
       openResolved(state.key);
     };
+    const onMove = (event) => {
+      const state = presses.get(pressKeyOf(event));
+      if (!state || state.moved) return;
+      if (!Number.isFinite(event.clientX) || !Number.isFinite(event.clientY)) return;
+      if (event.clientX !== state.x || event.clientY !== state.y) state.moved = true;
+    };
     const interruptDiagram = () => {
       presses.forEach((state) => {
         state.cancelled = true;
@@ -3664,6 +3671,7 @@ export function BodySystemMap({ memberId, onSystemClick }) {
     };
     pressInterrupts.add(interruptDiagram);
     svg.addEventListener("pointerdown", onDown);
+    window.addEventListener("pointermove", onMove, true);
     window.addEventListener("pointerup", onUp, true);
     window.addEventListener("pointercancel", onUp, true);
     return () => {
@@ -3675,6 +3683,7 @@ export function BodySystemMap({ memberId, onSystemClick }) {
       [...interruptedClicks.keys()].forEach((key) => dropInterruptedClick(key));
       pressInterrupts.delete(interruptDiagram);
       svg.removeEventListener("pointerdown", onDown);
+      window.removeEventListener("pointermove", onMove, true);
       window.removeEventListener("pointerup", onUp, true);
       window.removeEventListener("pointercancel", onUp, true);
     };
