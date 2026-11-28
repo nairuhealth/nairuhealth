@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { interpretSaveResult } from "./client.js";
-import { fullSupplyDays, overlappingPairs, refillPlan } from "./supply.js";
+import { fullSupplyDays, overlappingPairs, refillPlan, rememberSaveRequest } from "./supply.js";
 
 describe("refill planning", () => {
   it("counts each close draw once", () => {
@@ -26,6 +26,16 @@ describe("refill planning", () => {
 
   it("counts only full days the pack can cover", () => {
     expect(fullSupplyDays(8, 3)).toBe(2);
+    expect(fullSupplyDays(8, 1e-308)).toBeNull();
+  });
+
+  it("reuses one request id until the save outcome is known", () => {
+    const first = rememberSaveRequest(null, "m_yathi|vitd", null);
+    const retry = rememberSaveRequest(first, "m_yathi|vitd", "unknown");
+    expect(retry.id).toBe(first.id);
+    const done = rememberSaveRequest(retry, "m_yathi|vitd", "accepted");
+    const again = rememberSaveRequest(done, "m_yathi|vitd", null);
+    expect(again.id).not.toBe(first.id);
   });
 });
 
