@@ -1212,6 +1212,25 @@ test("closing a system detail leaves the page still while a finger is on the she
   });
   assert.ok(scroller.scrollTop > 0, "the opener reveals after the sheet pointer is cancelled");
 
+  scroller.scrollTop = 0;
+  await act(async () => {
+    vision.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const held = document.querySelector("[role='dialog']");
+  const heldControl = held.querySelector("button, [data-modal-scroll]") || held;
+  const detachDuringCancel = () => {
+    document.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  };
+  dom.window.addEventListener("pointercancel", detachDuringCancel, true);
+  await act(async () => {
+    heldControl.dispatchEvent(pointerEvent(dom, "pointerdown", 9));
+    heldControl.dispatchEvent(pointerEvent(dom, "pointercancel", 9));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  dom.window.removeEventListener("pointercancel", detachDuringCancel, true);
+  assert.equal(heldControl.isConnected, false, "the sheet is gone when the cancel is delivered");
+  assert.ok(scroller.scrollTop > 0, "a pointercancel on the removed sheet releases the page");
+
   await act(async () => {
     root.unmount();
   });
@@ -1571,6 +1590,108 @@ test("scrolling away and back under a held pointer does not open the label", asy
     vision.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true, detail: 1, clientX: 250, clientY: 50 }));
   });
   assert.deepEqual(opened, [], "a scroll that returns to the start does not open the label");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("a coalesced scroll notification still cancels a held label", async () => {
+  const dom = installDom();
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: 0, top: 0, left: 0, right: 480, bottom: 300, width: 480, height: 300, toJSON() { return this; },
+  });
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.hasAttribute("data-app-scroll")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: 300, width: 320, height: 300, toJSON() { return this; } };
+    }
+    if (this.tagName === "BUTTON" && this.getAttribute("data-system-key") === "vision") {
+      return { x: 220, y: 40, top: 40, left: 220, right: 300, bottom: 64, width: 80, height: 24, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="member" onVoice={() => {}}>
+        <BodySystemMap memberId="appa" onSystemClick={(key) => opened.push(key)} />
+      </ScrollAndVoice>,
+    );
+  });
+  const vision = document.querySelector('button[data-system-key="vision"]');
+  const scroller = document.querySelector("[data-app-scroll]");
+  const at = (type, x, y) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: x, clientY: y, pointerId: 1, isPrimary: true,
+  });
+  await act(async () => {
+    vision.dispatchEvent(at("pointerdown", 250, 50));
+    scroller.scrollTop = 40;
+    scroller.scrollTop = 0;
+    scroller.dispatchEvent(new dom.window.Event("scroll"));
+    dom.window.dispatchEvent(at("pointerup", 250, 50));
+    vision.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true, detail: 1, clientX: 250, clientY: 50 }));
+  });
+  assert.deepEqual(opened, [], "a scroll notice that arrives after the page returns does not open the label");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("a touch press that moves its label opens the system once", async () => {
+  const dom = installDom();
+  let width = 480;
+  let shifted = false;
+  let notify = () => {};
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: 0, top: 0, left: 0, right: width, bottom: 300, width, height: 300, toJSON() { return this; },
+  });
+  dom.window.ResizeObserver = class {
+    constructor(callback) { notify = () => callback([]); }
+    observe() { notify(); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.hasAttribute("data-app-scroll")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: 300, width: 320, height: 300, toJSON() { return this; } };
+    }
+    if (this.tagName === "BUTTON" && this.getAttribute("data-system-key") === "vision") {
+      const left = shifted ? 40 : 220;
+      return { x: left, y: 40, top: 40, left, right: left + 80, bottom: 64, width: 80, height: 24, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="member" onVoice={() => {}}>
+        <BodySystemMap memberId="appa" onSystemClick={(key) => opened.push(key)} />
+      </ScrollAndVoice>,
+    );
+  });
+  const vision = document.querySelector('button[data-system-key="vision"]');
+  const at = (type, x, y) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: x, clientY: y, pointerId: 1, isPrimary: true, pointerType: "touch",
+  });
+  await act(async () => {
+    vision.dispatchEvent(at("pointerdown", 250, 50));
+    width = 360;
+    shifted = true;
+    notify();
+    dom.window.dispatchEvent(at("pointerup", 250, 50));
+    vision.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true, detail: 1, clientX: 250, clientY: 50 }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.deepEqual(opened, ["vision"], "the captured touch click and the resize fallback count as one press");
 
   await act(async () => { root.unmount(); });
   dom.window.close();

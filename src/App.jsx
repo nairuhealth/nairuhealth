@@ -286,7 +286,7 @@ function useCompactBodyMap() {
         scrollTop: scroller ? scroller.scrollTop : 0,
         scrollLeft: scroller ? scroller.scrollLeft : 0,
         scroller,
-        scrolled: false,
+        scrollNoted: false,
         resized: false,
         leftLabel: false,
         activated: false,
@@ -294,7 +294,7 @@ function useCompactBodyMap() {
       state.unlistenScroll = () => {};
       if (scroller) {
         const onScroll = () => {
-          if (scroller.scrollTop !== state.scrollTop || scroller.scrollLeft !== state.scrollLeft) state.scrolled = true;
+          state.scrollNoted = true;
         };
         scroller.addEventListener("scroll", onScroll);
         state.unlistenScroll = () => scroller.removeEventListener("scroll", onScroll);
@@ -321,7 +321,8 @@ function useCompactBodyMap() {
       state.unlistenScroll();
       notePointer(state, event);
       const drop = () => state.target.removeEventListener("click", state.mark);
-      const scrolled = state.scrolled || (!!state.scroller && (state.scroller.scrollTop !== state.scrollTop || state.scroller.scrollLeft !== state.scrollLeft));
+      const offsetsMoved = !!state.scroller && (state.scroller.scrollTop !== state.scrollTop || state.scroller.scrollLeft !== state.scrollLeft);
+      const scrolled = offsetsMoved || (state.scrollNoted && !state.resized);
       const cancelled = event.type === "pointercancel" || event.button !== 0 || event.isPrimary === false || state.leftLabel;
       if (cancelled || scrolled) {
         if (state.leftLabel || scrolled) {
@@ -337,17 +338,22 @@ function useCompactBodyMap() {
         drop();
         return;
       }
-      drop();
-      if (state.activated || !state.target.isConnected || !state.resized) return;
-      const box = state.target.getBoundingClientRect();
-      const labelMoved = Math.abs(box.left - state.originLeft) > 1
-        || Math.abs(box.top - state.originTop) > 1
-        || Math.abs(box.width - state.originWidth) > 1
-        || Math.abs(box.height - state.originHeight) > 1;
-      if (!labelMoved || !outsideLabel(state, state.x, state.y)) return;
-      const ClickEvent = state.target.ownerDocument?.defaultView?.MouseEvent;
-      if (!ClickEvent) return;
-      state.target.dispatchEvent(new ClickEvent("click", { bubbles: true, cancelable: true }));
+      const view = state.target.ownerDocument?.defaultView;
+      const schedule = view?.setTimeout ? view.setTimeout.bind(view) : setTimeout;
+      schedule(() => {
+        drop();
+        if (state.activated || !state.target.isConnected || !state.resized) return;
+        const box = state.target.getBoundingClientRect();
+        const labelMoved = Math.abs(box.left - state.originLeft) > 1
+          || Math.abs(box.top - state.originTop) > 1
+          || Math.abs(box.width - state.originWidth) > 1
+          || Math.abs(box.height - state.originHeight) > 1;
+        if (!labelMoved || !outsideLabel(state, state.x, state.y)) return;
+        const ClickEvent = view?.MouseEvent;
+        if (!ClickEvent) return;
+        state.activated = true;
+        state.target.dispatchEvent(new ClickEvent("click", { bubbles: true, cancelable: true }));
+      }, 0);
     };
     scrollerPressEnded.add(onPressesEnded);
     let observer;
@@ -7104,10 +7110,6 @@ export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, 
     const onPointerEnd = (event) => {
       const key = pressKeyOf(event);
       if (!scrollerPresses.has(key)) return;
-      if (event.type === "pointercancel") {
-        const endedOn = eventElement(event);
-        if (endedOn && !endedOn.isConnected) return;
-      }
       scrollerPresses.delete(key);
       pointerHeld.current = scrollerPresses.size > 0;
       if (pointerHeld.current) return;

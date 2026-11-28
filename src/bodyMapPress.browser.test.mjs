@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { createServer } from "node:http";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -82,6 +82,10 @@ async function waitFor(check, label) {
 
 test("a real pointer press across the map breakpoint opens the system detail", { skip: chromeBin ? false : "optional real-browser check; set CHROME_PATH or install Chrome and run npm run test:browser" }, async () => {
   const dir = mkdtempSync(join(tmpdir(), "body-map-press-"));
+  let server = null;
+  let chrome = null;
+  let ws = null;
+  try {
   const outfile = join(dir, "harness.js");
   await build({
     entryPoints: ["src/bodyMapPress.harness.jsx"],
@@ -93,7 +97,7 @@ test("a real pointer press across the map breakpoint opens the system detail", {
     define: { "process.env.NODE_ENV": '"development"' },
   });
   const script = readFileSync(outfile);
-  const server = createServer((request, response) => {
+  server = createServer((request, response) => {
     if (request.url === "/harness.js") {
       response.writeHead(200, { "content-type": "text/javascript" });
       response.end(script);
@@ -105,17 +109,15 @@ test("a real pointer press across the map breakpoint opens the system detail", {
   const port = await listen(server);
   const debugPort = await freePort();
   let spawnError = null;
-  const chrome = spawn(chromeBin, [
+  chrome = spawn(chromeBin, [
     "--headless=new",
     "--disable-gpu",
     "--no-sandbox",
     `--user-data-dir=${join(dir, "chrome")}`,
     `--remote-debugging-port=${debugPort}`,
     "about:blank",
-  ], { stdio: "ignore" });
+  ], { detached: true, stdio: "ignore" });
   chrome.on("error", (error) => { spawnError = error; });
-  let ws = null;
-  try {
     const version = await waitFor(async (remainingMs) => {
       if (spawnError) throw spawnError;
       const controller = new AbortController();
@@ -421,7 +423,17 @@ test("a real pointer press across the map breakpoint opens the system detail", {
     assert.match(liverOpened, /Liver/);
   } finally {
     if (ws && ws.readyState !== WebSocket.CLOSED) ws.close();
-    chrome.kill("SIGKILL");
-    await new Promise((resolve) => server.close(resolve));
+    if (chrome) {
+      await new Promise((resolve) => {
+        if (chrome.exitCode != null || chrome.signalCode != null) {
+          resolve();
+          return;
+        }
+        chrome.once("exit", resolve);
+        try { process.kill(-chrome.pid, "SIGKILL"); } catch { chrome.kill("SIGKILL"); }
+      });
+    }
+    if (server) await new Promise((resolve) => server.close(resolve));
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 });
   }
 });
