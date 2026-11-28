@@ -1134,3 +1134,63 @@ test("closing a system detail leaves the page still while another finger is down
   });
   dom.window.close();
 });
+
+test("closing a system detail leaves the page still while a finger is on the sheet", async () => {
+  const dom = installDom();
+  const width = 320;
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: 0, top: 0, left: 0, right: width, bottom: 300, width, height: 300, toJSON() { return this; },
+  });
+  dom.window.ResizeObserver = class {
+    constructor(callback) {
+      this.callback = callback;
+    }
+    observe(target) {
+      this.callback([{ target, contentRect: target.getBoundingClientRect() }]);
+    }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.hasAttribute("data-app-scroll")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: 300, width: 320, height: 300, toJSON() { return this; } };
+    }
+    if (this.getAttribute("aria-label") === "Voice assistant") {
+      return { x: 250, y: 230, top: 230, left: 250, right: 304, bottom: 284, width: 54, height: 54, toJSON() { return this; } };
+    }
+    if (this.tagName === "BUTTON" && this.getAttribute("data-system-key") && !this.closest("svg")) {
+      return { x: 20, y: 500, top: 500, left: 20, right: 200, bottom: 540, width: 180, height: 40, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  document.body.innerHTML = "<div id=\"root\"></div><div id=\"nh-modal-root\"></div>";
+  const rootElement = document.getElementById("root");
+  const root = createRoot(rootElement);
+  const member = MEMBERS.find((item) => item.id === "appa");
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="member" onVoice={() => {}}>
+        <MemberDetail member={member} onBack={() => {}} goRecords={() => {}} />
+      </ScrollAndVoice>,
+    );
+  });
+  const scroller = document.querySelector("[data-app-scroll]");
+  const vision = [...document.querySelectorAll("button")].find((button) => button.getAttribute("data-system-key") === "vision" && !button.closest("svg"));
+  await act(async () => {
+    vision.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const dialog = document.querySelector("[role='dialog']");
+  assert.ok(dialog, "the system detail opens");
+  const scrollBefore = scroller.scrollTop;
+  await act(async () => {
+    dialog.dispatchEvent(pointerEvent(dom, "pointerdown", 7));
+    document.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  });
+  assert.equal(document.querySelector("[role='dialog']"), null);
+  assert.equal(scroller.scrollTop, scrollBefore, "the page stays put while the sheet finger is down");
+
+  await act(async () => {
+    root.unmount();
+  });
+  dom.window.close();
+});

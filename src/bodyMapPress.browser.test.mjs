@@ -1,11 +1,25 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createServer } from "node:http";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { build } from "esbuild";
+
+const appScroll = readFileSync(new URL("./index.css", import.meta.url), "utf8").match(/\.nh-app-scroll \{[^}]+\}/)[0];
+
+function findChrome() {
+  if (process.env.CHROME_PATH && existsSync(process.env.CHROME_PATH)) return process.env.CHROME_PATH;
+  const names = ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "chrome"];
+  for (const name of names) {
+    const found = spawnSync("which", [name], { encoding: "utf8" });
+    if (found.status === 0 && found.stdout.trim()) return found.stdout.trim();
+  }
+  return null;
+}
+
+const chromeBin = findChrome();
 
 const PAGE = `<!doctype html>
 <html>
@@ -26,6 +40,9 @@ const PAGE = `<!doctype html>
     .justify-center { justify-content: center; }
     .absolute { position: absolute; }
     .inset-0 { inset: 0; }
+    .h-full { height: 100%; }
+    .overflow-y-auto { overflow-y: auto; }
+    ${appScroll}
     #nh-modal-root { position: fixed; inset: 0; z-index: 60; pointer-events: none; }
     #nh-modal-root > * { pointer-events: auto; }
   </style>
@@ -43,6 +60,13 @@ function listen(server) {
   });
 }
 
+async function freePort() {
+  const server = createServer();
+  const port = await listen(server);
+  await new Promise((resolve) => server.close(resolve));
+  return port;
+}
+
 async function waitFor(check, label) {
   const started = Date.now();
   let last = null;
@@ -54,7 +78,7 @@ async function waitFor(check, label) {
   throw new Error(`${label} timed out: ${JSON.stringify(last)}`);
 }
 
-test("a real pointer press across the map breakpoint opens the system detail", async () => {
+test("a real pointer press across the map breakpoint opens the system detail", { skip: chromeBin ? false : "optional real-browser check; set CHROME_PATH or install Chrome and run npm run test:browser" }, async () => {
   const dir = mkdtempSync(join(tmpdir(), "body-map-press-"));
   const outfile = join(dir, "harness.js");
   await build({
@@ -77,18 +101,22 @@ test("a real pointer press across the map breakpoint opens the system detail", a
     response.end(PAGE);
   });
   const port = await listen(server);
-  const chrome = spawn("google-chrome", [
+  const debugPort = await freePort();
+  let spawnError = null;
+  const chrome = spawn(chromeBin, [
     "--headless=new",
     "--disable-gpu",
     "--no-sandbox",
     `--user-data-dir=${join(dir, "chrome")}`,
-    "--remote-debugging-port=9333",
+    `--remote-debugging-port=${debugPort}`,
     "about:blank",
   ], { stdio: "ignore" });
+  chrome.on("error", (error) => { spawnError = error; });
   try {
     const version = await waitFor(async () => {
+      if (spawnError) throw spawnError;
       try {
-        return await (await fetch("http://127.0.0.1:9333/json/version")).json();
+        return await (await fetch(`http://127.0.0.1:${debugPort}/json/version`)).json();
       } catch {
         return null;
       }
@@ -126,15 +154,19 @@ test("a real pointer press across the map breakpoint opens the system detail", a
     const place = await waitFor(async () => evaluate(`(() => {
       const button = [...document.querySelectorAll("button")].find((el) => (el.getAttribute("aria-label") || "").startsWith("Vision") && el.closest("svg"));
       if (!button) return null;
+      const scroller = document.querySelector("[data-app-scroll]");
       button.scrollIntoView({ block: "center" });
+      if (scroller.scrollTop < 40) scroller.scrollTop = 120;
       const box = button.getBoundingClientRect();
       if (box.width < 8 || box.top < 0 || box.bottom > window.innerHeight) return null;
       const x = Math.round(box.x + box.width / 2);
       const y = Math.round(box.y + box.height / 2);
       const hit = document.elementFromPoint(x, y);
       if (!hit || hit.closest("button") !== button) return null;
-      return { x, y };
+      if (!(scroller.scrollTop > 0)) return null;
+      return { x, y, scroll: scroller.scrollTop };
     })()`), "vision label");
+    assert.ok(place.scroll > 0, "the member page starts scrolled");
     await c("Input.dispatchMouseEvent", { type: "mousePressed", x: place.x, y: place.y, button: "left", clickCount: 1 });
     await evaluate("window.__setMapWidth(320)");
     await new Promise((resolve) => setTimeout(resolve, 50));
@@ -142,17 +174,19 @@ test("a real pointer press across the map breakpoint opens the system detail", a
       const button = [...document.querySelectorAll("button")].find((el) => (el.getAttribute("aria-label") || "").startsWith("Vision") && el.closest("svg"));
       if (!button) return null;
       const box = button.getBoundingClientRect();
-      return { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2), scroll: document.querySelector("[data-app-scroll]").scrollTop };
+      return { left: box.left, right: box.right, top: box.top, bottom: box.bottom, scroll: document.querySelector("[data-app-scroll]").scrollTop };
     })()`);
     assert.ok(held, "the pressed Vision label stays mounted across the breakpoint");
-    await c("Input.dispatchMouseEvent", { type: "mouseReleased", x: held.x, y: held.y, button: "left", clickCount: 1 });
+    const missed = place.x < held.left || place.x > held.right || place.y < held.top || place.y > held.bottom;
+    assert.ok(missed, "the stationary pointer is no longer over the moved label");
+    await c("Input.dispatchMouseEvent", { type: "mouseReleased", x: place.x, y: place.y, button: "left", clickCount: 1 });
     const opened = await waitFor(async () => evaluate(`(() => {
       const dialog = document.querySelector("[role='dialog']");
       if (!dialog) return null;
       return { text: dialog.innerText.slice(0, 40), scroll: document.querySelector("[data-app-scroll]").scrollTop };
     })()`), "system detail");
     assert.match(opened.text, /Vision/);
-    assert.equal(opened.scroll, held.scroll);
+    assert.equal(opened.scroll, place.scroll);
     ws.close();
   } finally {
     chrome.kill("SIGKILL");

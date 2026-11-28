@@ -199,7 +199,7 @@ function scrollerPressHeld() {
 
 function useCompactBodyMap() {
   const svgRef = useRef(null);
-  const [compact, setCompact] = useState(() => typeof window !== "undefined" && window.innerWidth <= 480);
+  const [compact, setCompact] = useState(null);
   const compactRef = useRef(compact);
   compactRef.current = compact;
   const pendingFocusKey = useRef("");
@@ -241,12 +241,40 @@ function useCompactBodyMap() {
       if (next == null || next === compactRef.current) return;
       afterActivation(() => applyCompact(next));
     };
+    const keepPressedLabel = (event) => {
+      const button = event.target && typeof event.target.closest === "function"
+        ? event.target.closest("button[data-system-key]")
+        : null;
+      if (!(button instanceof HTMLElement)) return;
+      if (typeof button.setPointerCapture === "function" && event.pointerId != null) {
+        try { button.setPointerCapture(event.pointerId); } catch { /* the pointer may already be captured */ }
+      }
+      let activated = false;
+      const markActivated = () => { activated = true; };
+      const finish = (up) => {
+        button.removeEventListener("pointerup", finish);
+        button.removeEventListener("pointercancel", finish);
+        if (up.type === "pointercancel") {
+          button.removeEventListener("click", markActivated);
+          return;
+        }
+        setTimeout(() => {
+          button.removeEventListener("click", markActivated);
+          if (!activated && button.isConnected) button.click();
+        }, 0);
+      };
+      button.addEventListener("click", markActivated, { once: true });
+      button.addEventListener("pointerup", finish);
+      button.addEventListener("pointercancel", finish);
+    };
     scrollerPressEnded.add(onPressesEnded);
     update();
     const observer = new ResizeObserver(update);
     observer.observe(svg);
+    map.addEventListener("pointerdown", keepPressedLabel);
     return () => {
       observer.disconnect();
+      map.removeEventListener("pointerdown", keepPressedLabel);
       scrollerPressEnded.delete(onPressesEnded);
     };
   }, []);
@@ -3000,7 +3028,7 @@ export function BodySystemMap({ memberId, onSystemClick }) {
       (el) => !svg.contains(el) && el.getAttribute("data-system-key") === hit.system.key,
     );
     const mapButton = svg.querySelector(`button[data-system-key="${hit.system.key}"]`);
-    const button = compact && listButton instanceof HTMLElement ? listButton : mapButton;
+    const button = compact === true && listButton instanceof HTMLElement ? listButton : mapButton;
     onSystemClick(hit.system.key, button instanceof HTMLElement ? button : null);
   };
   const openFromLabel = (system) => (event) => {
@@ -3058,7 +3086,7 @@ export function BodySystemMap({ memberId, onSystemClick }) {
           const boxW = s.side === "right" ? rightBoxW : leftBoxW;
           return (
             <g key={s.key}>
-              {interactive && !compact ? (
+              {interactive && compact === false ? (
                 <foreignObject x={boxX} y={s.ly} width={boxW} height={boxH}>
                   <button
                     type="button"
@@ -3088,9 +3116,9 @@ export function BodySystemMap({ memberId, onSystemClick }) {
                 </foreignObject>
               ) : (
                 <g
-                  aria-hidden={compact && interactive ? "true" : undefined}
-                  onClick={compact && interactive ? openFromLabel(s) : undefined}
-                  style={compact && interactive ? { cursor: "pointer" } : undefined}
+                  aria-hidden={compact === true && interactive ? "true" : undefined}
+                  onClick={compact === true && interactive ? openFromLabel(s) : undefined}
+                  style={compact === true && interactive ? { cursor: "pointer" } : undefined}
                 >
                   <rect x={boxX} y={s.ly} width={boxW} height={boxH} rx="8" fill={BODY_STATUS_DIM[status]} stroke={color} strokeWidth="1" strokeOpacity="0.3" />
                   <text
@@ -3150,9 +3178,9 @@ export function BodySystemMap({ memberId, onSystemClick }) {
         ))}
       </svg>
       <p style={{ fontFamily: FONT_BODY, color: C.textFaint, fontSize: 10, textAlign: "center", marginTop: -2, marginBottom: 6, fontStyle: "italic" }}>
-        {compact ? "Tap the map, or choose a body system" : "Tap any body system to see what's behind its status"}
+        {compact === true ? "Tap the map, or choose a body system" : compact === false ? "Tap any body system to see what's behind its status" : ""}
       </p>
-      {compact && onSystemClick && (
+      {compact === true && onSystemClick && (
         <div className="grid grid-cols-2 gap-2 mb-2">
           {SYSTEM_DEFS.map((s) => {
             const status = statuses[s.key] || "no-data";
@@ -7005,7 +7033,13 @@ export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, 
     observer.observe(scroller);
     scroller.addEventListener("focusin", update);
     scroller.addEventListener("focusout", update);
+    const onSheetPointerDown = (event) => {
+      const target = event.target;
+      if (!target || typeof target.closest !== "function" || !target.closest("#nh-modal-root")) return;
+      onPointerDown(event);
+    };
     scroller.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("pointerdown", onSheetPointerDown);
     scroller.addEventListener("pointerup", onPointerEnd);
     scroller.addEventListener("pointercancel", onPointerEnd);
     window.addEventListener("pointerup", onPointerEnd);
@@ -7017,6 +7051,7 @@ export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, 
       scroller.removeEventListener("focusin", update);
       scroller.removeEventListener("focusout", update);
       scroller.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("pointerdown", onSheetPointerDown);
       scroller.removeEventListener("pointerup", onPointerEnd);
       scroller.removeEventListener("pointercancel", onPointerEnd);
       window.removeEventListener("pointerup", onPointerEnd);

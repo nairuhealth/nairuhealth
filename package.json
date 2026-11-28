@@ -10,7 +10,8 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --test src/bodyMapHit.test.js && node scripts/run-jsx-tests.mjs && node --test src/bodyMapPress.browser.test.mjs"
+    "test": "node --test src/bodyMapHit.test.js && node scripts/run-jsx-tests.mjs",
+    "test:browser": "node --test src/bodyMapPress.browser.test.mjs"
   },
   "dependencies": {
     "react": "^18.2.0",

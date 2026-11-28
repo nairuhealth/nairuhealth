@@ -8,8 +8,9 @@ function Harness() {
   const member = MEMBERS.find((item) => item.id === "appa");
   return (
     <div id="stage" style={{ width, height: 780 }}>
-      <ScrollAndVoice scrollKey="member" onVoice={() => {}}>
+      <ScrollAndVoice className="nh-app-scroll h-full overflow-y-auto" scrollKey="member" onVoice={() => {}}>
         <MemberDetail member={member} onBack={() => {}} goRecords={() => {}} />
+        <div style={{ height: 900 }} />
       </ScrollAndVoice>
     </div>
   );

@@ -56,6 +56,8 @@ npm run dev
 ```
 Opens at `http://localhost:5173`. Confirms everything renders correctly — icons, charts, layout — before you deploy.
 
+`npm test` does not launch a browser. `npm run test:browser` is optional: it drives a real pointer press across the body-map breakpoint. Set `CHROME_PATH` when the browser is not on `PATH` as `google-chrome`, `google-chrome-stable`, `chromium`, `chromium-browser`, or `chrome`. The test skips, rather than failing `npm test`, when no browser is installed.
+
 ## About the phone-frame behavior
 
 The app automatically shows a decorative phone-frame (border, shadow, centered) when
