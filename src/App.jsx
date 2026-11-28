@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import CategoryDemoScreen from "./CategoryDemoScreen.jsx";
 import {
   Home as HomeIcon,
@@ -4459,7 +4459,13 @@ function BookServiceScreen({ onBack }) {
   );
 }
 
-function GeneralScreen({ goExpenses, goDiscover, goEmergency, goInsurance, goFamily, goDictionary, goCategories }) {
+function GeneralScreen({ goExpenses, goDiscover, goEmergency, goInsurance, goFamily, goDictionary, goCategories, restoreCategoriesFocus, onCategoriesFocusRestored }) {
+  const categoriesButtonRef = useRef(null);
+  useEffect(() => {
+    if (!restoreCategoriesFocus) return;
+    categoriesButtonRef.current?.focus();
+    onCategoriesFocusRestored();
+  }, [restoreCategoriesFocus, onCategoriesFocusRestored]);
   const items = [
     {
       key: "family",
@@ -4529,6 +4535,7 @@ function GeneralScreen({ goExpenses, goDiscover, goEmergency, goInsurance, goFam
         {items.map((it) => (
           <button
             key={it.key}
+            ref={it.key === "categories" ? categoriesButtonRef : undefined}
             onClick={it.onClick}
             className="flex items-center gap-3 rounded-2xl px-4 py-3.5 text-left active:scale-[0.98] transition-transform"
             style={{ background: C.surface, border: `1px solid ${C.borderSoft}` }}
@@ -4538,7 +4545,7 @@ function GeneralScreen({ goExpenses, goDiscover, goEmergency, goInsurance, goFam
             </div>
             <div className="flex-1 min-w-0">
               <p style={{ fontFamily: FONT_BODY, color: C.text, fontSize: 13.5, fontWeight: 600 }}>{it.title}</p>
-              <p style={{ fontFamily: FONT_BODY, color: C.textFaint, fontSize: 11 }}>{it.subtitle}</p>
+              <p style={{ fontFamily: FONT_BODY, color: it.key === "categories" ? C.textMuted : C.textFaint, fontSize: 11 }}>{it.subtitle}</p>
             </div>
             <ChevronRight size={16} color={C.textFaint} />
           </button>
@@ -6320,6 +6327,8 @@ export default function App() {
   const [shareParentsOpen, setShareParentsOpen] = useState(false);
   const [recordsOpen, setRecordsOpen] = useState(false);
   const [categoryOpen, setCategoryOpen] = useState(false);
+  const [restoreCategoriesFocus, setRestoreCategoriesFocus] = useState(false);
+  const clearCategoriesFocus = useCallback(() => setRestoreCategoriesFocus(false), []);
   const [showHighAlerts, setShowHighAlerts] = useState(false);
   const [showDailyTip, setShowDailyTip] = useState(false);
   const [dailyTipSeen, setDailyTipSeen] = useState(false);
@@ -6446,7 +6455,7 @@ export default function App() {
               ) : recordsOpen ? (
                 <RecordsScreen onBack={() => setRecordsOpen(false)} />
               ) : categoryOpen ? (
-                <CategoryDemoScreen onBack={() => setCategoryOpen(false)} />
+                <CategoryDemoScreen onBack={() => { setRestoreCategoriesFocus(true); setCategoryOpen(false); }} />
               ) : tab === "home" ? (
                 <HomeScreen
                   goMember={goMember}
@@ -6477,7 +6486,9 @@ export default function App() {
                   goInsurance={() => setInsuranceOpen(true)}
                   goFamily={() => goTab("family")}
                   goDictionary={() => goTab("dictionary")}
-                  goCategories={() => setCategoryOpen(true)}
+                  goCategories={() => { setRestoreCategoriesFocus(false); setCategoryOpen(true); }}
+                  restoreCategoriesFocus={restoreCategoriesFocus}
+                  onCategoriesFocusRestored={clearCategoriesFocus}
                 />
               ) : tab === "dictionary" ? (
                 <DictionaryScreen />

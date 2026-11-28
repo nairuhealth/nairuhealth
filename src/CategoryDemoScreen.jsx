@@ -1,4 +1,4 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useRef } from "react";
 import { ChevronLeft, ShieldCheck } from "lucide-react";
 import { REVIEW_CATEGORIES } from "../demo/owasp/categories.js";
 
@@ -13,9 +13,12 @@ const FONT_BODY = "'Inter', ui-sans-serif, system-ui, sans-serif";
 const FONT_MONO = "'IBM Plex Mono', ui-monospace, monospace";
 
 export default function CategoryDemoScreen({ onBack }) {
+  const headingRef = useRef(null);
+
   useEffect(() => {
     const scroller = document.querySelector("[data-app-scroll]");
     if (scroller) scroller.scrollTop = 0;
+    headingRef.current?.focus();
   }, []);
 
   return (
@@ -27,7 +30,7 @@ export default function CategoryDemoScreen({ onBack }) {
         <div className="w-9 h-9 rounded-full flex items-center justify-center" style={{ background: CORAL_DIM }}>
           <ShieldCheck size={16} color={CORAL} />
         </div>
-        <h1 style={{ fontFamily: FONT_DISPLAY, color: TEXT, fontSize: 22, fontWeight: 500 }}>Review categories</h1>
+        <h1 ref={headingRef} tabIndex={-1} style={{ fontFamily: FONT_DISPLAY, color: TEXT, fontSize: 22, fontWeight: 500 }}>Review categories</h1>
       </div>
       <p style={{ fontFamily: FONT_BODY, color: MUTED, fontSize: 12.5, marginTop: 8, lineHeight: 1.45 }}>
         Dummy findings for a pull-request demo. One example for each OWASP Top 10:2025 category.
