@@ -6283,7 +6283,7 @@ const TABS = [
 function BottomNav({ tab, setTab }) {
   return (
     <div
-      className="absolute bottom-0 left-0 right-0 flex items-center px-1 pb-2 pt-2"
+      className="shrink-0 flex items-center px-1 pb-2 pt-2"
       style={{ background: C.surface, borderTop: `1px solid ${C.borderSoft}` }}
     >
       {TABS.map((t) => (
@@ -6384,11 +6384,11 @@ export default function App() {
 
   return (
     <div
-      className="w-full min-h-[720px] flex items-center justify-center"
+      className={`w-full flex items-center justify-center ${isWide ? "min-h-[720px]" : "h-screen"}`}
       style={{ background: isWide ? "#E9E6DC" : C.bg, padding: isWide ? 24 : 0 }}
     >
       <div
-        className="relative overflow-hidden"
+        className="relative flex flex-col overflow-hidden"
         style={
           isWide
             ? {
@@ -6400,18 +6400,20 @@ export default function App() {
                 boxShadow: "0 30px 60px rgba(0,0,0,0.5)",
               }
             : {
-                width: "100vw",
-                height: "100vh",
+                width: "100%",
+                height: "100%",
                 background: C.bg,
               }
         }
       >
         {showWelcome ? (
-          <WelcomeScreen onGetStarted={() => setShowWelcome(false)} />
+          <div className="flex-1 min-h-0">
+            <WelcomeScreen onGetStarted={() => setShowWelcome(false)} />
+          </div>
         ) : (
-          <>
+          <div className="flex flex-col flex-1 min-h-0">
             {/* status bar */}
-            <div className="flex items-center justify-between px-6 pt-3 pb-1" style={{ color: C.textFaint, fontFamily: FONT_BODY, fontSize: 12 }}>
+            <div className="shrink-0 flex items-center justify-between px-6 pt-3 pb-1" style={{ color: C.textFaint, fontFamily: FONT_BODY, fontSize: 12 }}>
               <span>9:41</span>
               <span style={{ letterSpacing: "0.02em", color: C.text, fontFamily: FONT_DISPLAY, fontWeight: 700 }}>
                 n<span style={{ color: C.green }}>ai</span>ru<span style={{ color: C.textFaint, fontWeight: 500 }}>Health</span>
@@ -6419,7 +6421,7 @@ export default function App() {
               <span>●●●</span>
             </div>
 
-            <div data-app-scroll className="overflow-y-auto" style={{ height: 780 - 44 - 72 }}>
+            <div data-app-scroll className="flex-1 min-h-0 overflow-y-auto">
               {member ? (
                 <MemberDetail
                   key={member.id}
@@ -6497,18 +6499,18 @@ export default function App() {
               )}
             </div>
 
-            {/* floating voice assistant button */}
-            <button
-              onClick={() => setVoiceOpen(true)}
-              className="absolute flex items-center justify-center shadow-lg active:scale-95 transition-transform"
-              style={{ width: 54, height: 54, right: 16, bottom: 88, borderRadius: 27, background: C.marigold }}
-            >
-              <Mic size={21} color={C.bg} />
-            </button>
-
-            <BottomNav tab={tab} setTab={goTab} />
+            <div className="relative shrink-0">
+              <button
+                onClick={() => setVoiceOpen(true)}
+                className="absolute flex items-center justify-center shadow-lg active:scale-95 transition-transform"
+                style={{ width: 54, height: 54, right: 16, bottom: "calc(100% + 16px)", borderRadius: 27, background: C.marigold }}
+              >
+                <Mic size={21} color={C.bg} />
+              </button>
+              <BottomNav tab={tab} setTab={goTab} />
+            </div>
             {voiceOpen && <VoiceModal onClose={() => setVoiceOpen(false)} />}
-          </>
+          </div>
         )}
       </div>
     </div>
