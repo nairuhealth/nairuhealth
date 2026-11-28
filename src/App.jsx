@@ -1530,12 +1530,14 @@ function FrameLayer({ label, onClose, children }) {
       const first = current[0];
       const last = current[current.length - 1];
       const active = document.activeElement;
+      const inside = !!layerRef.current?.contains(active);
+      const inTabOrder = current.includes(active);
       if (event.shiftKey) {
-        if (active === first || !layerRef.current?.contains(active)) {
+        if (!inside || !inTabOrder || active === first) {
           event.preventDefault();
           last.focus();
         }
-      } else if (active === last || !layerRef.current?.contains(active)) {
+      } else if (!inside || !inTabOrder || active === last) {
         event.preventDefault();
         first.focus();
       }
@@ -1581,12 +1583,19 @@ function UploadSourceSheet({ onClose, onSelect }) {
   ];
   return (
     <FrameLayer label="Add a medical report" onClose={onClose}>
-    <div className="nh-modal-backdrop absolute inset-0 z-40 flex items-end" style={{ background: "rgba(6,9,20,0.72)" }} onClick={onClose}>
+    <div className="nh-modal-backdrop absolute inset-0 z-40 flex items-end overflow-hidden" style={{ background: "rgba(6,9,20,0.72)" }} onClick={onClose}>
       <div
         onClick={(e) => e.stopPropagation()}
-        className="nh-modal-card w-full rounded-t-3xl px-5 pt-4 pb-9"
-        style={{ background: C.surfaceAlt, borderTop: `1px solid ${C.border}` }}
+        className="nh-modal-card grid w-full min-h-0 rounded-t-3xl"
+        style={{
+          background: C.surfaceAlt,
+          borderTop: `1px solid ${C.border}`,
+          maxHeight: "100%",
+          overflow: "hidden",
+          gridTemplateRows: "minmax(0, 1fr) auto",
+        }}
       >
+        <div className="min-h-0 overflow-y-auto px-5 pt-4">
         <div className="w-9 h-1 rounded-full mx-auto mb-4" style={{ background: C.borderSoft }} />
         <p style={{ fontFamily: FONT_BODY, color: C.text, fontSize: 15, fontWeight: 700, marginBottom: 2 }}>Add a medical report</p>
         <p style={{ fontFamily: FONT_BODY, color: C.textFaint, fontSize: 12, marginBottom: 16 }}>Choose how you'd like to add it</p>
@@ -1610,14 +1619,17 @@ function UploadSourceSheet({ onClose, onSelect }) {
             </button>
           ))}
         </div>
+        </div>
+        <div className="px-5 pb-9 pt-3">
         <button
           type="button"
           onClick={onClose}
-          className="w-full rounded-2xl py-3 mt-3"
+          className="w-full rounded-2xl py-3"
           style={{ background: C.surface, border: `1px solid ${C.borderSoft}`, fontFamily: FONT_BODY, color: C.text, fontSize: 13.5, fontWeight: 600 }}
         >
           Cancel
         </button>
+        </div>
       </div>
     </div>
     </FrameLayer>
