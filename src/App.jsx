@@ -252,6 +252,46 @@ function useCompactBodyMap() {
       afterActivation(() => applyCompact(next));
     };
     const labelPresses = new Map();
+    const scrollWatchers = new Map();
+    const watchScrollOffset = (scroller) => {
+      let entry = scrollWatchers.get(scroller);
+      if (!entry) {
+        const restore = [];
+        for (const key of ["scrollTop", "scrollLeft"]) {
+          let host = scroller;
+          let desc;
+          while (host) {
+            desc = Object.getOwnPropertyDescriptor(host, key);
+            if (desc) break;
+            host = Object.getPrototypeOf(host);
+          }
+          if (!desc?.get || !desc.set) continue;
+          Object.defineProperty(scroller, key, {
+            configurable: true,
+            enumerable: true,
+            get() { return desc.get.call(this); },
+            set(value) {
+              const next = Number(value);
+              labelPresses.forEach((state) => {
+                const start = key === "scrollTop" ? state.scrollTop : state.scrollLeft;
+                if (next !== start) state.scrollMoved = true;
+              });
+              desc.set.call(this, value);
+            },
+          });
+          restore.push(() => { delete scroller[key]; });
+        }
+        entry = { count: 0, restore };
+        scrollWatchers.set(scroller, entry);
+      }
+      entry.count += 1;
+      return () => {
+        entry.count -= 1;
+        if (entry.count > 0) return;
+        entry.restore.forEach((undo) => undo());
+        scrollWatchers.delete(scroller);
+      };
+    };
     const activationTarget = (event) => {
       const node = event.target;
       if (!node || typeof node.closest !== "function") return null;
@@ -305,11 +345,20 @@ function useCompactBodyMap() {
         const onScroll = () => {
           const moved = scroller.scrollTop !== state.scrollTop || scroller.scrollLeft !== state.scrollLeft;
           if (moved) state.scrollMoved = true;
+          if (state.scrollMoved || state.resized) {
+            state.scrollNoted = true;
+            state.reflowNote = false;
+            return;
+          }
           state.scrollNoted = true;
-          if (!moved && !state.scrollMoved && !state.resized) state.reflowNote = true;
+          state.reflowNote = true;
         };
+        const releaseWatch = watchScrollOffset(scroller);
         scroller.addEventListener("scroll", onScroll);
-        state.unlistenScroll = () => scroller.removeEventListener("scroll", onScroll);
+        state.unlistenScroll = () => {
+          scroller.removeEventListener("scroll", onScroll);
+          releaseWatch();
+        };
       }
       const rawSource = direct || event.target;
       state.clickSource = rawSource && typeof rawSource.addEventListener === "function" ? rawSource : target;
@@ -7104,6 +7153,7 @@ function VoiceButton({ docked, onClick }) {
 
 export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, footer, children }) {
   const scrollRef = useRef(null);
+  const footerRef = useRef(null);
   const pointerHeld = useRef(false);
   const pendingReveal = useRef(false);
   const pendingLayout = useRef(null);
@@ -7184,6 +7234,7 @@ export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, 
       onPointerDown(event);
     };
     scroller.addEventListener("pointerdown", onPointerDown);
+    footerRef.current?.addEventListener("pointerdown", onPointerDown);
     document.addEventListener("pointerdown", onSheetPointerDown, true);
     scroller.addEventListener("pointerup", onPointerEnd);
     scroller.addEventListener("pointercancel", onPointerEnd);
@@ -7196,6 +7247,7 @@ export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, 
       scroller.removeEventListener("focusin", update);
       scroller.removeEventListener("focusout", update);
       scroller.removeEventListener("pointerdown", onPointerDown);
+      footerRef.current?.removeEventListener("pointerdown", onPointerDown);
       document.removeEventListener("pointerdown", onSheetPointerDown, true);
       scroller.removeEventListener("pointerup", onPointerEnd);
       scroller.removeEventListener("pointercancel", onPointerEnd);
@@ -7236,6 +7288,7 @@ export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, 
         </div>
       </div>
       <div
+        ref={footerRef}
         className="relative flex w-full shrink-0 items-center"
         style={{ background: C.surface, borderTop: `1px solid ${C.borderSoft}` }}
       >

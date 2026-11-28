@@ -1817,6 +1817,63 @@ test("a scroll notice after a resize does not open the label", async () => {
   dom.window.close();
 });
 
+test("a coalesced scroll before a resize does not open the label", async () => {
+  const dom = installDom();
+  let width = 480;
+  let shifted = false;
+  let notify = () => {};
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: 0, top: 0, left: 0, right: width, bottom: 300, width, height: 300, toJSON() { return this; },
+  });
+  dom.window.ResizeObserver = class {
+    constructor(callback) { notify = () => callback([]); }
+    observe() { notify(); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.hasAttribute("data-app-scroll")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: 300, width: 320, height: 300, toJSON() { return this; } };
+    }
+    if (this.tagName === "BUTTON" && this.getAttribute("data-system-key") === "vision") {
+      const left = shifted ? 40 : 220;
+      return { x: left, y: 40, top: 40, left, right: left + 80, bottom: 64, width: 80, height: 24, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="member" onVoice={() => {}}>
+        <BodySystemMap memberId="appa" onSystemClick={(key) => opened.push(key)} />
+      </ScrollAndVoice>,
+    );
+  });
+  const vision = document.querySelector('button[data-system-key="vision"]');
+  const scroller = document.querySelector("[data-app-scroll]");
+  const at = (type, x, y) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: x, clientY: y, pointerId: 1, isPrimary: true, pointerType: "touch",
+  });
+  await act(async () => {
+    vision.dispatchEvent(at("pointerdown", 250, 50));
+    scroller.scrollTop = 40;
+    scroller.scrollTop = 0;
+    scroller.dispatchEvent(new dom.window.Event("scroll"));
+    width = 360;
+    shifted = true;
+    notify();
+    dom.window.dispatchEvent(at("pointerup", 250, 50));
+    vision.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true, detail: 1, clientX: 250, clientY: 50 }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.deepEqual(opened, [], "a coalesced scroll that arrives before the resize does not open the label");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("a daily tip waits until a home press finishes", async () => {
   const dom = installDom();
   dom.window.ResizeObserver = class {
@@ -1856,6 +1913,78 @@ test("a daily tip waits until a home press finishes", async () => {
 
   await act(async () => { root.unmount(); });
   dom.window.close();
+});
+
+test("a daily tip waits until a More or Voice press finishes", async () => {
+  const dom = installDom();
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) {
+      const box = target.getBoundingClientRect();
+      this.callback([{ target, contentRect: box }]);
+    }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => { root.render(<App />); });
+  const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+  await act(async () => {
+    start.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const more = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("More"));
+  const at = (type) => new dom.window.PointerEvent(type, { bubbles: true, button: 0, pointerId: 4, isPrimary: true });
+  await act(async () => {
+    more.dispatchEvent(at("pointerdown"));
+    await new Promise((resolve) => setTimeout(resolve, 700));
+  });
+  assert.equal(document.querySelector("[aria-label=\"Today's Health Tip\"]"), null, "the tip stays closed while More is held");
+  await act(async () => {
+    dom.window.dispatchEvent(at("pointerup"));
+    more.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  const moreHeading = [...document.querySelectorAll("h1")].find((heading) => heading.textContent === "More");
+  assert.ok(moreHeading, "the More press opens More");
+  assert.equal(document.querySelector("[aria-label=\"Today's Health Tip\"]"), null, "the tip does not replace More");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+
+  const voiceDom = installDom();
+  voiceDom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) {
+      const box = target.getBoundingClientRect();
+      this.callback([{ target, contentRect: box }]);
+    }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = voiceDom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const voiceRoot = createRoot(document.getElementById("root"));
+  await act(async () => { voiceRoot.render(<App />); });
+  const voiceStart = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+  await act(async () => {
+    voiceStart.dispatchEvent(new voiceDom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  const voiceAt = (type) => new voiceDom.window.PointerEvent(type, { bubbles: true, button: 0, pointerId: 5, isPrimary: true });
+  await act(async () => {
+    voice.dispatchEvent(voiceAt("pointerdown"));
+    await new Promise((resolve) => setTimeout(resolve, 700));
+  });
+  assert.equal(document.querySelector("[aria-label=\"Today's Health Tip\"]"), null, "the tip stays closed while Voice is held");
+  await act(async () => {
+    voiceDom.window.dispatchEvent(voiceAt("pointerup"));
+    voice.dispatchEvent(new voiceDom.window.MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.ok(document.querySelector("[role='dialog'][aria-label='Voice assistant']"), "the Voice press opens the assistant");
+  assert.equal(document.querySelector("[aria-label=\"Today's Health Tip\"]"), null, "the tip does not replace Voice");
+  await act(async () => { voiceRoot.unmount(); });
+  voiceDom.window.close();
 });
 
 test("the body map stays operable without ResizeObserver", async () => {
