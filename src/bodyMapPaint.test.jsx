@@ -586,6 +586,22 @@ test("a cancelled connector release does not swallow the next activation", async
   });
   assert.deepEqual(voiceClicks, ["voice", "voice"], "Voice still receives its click before the interrupted gesture's click");
   assert.deepEqual(opened, ["vision"], "another pointer opens the connector, and the interrupted click stays cancelled");
+  opened.length = 0;
+
+  await act(async () => {
+    vision.dispatchEvent(at("pointerdown", 280, 39, 1));
+    liver.dispatchEvent(at("pointerdown", 231.72, 147.23, 2));
+    dom.window.dispatchEvent(new dom.window.Event("blur"));
+    dom.window.dispatchEvent(at("pointerup", 280, 39, 1));
+    dom.window.dispatchEvent(at("pointerup", 231.72, 147.23, 2));
+    vision.dispatchEvent(new dom.window.PointerEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, pointerId: 1, clientX: 280, clientY: 39,
+    }));
+    liver.dispatchEvent(new dom.window.PointerEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, pointerId: 2, clientX: 231.72, clientY: 147.23,
+    }));
+  });
+  assert.deepEqual(opened, [], "two cancelled releases both stay closed when their clicks arrive together");
 
   await act(async () => { root.unmount(); });
   dom.window.close();
@@ -633,6 +649,36 @@ test("a cancelled label press does not swallow another pointer", async () => {
     }));
   });
   assert.deepEqual(opened, ["vision"], "another pointer opens the label, and the interrupted click stays cancelled");
+  opened.length = 0;
+
+  const liver = document.querySelector('button[data-system-key="liver"]');
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    const key = this.getAttribute?.("data-system-key");
+    if (this.tagName === "BUTTON" && key === "vision") {
+      return { x: 220, y: 40, top: 40, left: 220, right: 300, bottom: 64, width: 80, height: 24, toJSON() { return this; } };
+    }
+    if (this.tagName === "BUTTON" && key === "liver") {
+      return { x: 220, y: 120, top: 120, left: 220, right: 300, bottom: 144, width: 80, height: 24, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  const atLabel = (type, pointerId, y) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: 250, clientY: y, pointerId, isPrimary: true,
+  });
+  await act(async () => {
+    label.dispatchEvent(atLabel("pointerdown", 1, 50));
+    liver.dispatchEvent(atLabel("pointerdown", 2, 130));
+    dom.window.dispatchEvent(new dom.window.Event("blur"));
+    dom.window.dispatchEvent(atLabel("pointerup", 1, 50));
+    dom.window.dispatchEvent(atLabel("pointerup", 2, 130));
+    label.dispatchEvent(new dom.window.PointerEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, pointerId: 1, clientX: 250, clientY: 50,
+    }));
+    liver.dispatchEvent(new dom.window.PointerEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, pointerId: 2, clientX: 250, clientY: 130,
+    }));
+  });
+  assert.deepEqual(opened, [], "two cancelled label releases both stay closed when their clicks arrive together");
 
   await act(async () => { root.unmount(); });
   dom.window.close();
@@ -2963,6 +3009,17 @@ test("a daily tip waits until a More or Voice press finishes", async () => {
   });
   assert.ok(document.querySelector("[role='dialog'][aria-label='Voice assistant']"), "the Voice press opens the assistant");
   assert.equal(document.querySelector("[aria-label=\"Today's Health Tip\"]"), null, "the tip does not replace Voice");
+  const cancel = [...document.querySelectorAll("button")].find((button) => (button.textContent || "").trim() === "Cancel");
+  await act(async () => {
+    cancel.dispatchEvent(new voiceDom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  assert.ok(document.querySelector("[aria-label=\"Today's Health Tip\"]"), "closing Voice opens the tip that became due while Voice was held");
+  const gotIt = [...document.querySelectorAll("button")].find((button) => (button.textContent || "").trim() === "Got it");
+  await act(async () => {
+    gotIt.dispatchEvent(new voiceDom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.equal(document.activeElement, document.querySelector('button[aria-label="Voice assistant"]'), "dismissing the tip returns to the Voice button");
   await act(async () => { voiceRoot.unmount(); });
   voiceDom.window.close();
 });

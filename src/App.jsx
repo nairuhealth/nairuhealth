@@ -344,7 +344,8 @@ function useCompactBodyMap() {
       return x < box.left || x > box.right || y < box.top || y > box.bottom;
     };
     const onLabelDown = (event) => {
-      if (event.pointerId == null || event.pointerId === armedLabelPointer) dropLabelSuppress();
+      if (event.pointerId == null) labelGuards.forEach((drop) => drop());
+      else dropLabelGuard(event.pointerId);
       if (event.button !== 0 || event.isPrimary === false) return;
       if (!Number.isFinite(event.clientX) || !Number.isFinite(event.clientY)) return;
       const direct = activationTarget(event);
@@ -449,11 +450,15 @@ function useCompactBodyMap() {
         state.target.dispatchEvent(new ClickEvent("click", { bubbles: true, cancelable: true }));
       }, 0);
     };
-    let dropLabelSuppress = () => {};
-    let armedLabelPointer = null;
+    const labelGuards = new Map();
+    const dropLabelGuard = (key) => {
+      const drop = labelGuards.get(key);
+      if (!drop) return;
+      drop();
+    };
     const armLabelSuppress = (source, pointerId) => {
-      dropLabelSuppress();
-      armedLabelPointer = pointerId;
+      const key = pointerId == null ? "pointer" : pointerId;
+      dropLabelGuard(key);
       if (!source || typeof source.addEventListener !== "function") return;
       const suppressPointerClick = (clickEvent) => {
         if (clickEvent.detail === 0) return;
@@ -461,16 +466,15 @@ function useCompactBodyMap() {
         if (clickPointer != null && clickPointer !== 0 && pointerId != null && clickPointer !== pointerId) return;
         clickEvent.preventDefault();
         clickEvent.stopPropagation();
-        dropLabelSuppress();
+        dropLabelGuard(key);
       };
       source.addEventListener("click", suppressPointerClick, true);
-      const timer = setTimeout(() => dropLabelSuppress(), 0);
-      dropLabelSuppress = () => {
+      const timer = setTimeout(() => dropLabelGuard(key), 0);
+      labelGuards.set(key, () => {
         clearTimeout(timer);
-        armedLabelPointer = null;
         source.removeEventListener("click", suppressPointerClick, true);
-        dropLabelSuppress = () => {};
-      };
+        labelGuards.delete(key);
+      });
     };
     const interruptLabels = () => {
       labelPresses.forEach((state) => {
@@ -498,7 +502,7 @@ function useCompactBodyMap() {
       observer?.disconnect();
       labelPresses.forEach((state) => state.unlistenScroll?.());
       labelPresses.clear();
-      dropLabelSuppress();
+      labelGuards.forEach((drop) => drop());
       pressInterrupts.delete(interruptLabels);
       map.removeEventListener("pointerdown", onLabelDown);
       window.removeEventListener("pointermove", onLabelMove, true);
@@ -1807,6 +1811,14 @@ function WelcomeScreen({ onGetStarted }) {
 ----------------------------------------------------------------*/
 let openSheetCount = 0;
 const sheetWatchers = new Set();
+let pendingSheetReturn = null;
+
+function claimPendingSheetReturn() {
+  const pending = pendingSheetReturn;
+  pendingSheetReturn = null;
+  const target = pending?.target;
+  return target instanceof HTMLElement && target.isConnected ? target : null;
+}
 
 function focusedControl() {
   const el = document.activeElement;
@@ -1852,7 +1864,7 @@ function revealControlNow(el) {
   }
   const scroller = el.closest("[data-app-scroll]");
   if (!scroller) {
-    el.scrollIntoView({ block: "nearest", inline: "nearest" });
+    if (typeof el.scrollIntoView === "function") el.scrollIntoView({ block: "nearest", inline: "nearest" });
     return;
   }
   const box = el.getBoundingClientRect();
@@ -1988,7 +2000,7 @@ export function FrameLayer({ label, onClose, returnFocus, returnSystemKey, resto
         showFromTop();
       } else {
         contentFocus.focus();
-        contentFocus.scrollIntoView({ block: "nearest", inline: "nearest" });
+        if (typeof contentFocus.scrollIntoView === "function") contentFocus.scrollIntoView({ block: "nearest", inline: "nearest" });
       }
     } else {
       const heading = layerRef.current?.querySelector("h1, h2, h3, h4, h5, h6");
@@ -2050,8 +2062,13 @@ export function FrameLayer({ label, onClose, returnFocus, returnSystemKey, resto
       const systemKey = returnSystemKeyRef.current;
       const layer = layerRef.current;
       if (shouldRestore) {
+        const token = { target: triggerSnapshot, systemKey };
+        pendingSheetReturn = token;
         queueMicrotask(() => {
+          const claimed = pendingSheetReturn !== token;
+          if (!claimed) pendingSheetReturn = null;
           if (layer && layer.isConnected) return;
+          if (claimed) return;
           const opener = triggerSnapshot instanceof HTMLElement && triggerSnapshot.isConnected ? triggerSnapshot : null;
           const top = document.getElementById("nh-modal-root")?.lastElementChild;
           if (opener && top instanceof HTMLElement && !top.inert && top.contains(opener)) {
@@ -3360,16 +3377,20 @@ export function BodySystemMap({ memberId, onSystemClick }) {
     const svg = svgRef.current;
     if (!svg || !interactive) return undefined;
     const presses = diagramPresses.current;
-    let dropInterruptedClick = () => {};
-    let armedPointerId = null;
-    const clearInterruptedClick = () => {
-      dropInterruptedClick();
-      dropInterruptedClick = () => {};
-      armedPointerId = null;
+    const interruptedClicks = new Map();
+    const interruptedKey = (state) => {
+      const pointerKey = state.pointerId == null ? "pointer" : state.pointerId;
+      const targetKey = state.hit?.getAttribute?.("data-connector-key") || state.hit?.getAttribute?.("data-marker-key") || "";
+      return `${pointerKey}:${targetKey}`;
+    };
+    const dropInterruptedClick = (key) => {
+      const drop = interruptedClicks.get(key);
+      if (!drop) return;
+      drop();
     };
     const armInterruptedClick = (state) => {
-      clearInterruptedClick();
-      armedPointerId = state.pointerId;
+      const key = interruptedKey(state);
+      dropInterruptedClick(key);
       const block = (clickEvent) => {
         if (clickEvent.detail === 0) return;
         const clickPointer = clickEvent.pointerId;
@@ -3381,18 +3402,21 @@ export function BodySystemMap({ memberId, onSystemClick }) {
         if (hit !== state.hit) return;
         clickEvent.preventDefault();
         clickEvent.stopPropagation();
-        clearInterruptedClick();
+        dropInterruptedClick(key);
       };
       window.addEventListener("click", block, true);
-      const timer = setTimeout(() => clearInterruptedClick(), 0);
-      dropInterruptedClick = () => {
+      const timer = setTimeout(() => dropInterruptedClick(key), 0);
+      interruptedClicks.set(key, () => {
         window.removeEventListener("click", block, true);
         clearTimeout(timer);
-        dropInterruptedClick = () => {};
-      };
+        interruptedClicks.delete(key);
+      });
     };
     const onDown = (event) => {
-      if (event.pointerId == null || event.pointerId === armedPointerId) clearInterruptedClick();
+      const pointerKey = event.pointerId == null ? null : String(event.pointerId);
+      [...interruptedClicks.keys()].forEach((key) => {
+        if (pointerKey == null || key.startsWith(`${pointerKey}:`)) dropInterruptedClick(key);
+      });
       if (event.button !== 0 || event.isPrimary === false) return;
       const node = event.target;
       if (!node || typeof node.closest !== "function") return;
@@ -3484,7 +3508,7 @@ export function BodySystemMap({ memberId, onSystemClick }) {
         state.unwatch = () => {};
       });
       presses.clear();
-      clearInterruptedClick();
+      interruptedClicks.forEach((drop) => drop());
       pressInterrupts.delete(interruptDiagram);
       svg.removeEventListener("pointerdown", onDown);
       window.removeEventListener("pointerup", onUp, true);
@@ -7711,7 +7735,9 @@ export default function App() {
       const gate = sheetGateRef.current;
       if (scrollerPressHeld()) return;
       if (!gate.tipDue || gate.showDailyTip || gate.dailyTipSeen || !gate.homeVisible || gate.voiceOpen || userDialogRef.current > 0 || openSheetCount > 0) return;
-      tipReturnRef.current = focusedControl();
+      const carried = claimPendingSheetReturn();
+      tipReturnRef.current = carried || focusedControl();
+      if (carried) carried.focus({ preventScroll: true });
       setShowDailyTip(true);
     };
     if (scrollerPressHeld()) {
@@ -7734,7 +7760,9 @@ export default function App() {
       const gate = sheetGateRef.current;
       if (scrollerPressHeld()) return;
       if (!gate.alertsDue || gate.showHighAlerts || gate.alertsSeen || gate.showDailyTip || !gate.homeVisible || gate.voiceOpen || userDialogRef.current > 0 || openSheetCount > 0 || PENDING_ACTIONS.high.length === 0) return;
-      alertsReturnRef.current = focusedControl();
+      const carried = claimPendingSheetReturn();
+      alertsReturnRef.current = carried || focusedControl();
+      if (carried) carried.focus({ preventScroll: true });
       setShowHighAlerts(true);
     };
     if (scrollerPressHeld()) {
