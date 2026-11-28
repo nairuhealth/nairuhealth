@@ -1506,7 +1506,7 @@ function scrollClearance(scroller, box) {
     const voiceBox = voice.getBoundingClientRect();
     const overlapsX = box.right > voiceBox.left && box.left < voiceBox.right;
     if (overlapsX && voiceBox.top < view.bottom && voiceBox.bottom > view.top) {
-      obstacle = Math.max(obstacle, view.bottom - voiceBox.top);
+      obstacle = Math.max(obstacle, view.bottom - voiceBox.top + VOICE_OUTLINE);
     }
   }
   const available = view.height - box.height - edge;
@@ -6820,9 +6820,20 @@ const VOICE_SIZE = 54;
 const VOICE_GAP = 16;
 const VOICE_CONTROL = 48;
 const VOICE_EDGE = 8;
+const VOICE_OUTLINE = 3;
 
-function voiceCoversScrollport(height) {
-  return height > 0 && height < VOICE_SIZE + VOICE_GAP + VOICE_CONTROL + VOICE_EDGE;
+function voiceCoversScrollport(height, controlHeight = VOICE_CONTROL) {
+  return height > 0 && height < controlHeight + VOICE_SIZE + VOICE_GAP + VOICE_EDGE + VOICE_OUTLINE;
+}
+
+function focusedControlHeight(scroller, rect) {
+  const active = document.activeElement;
+  if (!(active instanceof HTMLElement) || !scroller.contains(active)) return VOICE_CONTROL;
+  const box = active.getBoundingClientRect();
+  const voiceLeft = rect.right - VOICE_GAP - VOICE_SIZE;
+  const voiceRight = rect.right - VOICE_GAP;
+  if (box.width <= 0 || box.height <= 0 || box.right <= voiceLeft || box.left >= voiceRight) return VOICE_CONTROL;
+  return box.height;
 }
 
 function VoiceButton({ docked, onClick }) {
@@ -6844,25 +6855,34 @@ function VoiceButton({ docked, onClick }) {
 
 export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, footer, children }) {
   const scrollRef = useRef(null);
-  const [scrollLayout, setScrollLayout] = useState({ docked: false, width: 0, height: 0 });
+  const [scrollLayout, setScrollLayout] = useState({ docked: false, width: 0, height: 0, focusTick: 0 });
   useLayoutEffect(() => {
     const scroller = scrollRef.current;
     if (!scroller || typeof ResizeObserver === "undefined") return undefined;
-    const update = () => {
+    const update = (event) => {
       const rect = scroller.getBoundingClientRect();
+      const focusChanged = event?.type === "focusin" || event?.type === "focusout";
       const next = {
-        docked: voiceCoversScrollport(rect.height),
+        docked: voiceCoversScrollport(rect.height, focusedControlHeight(scroller, rect)),
         width: rect.width,
         height: rect.height,
       };
-      setScrollLayout((prev) => (
-        prev.docked === next.docked && prev.width === next.width && prev.height === next.height ? prev : next
-      ));
+      setScrollLayout((prev) => {
+        const focusTick = focusChanged ? prev.focusTick + 1 : prev.focusTick;
+        if (!focusChanged && prev.docked === next.docked && prev.width === next.width && prev.height === next.height) return prev;
+        return { ...next, focusTick };
+      });
     };
     update();
     const observer = new ResizeObserver(update);
     observer.observe(scroller);
-    return () => observer.disconnect();
+    scroller.addEventListener("focusin", update);
+    scroller.addEventListener("focusout", update);
+    return () => {
+      observer.disconnect();
+      scroller.removeEventListener("focusin", update);
+      scroller.removeEventListener("focusout", update);
+    };
   }, [scrollKey]);
   useLayoutEffect(() => {
     const scroller = scrollRef.current;

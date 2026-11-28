@@ -447,3 +447,100 @@ test("resizing the map moves focus to the same system without opening it", async
   });
   dom.window.close();
 });
+
+test("a focused row taller than 48 pixels docks the voice button when it cannot sit above the mic", async () => {
+  const dom = installDom();
+  let scrollHeight = 200;
+  const observers = [];
+  dom.window.ResizeObserver = class {
+    constructor(callback) {
+      this.callback = callback;
+      observers.push(this);
+    }
+    observe(target) {
+      this.target = target;
+      this.callback([{ target, contentRect: target.getBoundingClientRect() }]);
+    }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.hasAttribute("data-app-scroll")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: scrollHeight, width: 320, height: scrollHeight, toJSON() { return this; } };
+    }
+    if (this.getAttribute("aria-label") === "Voice assistant") {
+      const top = this.getAttribute("data-voice-docked") === "true" ? scrollHeight : scrollHeight - 70;
+      return { x: 250, y: top, top, left: 250, right: 304, bottom: top + 54, width: 54, height: 54, toJSON() { return this; } };
+    }
+    if (this.getAttribute("aria-label") === "Insurance Planner") {
+      const scroller = this.closest("[data-app-scroll]");
+      const top = 420 - (scroller?.scrollTop || 0);
+      return { x: 180, y: top, top, left: 180, right: 310, bottom: top + 74, width: 130, height: 74, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  const rootElement = document.getElementById("root");
+  const root = createRoot(rootElement);
+  await act(async () => {
+    root.render(
+      <>
+        <ScrollAndVoice scrollKey="more" onVoice={() => {}}>
+          <button type="button" aria-label="Insurance Planner">Insurance Planner</button>
+        </ScrollAndVoice>
+        <button type="button" aria-label="Outside">Outside</button>
+      </>,
+    );
+  });
+  const row = document.querySelector('button[aria-label="Insurance Planner"]');
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  const scroller = document.querySelector("[data-app-scroll]");
+  assert.ok(row.getBoundingClientRect().height > 48);
+  await act(async () => {
+    row.focus();
+  });
+  assert.equal(document.querySelector("[role='dialog']"), null);
+  assert.equal(document.activeElement, row);
+  assert.equal(voice.getAttribute("data-voice-docked"), "false");
+  let box = row.getBoundingClientRect();
+  let view = scroller.getBoundingClientRect();
+  let mic = voice.getBoundingClientRect();
+  assert.equal(overlaps(box, mic), false);
+  assert.ok(box.top >= view.top && box.bottom <= view.bottom);
+
+  scrollHeight = 140;
+  await act(async () => {
+    observers.forEach((observer) => observer.callback([{ target: observer.target }]));
+  });
+  assert.equal(document.querySelector("[role='dialog']"), null);
+  assert.equal(document.activeElement, row);
+  assert.equal(voice.getAttribute("data-voice-docked"), "true");
+  box = row.getBoundingClientRect();
+  view = scroller.getBoundingClientRect();
+  mic = voice.getBoundingClientRect();
+  assert.ok(box.left < mic.right && box.right > mic.left);
+  assert.ok(box.top >= view.top && box.bottom <= view.bottom, "the tall row stays inside the scrollport");
+  assert.equal(overlaps(box, mic), false);
+  assert.ok(mic.top >= view.bottom, "the mic leaves the scrollport");
+
+  const outside = document.querySelector('button[aria-label="Outside"]');
+  await act(async () => {
+    outside.focus();
+  });
+  assert.equal(document.activeElement, outside);
+  assert.equal(voice.getAttribute("data-voice-docked"), "false");
+  await act(async () => {
+    row.focus();
+  });
+  assert.equal(document.activeElement, row);
+  assert.equal(voice.getAttribute("data-voice-docked"), "true");
+  box = row.getBoundingClientRect();
+  view = scroller.getBoundingClientRect();
+  mic = voice.getBoundingClientRect();
+  assert.equal(overlaps(box, mic), false);
+  assert.ok(box.top >= view.top && box.bottom <= view.bottom);
+
+  await act(async () => {
+    root.unmount();
+  });
+  dom.window.close();
+});
