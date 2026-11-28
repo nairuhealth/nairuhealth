@@ -718,6 +718,67 @@ test("a subpixel drag through a shifted label's empty corner does not open it", 
   dom.window.close();
 });
 
+test("a drag that returns to a shifted label's empty corner does not open it", async () => {
+  const dom = installDom();
+  let left = 220;
+  let top = 40;
+  dom.window.SVGElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.tagName.toLowerCase() === "svg") {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: 300, width: 320, height: 300, toJSON() { return this; } };
+    }
+    if (this.getAttribute("data-system-key") === "vision") {
+      return { x: left, y: top, top, left, right: left + 80, bottom: top + 24, width: 80, height: 24, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(<BodySystemMap memberId="appa" onSystemClick={(key) => opened.push(key)} />);
+  });
+  const label = document.querySelector('g[data-system-key="vision"]');
+  const svg = document.querySelector("svg");
+  assert.ok(label && svg, "the compact map draws the rounded Vision label");
+  const painted = (x, y) => {
+    if (x < left || y < top || x > left + 80 || y > top + 24) return false;
+    const radius = 8;
+    const zones = [
+      [left + radius, top + radius, x < left + radius && y < top + radius],
+      [left + 80 - radius, top + radius, x > left + 80 - radius && y < top + radius],
+      [left + radius, top + 24 - radius, x < left + radius && y > top + 24 - radius],
+      [left + 80 - radius, top + 24 - radius, x > left + 80 - radius && y > top + 24 - radius],
+    ];
+    return zones.every(([cx, cy, corner]) => !corner || Math.hypot(x - cx, y - cy) <= radius);
+  };
+  document.elementFromPoint = (x, y) => (painted(x, y) ? label : svg);
+  const pressX = 220 + 8 - 7.5 / Math.SQRT2;
+  const pressY = 40 + 8 - 7.5 / Math.SQRT2;
+  const at = (type, x, y) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: x, clientY: y, pointerId: 1, isPrimary: true,
+  });
+  await act(async () => {
+    label.dispatchEvent(at("pointerdown", pressX, pressY));
+    left = 220.5;
+    top = 40.5;
+    dom.window.dispatchEvent(at("pointermove", 230, 50));
+    dom.window.dispatchEvent(at("pointerup", pressX, pressY));
+    label.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, clientX: pressX, clientY: pressY,
+    }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.deepEqual(opened, [], "moving onto the label and releasing in the empty corner stays closed");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("a subpixel move past a label edge does not open it", async () => {
   const dom = installDom();
   dom.window.SVGElement.prototype.getBoundingClientRect = function getBoundingClientRect() {

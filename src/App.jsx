@@ -445,6 +445,7 @@ function useCompactBodyMap() {
         scrollMoved: false,
         reflowNote: false,
         resized: false,
+        departed: false,
         leftLabel: false,
         activated: false,
         pointerId: event.pointerId,
@@ -478,7 +479,9 @@ function useCompactBodyMap() {
       const shift = boxShift(state);
       points.forEach((sample) => {
         if (!Number.isFinite(sample.clientX) || !Number.isFinite(sample.clientY)) return;
-        if (shift > 0 && pointerOffset(state, sample) === 0) return;
+        const offset = pointerOffset(state, sample);
+        if (offset > 0) state.departed = true;
+        if (shift > 0 && offset === 0 && !state.departed) return;
         if (missesPaintedLabel(state, sample.clientX, sample.clientY)) state.leftLabel = true;
       });
     };
