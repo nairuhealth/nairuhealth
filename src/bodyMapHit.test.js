@@ -102,6 +102,16 @@ test("a point in the Liver round cap, past the square end, opens Liver", () => {
   assert.equal(bodyMapHit(point).system.key, "liver");
 });
 
+test("the Hearing dot stays above the Mind dash where they cross", () => {
+  const point = { x: 176.8, y: 43.8 };
+  const hearing = SYSTEM_DEFS.find((system) => system.key === "hearing");
+  const mind = SYSTEM_DEFS.find((system) => system.key === "mental");
+  assert.ok(Math.hypot(point.x - hearing.ax, point.y - hearing.ay) <= VISIBLE_MARKER_RADIUS);
+  assert.ok(distanceToSegment(point, connectorSegment(mind)) <= VISIBLE_STROKE_WIDTH / 2);
+  assert.equal(onPaintedStroke(point, connectorSegment(mind)), true);
+  assert.equal(bodyMapHit(point).system.key, "hearing");
+});
+
 test("a point inside the drawn Hearing dot opens Hearing, not the nearby Mind line", () => {
   const hearing = SYSTEM_DEFS.find((system) => system.key === "hearing");
   const point = { x: 180, y: 44 };

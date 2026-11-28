@@ -2879,26 +2879,37 @@ function BodySystemMap({ memberId, onSystemClick }) {
           <rect x="206" y="200" width="26" height="140" rx="13" />
         </g>
 
-        {/* connectors + labels */}
+        {/* Lines first, then every marker, so a later connector cannot cover an earlier dot. */}
+        {SYSTEM_DEFS.map((s) => {
+          const status = statuses[s.key] || "no-data";
+          const color = BODY_STATUS_COLOR[status];
+          const segment = connectorSegment(s);
+          return (
+            <line
+              key={`line-${s.key}`}
+              x1={segment.x1}
+              y1={segment.y1}
+              x2={segment.x2}
+              y2={segment.y2}
+              stroke={color}
+              strokeWidth={VISIBLE_STROKE_WIDTH}
+              strokeDasharray={STROKE_DASH.join(" ")}
+              opacity="0.85"
+            />
+          );
+        })}
+        {SYSTEM_DEFS.map((s) => {
+          const status = statuses[s.key] || "no-data";
+          const color = BODY_STATUS_COLOR[status];
+          return <circle key={`dot-${s.key}`} cx={s.ax} cy={s.ay} r={VISIBLE_MARKER_RADIUS} fill={color} />;
+        })}
         {SYSTEM_DEFS.map((s) => {
           const status = statuses[s.key] || "no-data";
           const color = BODY_STATUS_COLOR[status];
           const boxX = s.side === "right" ? rightBoxX : leftBoxX;
           const boxW = s.side === "right" ? rightBoxW : leftBoxW;
-          const segment = connectorSegment(s);
           return (
             <g key={s.key}>
-              <line
-                x1={segment.x1}
-                y1={segment.y1}
-                x2={segment.x2}
-                y2={segment.y2}
-                stroke={color}
-                strokeWidth={VISIBLE_STROKE_WIDTH}
-                strokeDasharray={STROKE_DASH.join(" ")}
-                opacity="0.85"
-              />
-              <circle cx={s.ax} cy={s.ay} r={VISIBLE_MARKER_RADIUS} fill={color} />
               {onSystemClick ? (
                 <foreignObject x={boxX} y={s.ly} width={boxW} height={boxH}>
                   <button
