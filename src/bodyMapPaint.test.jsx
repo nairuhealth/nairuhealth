@@ -976,6 +976,113 @@ test("a press holds the map layout across the 400 pixel breakpoint", async () =>
   dom.window.close();
 });
 
+test("a resize between pointer release and its callback keeps the latest map width", async () => {
+  const dom = installDom();
+  let width = 480;
+  const observers = [];
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: 0, top: 0, left: 0, right: width, bottom: 300, width, height: 300, toJSON() { return this; },
+  });
+  dom.window.ResizeObserver = class {
+    constructor(callback) {
+      this.callback = callback;
+      observers.push(this);
+    }
+    observe(target) {
+      this.target = target;
+      this.callback([{ target, contentRect: target.getBoundingClientRect() }]);
+    }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.closest("svg")) {
+      return { x: 220, y: 40, top: 40, left: 220, right: 300, bottom: 64, width: 80, height: 24, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="member" onVoice={() => {}}>
+        <BodySystemMap memberId="appa" onSystemClick={() => {}} />
+      </ScrollAndVoice>,
+    );
+  });
+  const svg = document.querySelector("svg");
+  const vision = svg.querySelector('button[data-system-key="vision"]');
+  const notify = () => observers.forEach((observer) => observer.callback([{ target: observer.target, contentRect: observer.target.getBoundingClientRect() }]));
+  await act(async () => {
+    vision.dispatchEvent(new dom.window.Event("pointerdown", { bubbles: true }));
+    width = 320;
+    notify();
+    vision.dispatchEvent(new dom.window.Event("pointerup", { bubbles: true }));
+    width = 480;
+    notify();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.ok(svg.querySelector('button[data-system-key="vision"]'), "the later wide measurement stays on the map");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("a resize between pointer release and its callback keeps the latest mic position", async () => {
+  const dom = installDom();
+  let scrollHeight = 140;
+  const observers = [];
+  dom.window.ResizeObserver = class {
+    constructor(callback) {
+      this.callback = callback;
+      observers.push(this);
+    }
+    observe(target) {
+      this.target = target;
+      this.callback([{ target, contentRect: target.getBoundingClientRect() }]);
+    }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.hasAttribute("data-app-scroll")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: scrollHeight, width: 320, height: scrollHeight, toJSON() { return this; } };
+    }
+    if (this.getAttribute("aria-label") === "Voice assistant") {
+      const top = this.getAttribute("data-voice-docked") === "true" ? scrollHeight : scrollHeight - 70;
+      return { x: 250, y: top, top, left: 250, right: 304, bottom: top + 54, width: 54, height: 54, toJSON() { return this; } };
+    }
+    if (this.getAttribute("aria-label") === "Insurance Planner") {
+      return { x: 180, y: 40, top: 40, left: 180, right: 310, bottom: 114, width: 130, height: 74, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="more" onVoice={() => {}}>
+        <button type="button" aria-label="Insurance Planner">Insurance Planner</button>
+      </ScrollAndVoice>,
+    );
+  });
+  const row = document.querySelector('button[aria-label="Insurance Planner"]');
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  const notify = () => observers.forEach((observer) => observer.callback([{ target: observer.target, contentRect: observer.target.getBoundingClientRect() }]));
+  await act(async () => {
+    row.dispatchEvent(new dom.window.Event("pointerdown", { bubbles: true }));
+    row.focus();
+    row.dispatchEvent(new dom.window.Event("pointerup", { bubbles: true }));
+    scrollHeight = 400;
+    notify();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.equal(voice.getAttribute("data-voice-docked"), "false", "the later tall screen keeps the mic floating");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("a resize during a press reveals the focused row when the pointer lifts", async () => {
   const dom = installDom();
   let scrollHeight = 300;
@@ -1500,6 +1607,28 @@ test("closing a report reveals its button when the visit log was shortened", asy
   assert.equal(document.activeElement, view);
   assert.ok(history.scrollTop >= 180, "the visit log scrolls the View button into the shortened sheet");
 
+  history.scrollTop = 0;
+  await act(async () => {
+    view.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  reportOpen = true;
+  const held = new dom.window.Event("pointerdown", { bubbles: true });
+  Object.defineProperty(held, "pointerId", { value: 4 });
+  await act(async () => {
+    systemDialog.dispatchEvent(held);
+  });
+  await act(async () => {
+    document.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  });
+  assert.equal(history.scrollTop, 0, "the visit log stays put while another finger is down");
+  const lift = new dom.window.Event("pointerup", { bubbles: true });
+  Object.defineProperty(lift, "pointerId", { value: 4 });
+  await act(async () => {
+    dom.window.dispatchEvent(lift);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.ok(history.scrollTop >= 180, "the visit log reveals View after the other finger lifts");
+
   await act(async () => { root.unmount(); });
   dom.window.close();
 });
@@ -1722,6 +1851,15 @@ test("a coalesced scroll notification still cancels a held label", async () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
   assert.deepEqual(opened, [], "a scrollTo round trip before its notice does not open the label");
+
+  await act(async () => {
+    vision.dispatchEvent(at("pointerdown", 250, 50));
+    scroller.dispatchEvent(new dom.window.Event("scroll"));
+    dom.window.dispatchEvent(at("pointerup", 250, 50));
+    vision.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true, detail: 1, clientX: 250, clientY: 50 }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.deepEqual(opened, ["vision"], "a scroll notice that does not move the page still opens the label");
 
   await act(async () => { root.unmount(); });
   dom.window.close();

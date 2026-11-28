@@ -246,10 +246,13 @@ function useCompactBodyMap() {
       applyCompact(next);
     };
     const onPressesEnded = () => {
-      const next = pendingCompact.current;
-      pendingCompact.current = null;
-      if (next == null || next === compactRef.current) return;
-      afterActivation(() => applyCompact(next));
+      afterActivation(() => {
+        if (scrollerPressHeld()) return;
+        const next = pendingCompact.current;
+        pendingCompact.current = null;
+        if (next == null || next === compactRef.current) return;
+        applyCompact(next);
+      });
     };
     const labelPresses = new Map();
     const scrollWatchers = new Map();
@@ -356,13 +359,9 @@ function useCompactBodyMap() {
         const onScroll = () => {
           const moved = scroller.scrollTop !== state.scrollTop || scroller.scrollLeft !== state.scrollLeft;
           if (moved) state.scrollMoved = true;
-          if (state.scrollMoved || state.resized) {
-            state.scrollNoted = true;
-            state.reflowNote = false;
-            return;
-          }
+          if (!state.scrollMoved) return;
           state.scrollNoted = true;
-          state.reflowNote = true;
+          state.reflowNote = false;
         };
         const releaseWatch = watchScrollOffset(scroller);
         scroller.addEventListener("scroll", onScroll);
@@ -1786,6 +1785,15 @@ function controlInView(el) {
 }
 
 function revealControlNow(el) {
+  const modal = el.closest("[role='dialog']")?.querySelector("[data-modal-scroll]");
+  const inModal = modal && modal.contains(el) ? modal : el.closest("[data-modal-scroll]");
+  if (inModal) {
+    const box = el.getBoundingClientRect();
+    const view = inModal.getBoundingClientRect();
+    if (box.height > 0 && view.height > 0 && box.top < view.top) inModal.scrollTop -= view.top - box.top;
+    else if (box.height > 0 && view.height > 0 && box.bottom > view.bottom) inModal.scrollTop += box.bottom - view.bottom;
+    return;
+  }
   const scroller = el.closest("[data-app-scroll]");
   if (!scroller) {
     el.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -1985,13 +1993,7 @@ function FrameLayer({ label, onClose, returnFocus, returnSystemKey, restoreFocus
           const top = document.getElementById("nh-modal-root")?.lastElementChild;
           if (opener && top instanceof HTMLElement && !top.inert && top.contains(opener)) {
             opener.focus({ preventScroll: true });
-            const region = opener.closest("[data-modal-scroll]");
-            if (region) {
-              const box = opener.getBoundingClientRect();
-              const view = region.getBoundingClientRect();
-              if (box.height > 0 && view.height > 0 && box.top < view.top) region.scrollTop -= view.top - box.top;
-              else if (box.height > 0 && view.height > 0 && box.bottom > view.bottom) region.scrollTop += box.bottom - view.bottom;
-            }
+            revealControl(opener);
             return;
           }
           if (openSheetCount > 0) return;
@@ -7230,6 +7232,8 @@ export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, 
         if (focusChanged && inside) pendingReveal.current = true;
         return;
       }
+      pendingLayout.current = null;
+      pendingReveal.current = false;
       setScrollLayout((prev) => {
         const focusTick = focusChanged ? prev.focusTick + 1 : prev.focusTick;
         if (!focusChanged && prev.docked === next.docked && prev.width === next.width && prev.height === next.height) return prev;
