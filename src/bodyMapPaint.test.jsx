@@ -398,6 +398,137 @@ test("a label press and a connector press share the scroll tracker", async () =>
   dom.window.close();
 });
 
+test("a stationary connector release covered after a resize does not open it", async () => {
+  const dom = installDom();
+  let width = 480;
+  let observer = null;
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: 0, top: 0, left: 0, right: width, bottom: 400, width, height: 400, toJSON() { return this; },
+  });
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.hasAttribute("data-app-scroll")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 400, bottom: 400, width: 400, height: 400, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; observer = this; }
+    observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="member" onVoice={() => {}}>
+        <BodySystemMap memberId="appa" onSystemClick={(key) => opened.push(key)} />
+      </ScrollAndVoice>,
+    );
+  });
+  const vision = document.querySelector('line[data-connector-key="vision"]');
+  useSvgCoordinates(vision.ownerSVGElement);
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  const at = (type) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: 280, clientY: 39, pointerId: 1, isPrimary: true,
+  });
+  document.elementFromPoint = () => vision;
+  await act(async () => {
+    vision.dispatchEvent(at("pointerdown"));
+    width = 320;
+    observer.callback([{ target: vision.ownerSVGElement, contentRect: vision.ownerSVGElement.getBoundingClientRect() }]);
+    document.elementFromPoint = () => voice;
+    dom.window.dispatchEvent(at("pointerup"));
+    vision.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, clientX: 280, clientY: 39,
+    }));
+  });
+  assert.deepEqual(opened, [], "a stationary release covered by Voice does not open the connector");
+
+  const scroller = document.querySelector("[data-app-scroll]");
+  document.elementFromPoint = () => vision;
+  await act(async () => {
+    vision.dispatchEvent(at("pointerdown"));
+  });
+  assert.equal(Object.prototype.hasOwnProperty.call(scroller, "scrollTop"), true, "the press watches the scroller");
+  await act(async () => {
+    dom.window.dispatchEvent(new dom.window.Event("blur"));
+    dom.window.dispatchEvent(at("pointerup"));
+    vision.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, clientX: 280, clientY: 39,
+    }));
+  });
+  assert.equal(Object.prototype.hasOwnProperty.call(scroller, "scrollTop"), false, "blurring releases the scroll watch");
+  assert.deepEqual(opened, [], "a release after the window blurs does not open the connector");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("an interrupted press lets the next keyboard focus reveal the row", async () => {
+  const dom = installDom();
+  const scrollHeight = 200;
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.hasAttribute("data-app-scroll")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: scrollHeight, width: 320, height: scrollHeight, toJSON() { return this; } };
+    }
+    if (this.getAttribute("aria-label") === "Voice assistant") {
+      const top = scrollHeight - 70;
+      return { x: 250, y: top, top, left: 250, right: 304, bottom: top + 54, width: 54, height: 54, toJSON() { return this; } };
+    }
+    if (this.getAttribute("aria-label") === "Medical Expenses") {
+      const scroller = this.closest("[data-app-scroll]");
+      const top = 150 - (scroller?.scrollTop || 0);
+      return { x: 220, y: top, top, left: 220, right: 300, bottom: top + 40, width: 80, height: 40, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  const clicks = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="more" onVoice={() => {}}>
+        <button type="button" aria-label="Medical Expenses" onClick={() => clicks.push("expenses")}>Medical Expenses</button>
+      </ScrollAndVoice>,
+    );
+  });
+  const row = document.querySelector('button[aria-label="Medical Expenses"]');
+  const scroller = document.querySelector("[data-app-scroll]");
+  await act(async () => {
+    row.dispatchEvent(new dom.window.Event("pointerdown", { bubbles: true }));
+    row.focus();
+  });
+  assert.equal(scroller.scrollTop, 0, "the row stays put while the pointer is down");
+  await act(async () => {
+    dom.window.dispatchEvent(new dom.window.Event("blur"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.ok(scroller.scrollTop > 0, "keyboard focus reveals the row after the window blurs");
+  assert.deepEqual(clicks, [], "blurring does not activate the pressed row");
+
+  scroller.scrollTop = 0;
+  await act(async () => {
+    row.dispatchEvent(new dom.window.Event("pointerdown", { bubbles: true }));
+    row.blur();
+  });
+  Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+  await act(async () => {
+    document.dispatchEvent(new dom.window.Event("visibilitychange"));
+    row.focus();
+  });
+  assert.ok(scroller.scrollTop > 0, "keyboard focus reveals the row after the page hides");
+  assert.deepEqual(clicks, []);
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("a map narrower than 400 pixels keeps diagram hits and the list opens Vision", async () => {
   const dom = installDom();
   dom.window.SVGElement.prototype.getBoundingClientRect = () => ({

@@ -168,6 +168,7 @@ function useIsWideViewport() {
 
 const scrollerPresses = new Set();
 const scrollerPressEnded = new Set();
+const pressInterrupts = new Set();
 let deferredReveal = null;
 let afterClickTasks = [];
 let afterClickTimer = 0;
@@ -195,6 +196,12 @@ function modalOwnsFocus() {
 
 function scrollerPressHeld() {
   return scrollerPresses.size > 0;
+}
+
+function interruptHeldPresses() {
+  scrollerPresses.clear();
+  pressInterrupts.forEach((notify) => notify());
+  scrollerPressEnded.forEach((notify) => notify());
 }
 
 const scrollerScrollWatches = new Map();
@@ -435,6 +442,23 @@ function useCompactBodyMap() {
         state.target.dispatchEvent(new ClickEvent("click", { bubbles: true, cancelable: true }));
       }, 0);
     };
+    const interruptLabels = () => {
+      labelPresses.forEach((state) => {
+        state.unlistenScroll?.();
+        state.unlistenScroll = () => {};
+        const suppressPointerClick = (clickEvent) => {
+          if (clickEvent.detail === 0) return;
+          clickEvent.preventDefault();
+          clickEvent.stopPropagation();
+        };
+        const source = state.clickSource || state.target;
+        source.addEventListener("click", suppressPointerClick, true);
+        setTimeout(() => source.removeEventListener("click", suppressPointerClick, true), 0);
+        state.target.removeEventListener("click", state.mark);
+      });
+      labelPresses.clear();
+    };
+    pressInterrupts.add(interruptLabels);
     scrollerPressEnded.add(onPressesEnded);
     let observer;
     if (typeof ResizeObserver === "undefined") {
@@ -451,8 +475,8 @@ function useCompactBodyMap() {
     window.addEventListener("pointercancel", finishLabel, true);
     return () => {
       observer?.disconnect();
-      labelPresses.forEach((state) => state.unlistenScroll?.());
-      labelPresses.clear();
+      interruptLabels();
+      pressInterrupts.delete(interruptLabels);
       map.removeEventListener("pointerdown", onLabelDown);
       window.removeEventListener("pointermove", onLabelMove, true);
       window.removeEventListener("pointerup", finishLabel, true);
@@ -3326,11 +3350,11 @@ export function BodySystemMap({ memberId, onSystemClick }) {
       presses.delete(pressKeyOf(event));
       state.unwatch();
       state.unwatch = () => {};
-      const stationary = !Number.isFinite(event.clientX) || !Number.isFinite(event.clientY)
-        || (event.clientX === state.x && event.clientY === state.y);
+      const hasPoint = Number.isFinite(event.clientX) && Number.isFinite(event.clientY);
+      const stationary = !hasPoint || (event.clientX === state.x && event.clientY === state.y);
       const releasePoint = svgLocalPoint(svg, event);
       const stillOnShape = stationary || selectionContainsPoint(state, releasePoint);
-      const inView = stationary || releaseStaysInView(event);
+      const inView = !hasPoint || releaseStaysInView(event);
       const selector = state.kind === "marker"
         ? `circle[data-marker-key="${state.key}"]`
         : `line[data-connector-key="${state.key}"]`;
@@ -3340,14 +3364,21 @@ export function BodySystemMap({ memberId, onSystemClick }) {
       if (event.type === "pointercancel" || (event.button != null && event.button !== 0) || !stillOnShape || !inView || scrolled || !stillMounted || !state.key) return;
       openResolved(state.key);
     };
-    svg.addEventListener("pointerdown", onDown);
-    window.addEventListener("pointerup", onUp, true);
-    window.addEventListener("pointercancel", onUp, true);
-    return () => {
+    const interruptDiagram = () => {
+      if (presses.size > 0) suppressClick();
       presses.forEach((state) => {
         state.unwatch();
         state.unwatch = () => {};
       });
+      presses.clear();
+    };
+    pressInterrupts.add(interruptDiagram);
+    svg.addEventListener("pointerdown", onDown);
+    window.addEventListener("pointerup", onUp, true);
+    window.addEventListener("pointercancel", onUp, true);
+    return () => {
+      interruptDiagram();
+      pressInterrupts.delete(interruptDiagram);
       svg.removeEventListener("pointerdown", onDown);
       window.removeEventListener("pointerup", onUp, true);
       window.removeEventListener("pointercancel", onUp, true);
@@ -7370,6 +7401,41 @@ export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, 
       if (!target || !target.closest("#nh-modal-root, [role='dialog']")) return;
       onPointerDown(event);
     };
+    const releaseInterruptedPress = () => {
+      pointerHeld.current = false;
+      interruptHeldPresses();
+      afterActivation(() => {
+        if (scrollerPressHeld() || pointerHeld.current) return;
+        const layout = pendingLayout.current;
+        const reveal = pendingReveal.current;
+        pendingLayout.current = null;
+        pendingReveal.current = false;
+        flushDeferredReveal();
+        if (layout) {
+          setScrollLayout((prev) => {
+            const unchanged = prev.docked === layout.docked && prev.width === layout.width && prev.height === layout.height;
+            if (!reveal && unchanged) return prev;
+            const focusedInside = document.activeElement instanceof HTMLElement && scroller.contains(document.activeElement);
+            const shouldReveal = reveal || (!unchanged && focusedInside);
+            return {
+              docked: layout.docked,
+              width: layout.width,
+              height: layout.height,
+              focusTick: shouldReveal ? prev.focusTick + 1 : prev.focusTick,
+              reveal: shouldReveal,
+            };
+          });
+          return;
+        }
+        if (reveal) revealFocused();
+      });
+    };
+    const onBlur = () => releaseInterruptedPress();
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") releaseInterruptedPress();
+    };
+    window.addEventListener("blur", onBlur);
+    document.addEventListener("visibilitychange", onVisibility);
     scroller.addEventListener("pointerdown", onPointerDown);
     footerRef.current?.addEventListener("pointerdown", onPointerDown);
     document.addEventListener("pointerdown", onSheetPointerDown, true);
@@ -7380,6 +7446,8 @@ export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, 
     return () => {
       scrollerPresses.clear();
       pointerHeld.current = false;
+      window.removeEventListener("blur", onBlur);
+      document.removeEventListener("visibilitychange", onVisibility);
       observer?.disconnect();
       scroller.removeEventListener("focusin", update);
       scroller.removeEventListener("focusout", update);
