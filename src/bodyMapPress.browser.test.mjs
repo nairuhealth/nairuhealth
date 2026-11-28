@@ -283,6 +283,62 @@ test("a real pointer press across the map breakpoint opens the system detail", {
     await new Promise((resolve) => setTimeout(resolve, 100));
     const afterDrag = await evaluate(`document.querySelector("[role='dialog']") ? "open" : "closed"`);
     assert.equal(afterDrag, "closed", "dragging off a moving label does not open it");
+    await evaluate("window.__setMapWidth(520)");
+    const wide = await waitFor(async () => evaluate(`(() => {
+      const button = [...document.querySelectorAll("button")].find((el) => el.closest("svg") && el.getAttribute("data-system-key"));
+      if (!button) return null;
+      button.scrollIntoView({ block: "center" });
+      const box = button.getBoundingClientRect();
+      const x = Math.round(box.left + 4);
+      const y = Math.round(box.top + box.height / 2);
+      if (box.width < 8 || x > 280) return null;
+      const hit = document.elementFromPoint(x, y);
+      if (!hit || hit.closest("button") !== button) return null;
+      return { x, y, key: button.getAttribute("data-system-key") };
+    })()`), "wide label whose press can stay inside the page");
+    await c("Input.dispatchMouseEvent", { type: "mousePressed", x: wide.x, y: wide.y, button: "left", clickCount: 1 });
+    await evaluate("window.__setMapWidth(320)");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const inside = await evaluate(`(() => {
+      const scroller = document.querySelector("[data-app-scroll]");
+      const button = document.querySelector('button[data-system-key="${wide.key}"]');
+      if (!scroller || !button) return null;
+      const view = scroller.getBoundingClientRect();
+      const box = button.getBoundingClientRect();
+      const x = ${wide.x};
+      const y = ${wide.y};
+      const outsideLabel = x < box.left || x > box.right || y < box.top || y > box.bottom;
+      const insideScroller = x >= view.left && x <= view.right && y >= view.top && y <= view.bottom;
+      return { outsideLabel, insideScroller };
+    })()`);
+    assert.ok(inside && inside.outsideLabel && inside.insideScroller, "the stationary release stays in the page and off the moved label");
+    await c("Input.dispatchMouseEvent", { type: "mouseReleased", x: wide.x, y: wide.y, button: "left", clickCount: 1 });
+    const insideOpened = await waitFor(async () => evaluate(`(() => {
+      const dialog = document.querySelector("[role='dialog']");
+      return dialog ? dialog.getAttribute("aria-label") : null;
+    })()`), "system detail from a release inside the page");
+    assert.match(insideOpened, /for Appa/);
+    await evaluate(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
+    await waitFor(async () => evaluate(`document.querySelector("[role='dialog']") ? null : true`), "dialog closed before drag back");
+    await evaluate("window.__setMapWidth(520)");
+    const back = await waitFor(async () => evaluate(`(() => {
+      const button = [...document.querySelectorAll("button")].find((el) => (el.getAttribute("aria-label") || "").startsWith("Vision") && el.closest("svg"));
+      if (!button) return null;
+      const box = button.getBoundingClientRect();
+      if (box.width < 8) return null;
+      const x = Math.round(box.x + box.width / 2);
+      const y = Math.round(box.y + box.height / 2);
+      const hit = document.elementFromPoint(x, y);
+      if (!hit || hit.closest("button") !== button) return null;
+      return { x, y };
+    })()`), "wide vision label before drag back");
+    await c("Input.dispatchMouseEvent", { type: "mousePressed", x: back.x, y: back.y, button: "left", clickCount: 1 });
+    await c("Input.dispatchMouseEvent", { type: "mouseMoved", x: back.x + 48, y: back.y, button: "left" });
+    await c("Input.dispatchMouseEvent", { type: "mouseMoved", x: back.x, y: back.y, button: "left" });
+    await c("Input.dispatchMouseEvent", { type: "mouseReleased", x: back.x, y: back.y, button: "left", clickCount: 1 });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const afterReturn = await evaluate(`document.querySelector("[role='dialog']") ? "open" : "closed"`);
+    assert.equal(afterReturn, "closed", "dragging off a label and back does not open it");
   } finally {
     if (ws && ws.readyState !== WebSocket.CLOSED) ws.close();
     chrome.kill("SIGKILL");

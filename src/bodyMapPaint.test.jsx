@@ -1371,3 +1371,59 @@ test("closing a report from the body-system sheet returns the keyboard to its bu
   await act(async () => { root.unmount(); });
   dom.window.close();
 });
+
+test("closing a report reveals its button when the visit log was shortened", async () => {
+  const dom = installDom();
+  const width = 320;
+  let reportOpen = false;
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: 0, top: 0, left: 0, right: width, bottom: 300, width, height: 300, toJSON() { return this; },
+  });
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.getAttribute("aria-label") === "Visit history") {
+      const height = reportOpen ? 80 : 400;
+      return { x: 0, y: 0, top: 0, left: 0, right: 300, bottom: height, width: 300, height, toJSON() { return this; } };
+    }
+    if (this.tagName === "BUTTON" && this.textContent.trim() === "View") {
+      return { x: 20, y: 260, top: 260, left: 20, right: 80, bottom: 290, width: 60, height: 30, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 40, bottom: 24, width: 40, height: 24, toJSON() { return this; } };
+  };
+  document.body.innerHTML = "<div id=\"root\"></div><div id=\"nh-modal-root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  const member = MEMBERS.find((item) => item.id === "appa");
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="member" onVoice={() => {}}>
+        <MemberDetail member={member} onBack={() => {}} goRecords={() => {}} />
+      </ScrollAndVoice>,
+    );
+  });
+  const cardio = [...document.querySelectorAll("button")].find((button) => button.getAttribute("data-system-key") === "cardio" && !button.closest("svg"));
+  await act(async () => {
+    cardio.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const systemDialog = document.querySelector("[role='dialog']");
+  const view = [...systemDialog.querySelectorAll("button")].find((button) => button.textContent.trim() === "View");
+  const history = systemDialog.querySelector('[aria-label="Visit history"]');
+  await act(async () => {
+    view.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  reportOpen = true;
+  assert.equal(document.querySelectorAll("[role='dialog']").length, 2);
+  await act(async () => {
+    document.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  });
+  assert.equal(document.querySelectorAll("[role='dialog']").length, 1);
+  assert.equal(document.activeElement, view);
+  assert.ok(history.scrollTop >= 180, "the visit log scrolls the View button into the shortened sheet");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});

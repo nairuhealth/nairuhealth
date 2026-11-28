@@ -170,6 +170,7 @@ const scrollerPresses = new Set();
 const scrollerPressEnded = new Set();
 let deferredReveal = null;
 let afterClickTasks = [];
+let pendingLabelActivations = [];
 let afterClickTimer = 0;
 
 function pressKeyOf(event) {
@@ -181,6 +182,9 @@ function afterActivation(task) {
   if (afterClickTimer) return;
   afterClickTimer = setTimeout(() => {
     afterClickTimer = 0;
+    const activations = pendingLabelActivations;
+    pendingLabelActivations = [];
+    activations.forEach((run) => run());
     const tasks = afterClickTasks;
     afterClickTasks = [];
     tasks.forEach((run) => run());
@@ -284,11 +288,21 @@ function useCompactBodyMap() {
       labelPresses.delete(event.pointerId == null ? "pointer" : event.pointerId);
       const drop = () => state.target.removeEventListener("click", state.mark);
       const releasedAway = pointerDistance(state, event) > pressSlop;
-      if (event.type === "pointercancel" || event.button !== 0 || event.isPrimary === false || state.moved || releasedAway) {
+      const cancelled = event.type === "pointercancel" || event.button !== 0 || event.isPrimary === false || state.moved || releasedAway;
+      if (cancelled) {
+        if (state.moved || releasedAway) {
+          const suppressPointerClick = (clickEvent) => {
+            if (clickEvent.detail === 0) return;
+            clickEvent.preventDefault();
+            clickEvent.stopPropagation();
+          };
+          state.target.addEventListener("click", suppressPointerClick, true);
+          setTimeout(() => state.target.removeEventListener("click", suppressPointerClick, true), 0);
+        }
         drop();
         return;
       }
-      setTimeout(() => {
+      pendingLabelActivations.push(() => {
         drop();
         if (state.activated || !state.target.isConnected) return;
         const box = state.target.getBoundingClientRect();
@@ -301,7 +315,8 @@ function useCompactBodyMap() {
         const ClickEvent = state.target.ownerDocument?.defaultView?.MouseEvent;
         if (!ClickEvent) return;
         state.target.dispatchEvent(new ClickEvent("click", { bubbles: true, cancelable: true }));
-      }, 0);
+      });
+      afterActivation(() => {});
     };
     scrollerPressEnded.add(onPressesEnded);
     update();
@@ -1666,9 +1681,16 @@ function revealControlNow(el) {
   else if (box.bottom > view.bottom - bottomClearance) scroller.scrollTop += box.bottom - (view.bottom - bottomClearance);
 }
 
+function eventElement(event) {
+  const target = event.target;
+  if (!target) return null;
+  if (typeof target.closest === "function") return target;
+  return target.parentElement || null;
+}
+
 function revealControl(el) {
   if (!(el instanceof HTMLElement)) return;
-  if (el.closest("[data-app-scroll]") && scrollerPressHeld()) {
+  if (scrollerPressHeld() && (el.closest("[data-app-scroll]") || el.closest("#nh-modal-root, [role='dialog']"))) {
     deferredReveal = el;
     return;
   }
@@ -1846,6 +1868,13 @@ function FrameLayer({ label, onClose, returnFocus, returnSystemKey, restoreFocus
           const top = document.getElementById("nh-modal-root")?.lastElementChild;
           if (opener && top instanceof HTMLElement && !top.inert && top.contains(opener)) {
             opener.focus({ preventScroll: true });
+            const region = opener.closest("[data-modal-scroll]");
+            if (region) {
+              const box = opener.getBoundingClientRect();
+              const view = region.getBoundingClientRect();
+              if (box.height > 0 && view.height > 0 && box.top < view.top) region.scrollTop -= view.top - box.top;
+              else if (box.height > 0 && view.height > 0 && box.bottom > view.bottom) region.scrollTop += box.bottom - view.bottom;
+            }
             return;
           }
           if (openSheetCount > 0) return;
@@ -7036,6 +7065,10 @@ export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, 
     const onPointerEnd = (event) => {
       const key = pressKeyOf(event);
       if (!scrollerPresses.has(key)) return;
+      if (event.type === "pointercancel") {
+        const endedOn = eventElement(event);
+        if (endedOn && !endedOn.isConnected) return;
+      }
       scrollerPresses.delete(key);
       pointerHeld.current = scrollerPresses.size > 0;
       if (pointerHeld.current) return;
@@ -7093,8 +7126,8 @@ export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, 
     scroller.addEventListener("focusin", update);
     scroller.addEventListener("focusout", update);
     const onSheetPointerDown = (event) => {
-      const target = event.target;
-      if (!target || typeof target.closest !== "function" || !target.closest("#nh-modal-root, [role='dialog']")) return;
+      const target = eventElement(event);
+      if (!target || !target.closest("#nh-modal-root, [role='dialog']")) return;
       onPointerDown(event);
     };
     scroller.addEventListener("pointerdown", onPointerDown);
