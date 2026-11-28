@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
+import CategoryDemoScreen from "./CategoryDemoScreen.jsx";
 import {
   Home as HomeIcon,
   Users,
@@ -4458,7 +4459,7 @@ function BookServiceScreen({ onBack }) {
   );
 }
 
-function GeneralScreen({ goExpenses, goDiscover, goEmergency, goInsurance, goFamily, goDictionary }) {
+function GeneralScreen({ goExpenses, goDiscover, goEmergency, goInsurance, goFamily, goDictionary, goCategories }) {
   const items = [
     {
       key: "family",
@@ -4508,10 +4509,18 @@ function GeneralScreen({ goExpenses, goDiscover, goEmergency, goInsurance, goFam
       color: "green",
       onClick: goInsurance,
     },
+    {
+      key: "categories",
+      title: "Review categories",
+      subtitle: "Dummy findings for every OWASP category",
+      icon: ShieldCheck,
+      color: "coral",
+      onClick: goCategories,
+    },
   ];
 
   return (
-    <div className="px-5 pb-6 pt-6">
+    <div className="px-5 pb-24 pt-6">
       <h1 style={{ fontFamily: FONT_DISPLAY, color: C.text, fontSize: 22, fontWeight: 500 }}>More</h1>
       <p style={{ fontFamily: FONT_BODY, color: C.textMuted, fontSize: 12.5, marginTop: 2 }}>
         Records, finances & emergency info — the things you check occasionally, not every day.
@@ -6310,6 +6319,7 @@ export default function App() {
   const [activeChat, setActiveChat] = useState(null);
   const [shareParentsOpen, setShareParentsOpen] = useState(false);
   const [recordsOpen, setRecordsOpen] = useState(false);
+  const [categoryOpen, setCategoryOpen] = useState(false);
   const [showHighAlerts, setShowHighAlerts] = useState(false);
   const [showDailyTip, setShowDailyTip] = useState(false);
   const [dailyTipSeen, setDailyTipSeen] = useState(false);
@@ -6342,6 +6352,7 @@ export default function App() {
     setActiveChat(null);
     setShareParentsOpen(false);
     setRecordsOpen(false);
+    setCategoryOpen(false);
     setMember(m);
   };
   const goTab = (k) => {
@@ -6358,6 +6369,7 @@ export default function App() {
     setActiveChat(null);
     setShareParentsOpen(false);
     setRecordsOpen(false);
+    setCategoryOpen(false);
     setTab(k);
   };
 
@@ -6398,7 +6410,7 @@ export default function App() {
               <span>●●●</span>
             </div>
 
-            <div className="overflow-y-auto" style={{ height: 780 - 44 - 72 }}>
+            <div data-app-scroll className="overflow-y-auto" style={{ height: 780 - 44 - 72 }}>
               {member ? (
                 <MemberDetail
                   key={member.id}
@@ -6433,6 +6445,8 @@ export default function App() {
                 <ShareParentsCareScreen onBack={() => setShareParentsOpen(false)} />
               ) : recordsOpen ? (
                 <RecordsScreen onBack={() => setRecordsOpen(false)} />
+              ) : categoryOpen ? (
+                <CategoryDemoScreen onBack={() => setCategoryOpen(false)} />
               ) : tab === "home" ? (
                 <HomeScreen
                   goMember={goMember}
@@ -6463,6 +6477,7 @@ export default function App() {
                   goInsurance={() => setInsuranceOpen(true)}
                   goFamily={() => goTab("family")}
                   goDictionary={() => goTab("dictionary")}
+                  goCategories={() => setCategoryOpen(true)}
                 />
               ) : tab === "dictionary" ? (
                 <DictionaryScreen />
