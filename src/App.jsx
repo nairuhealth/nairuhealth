@@ -1458,35 +1458,88 @@ function WelcomeScreen({ onGetStarted }) {
 ----------------------------------------------------------------*/
 let openSheetCount = 0;
 
-function FrameLayer({ children }) {
+function sheetFocusable(node) {
+  if (!node) return [];
+  return [...node.querySelectorAll("button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])")].filter(
+    (el) => !el.disabled && el.tabIndex >= 0
+  );
+}
+
+function FrameLayer({ label, onClose, children }) {
   const root = typeof document !== "undefined" ? document.getElementById("nh-modal-root") : null;
   const layerRef = useRef(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useLayoutEffect(() => {
     const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const frame = document.getElementById("nh-modal-root")?.parentElement;
+    const modalRoot = document.getElementById("nh-modal-root");
+    const frame = modalRoot?.parentElement;
     const background = frame ? [...frame.children].filter((el) => el.id !== "nh-modal-root") : [];
+    const previousLayers = modalRoot ? [...modalRoot.children].filter((el) => el !== layerRef.current) : [];
     openSheetCount += 1;
     background.forEach((el) => {
       el.inert = true;
     });
-    const dismiss = [...(layerRef.current?.querySelectorAll("button") ?? [])].find((button) =>
-      /^(close|done|got it)$/i.test(button.textContent.trim())
-    );
-    (dismiss || layerRef.current?.querySelector("button, [href], input, select, textarea"))?.focus();
+    previousLayers.forEach((el) => {
+      el.inert = true;
+    });
+    const items = sheetFocusable(layerRef.current);
+    const dismiss = items.find((el) => /^(close|done|got it|cancel)$/i.test(el.textContent.trim()));
+    (dismiss || items[0])?.focus();
+
+    const onKey = (event) => {
+      if (layerRef.current?.inert || modalRoot?.lastElementChild !== layerRef.current) return;
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onCloseRef.current?.();
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const current = sheetFocusable(layerRef.current);
+      if (current.length === 0) {
+        event.preventDefault();
+        return;
+      }
+      const first = current[0];
+      const last = current[current.length - 1];
+      const active = document.activeElement;
+      if (event.shiftKey) {
+        if (active === first || !layerRef.current?.contains(active)) {
+          event.preventDefault();
+          last.focus();
+        }
+      } else if (active === last || !layerRef.current?.contains(active)) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener("keydown", onKey);
     return () => {
+      document.removeEventListener("keydown", onKey);
       openSheetCount -= 1;
-      if (openSheetCount > 0) return;
-      background.forEach((el) => {
+      previousLayers.forEach((el) => {
         el.inert = false;
       });
+      if (openSheetCount === 0) {
+        background.forEach((el) => {
+          el.inert = false;
+        });
+      }
       trigger?.focus();
     };
   }, []);
 
   if (!root) return children;
   return createPortal(
-    <div ref={layerRef} className="absolute inset-0" style={{ pointerEvents: "auto" }} role="dialog" aria-modal="true">
+    <div
+      ref={layerRef}
+      className="absolute inset-0"
+      style={{ pointerEvents: "auto" }}
+      role="dialog"
+      aria-modal="true"
+      aria-label={label || "Dialog"}
+    >
       {children}
     </div>,
     root
@@ -1500,7 +1553,7 @@ function UploadSourceSheet({ onClose, onSelect }) {
     { key: "files", label: "Pick a File", subtitle: "PDF or scan from your device", icon: FolderOpen, color: "coral" },
   ];
   return (
-    <FrameLayer>
+    <FrameLayer label="Add a medical report" onClose={onClose}>
     <div className="nh-modal-backdrop absolute inset-0 z-40 flex items-end" style={{ background: "rgba(6,9,20,0.72)" }} onClick={onClose}>
       <div
         onClick={(e) => e.stopPropagation()}
@@ -1530,6 +1583,14 @@ function UploadSourceSheet({ onClose, onSelect }) {
             </button>
           ))}
         </div>
+        <button
+          type="button"
+          onClick={onClose}
+          className="w-full rounded-2xl py-3 mt-3"
+          style={{ background: C.surface, border: `1px solid ${C.borderSoft}`, fontFamily: FONT_BODY, color: C.text, fontSize: 13.5, fontWeight: 600 }}
+        >
+          Cancel
+        </button>
       </div>
     </div>
     </FrameLayer>
@@ -1546,7 +1607,7 @@ function DailyTipModal({ tip, onClose }) {
     return () => clearTimeout(t);
   }, []);
   return (
-    <FrameLayer>
+    <FrameLayer label="Today's Health Tip" onClose={onClose}>
     <div
       className="absolute inset-0 z-30 flex items-end overflow-hidden"
       style={{ background: "rgba(6,9,20,0.6)", opacity: entered ? 1 : 0, transition: "opacity 0.4s ease" }}
@@ -1609,7 +1670,7 @@ function HighAlertsModal({ onClose }) {
     return () => clearTimeout(t);
   }, []);
   return (
-    <FrameLayer>
+    <FrameLayer label="Things that need attention" onClose={onClose}>
     <div
       className="absolute inset-0 z-30 flex items-end overflow-hidden"
       style={{ background: "rgba(6,9,20,0.72)", opacity: entered ? 1 : 0, transition: "opacity 0.4s ease" }}
@@ -2140,7 +2201,7 @@ function HomeScreen({ goMember, goActivity, goCarePlans, goCommunity, goSurgical
         <ChevronRight size={14} color={C.textFaint} />
       </button>
 
-      {showDailyTip && (
+      {showDailyTip && !showHighAlerts && (
         <DailyTipModal
           tip={todaysTip}
           onClose={() => {
@@ -2744,7 +2805,7 @@ function BodySystemMap({ memberId, onSystemClick }) {
 ----------------------------------------------------------------*/
 function DocumentViewerModal({ label, meta, onClose }) {
   return (
-    <FrameLayer>
+    <FrameLayer label={label} onClose={onClose}>
     <div
       className="nh-modal-backdrop absolute inset-0 z-50 flex items-center justify-center px-6"
       style={{ background: "rgba(6,9,20,0.65)" }}
@@ -2789,7 +2850,7 @@ function DocumentViewerModal({ label, meta, onClose }) {
 
 function SummaryModal({ label, summary, onClose }) {
   return (
-    <FrameLayer>
+    <FrameLayer label={label} onClose={onClose}>
     <div
       className="nh-modal-backdrop absolute inset-0 z-50 flex items-center justify-center px-6"
       style={{ background: "rgba(6,9,20,0.65)" }}
@@ -2929,7 +2990,7 @@ function BodySystemDetail({ member, systemKey, onClose }) {
   const entries = (SYSTEM_VISIT_LOG[member.id] || {})[systemKey];
 
   return (
-    <FrameLayer>
+    <FrameLayer label={`${def?.label || "Body system"} for ${member.name}`} onClose={onClose}>
     <div
       className="nh-modal-backdrop absolute inset-0 z-40 flex items-end"
       style={{ background: "rgba(6,9,20,0.6)" }}
@@ -4331,7 +4392,7 @@ function MemberDetail({ member, onBack, goRecords }) {
       )}
 
       {showMetricInfo && (
-        <FrameLayer>
+        <FrameLayer label={memberMetrics.find((m) => m.k === metric)?.l || "Metric"} onClose={() => setShowMetricInfo(false)}>
         <div
           className="nh-modal-backdrop absolute inset-0 z-40 flex items-center justify-center px-6"
           style={{ background: "rgba(6,9,20,0.6)" }}
@@ -4370,7 +4431,7 @@ function MemberDetail({ member, onBack, goRecords }) {
       )}
 
       {showTestInfo && (
-        <FrameLayer>
+        <FrameLayer label={showTestInfo || "Test"} onClose={() => setShowTestInfo(null)}>
         <div
           className="nh-modal-backdrop absolute inset-0 z-40 flex items-center justify-center px-6"
           style={{ background: "rgba(6,9,20,0.6)" }}
@@ -4403,7 +4464,7 @@ function MemberDetail({ member, onBack, goRecords }) {
       )}
 
       {showMedInfo && (
-        <FrameLayer>
+        <FrameLayer label={showMedInfo || "Medication"} onClose={() => setShowMedInfo(null)}>
         <div
           className="nh-modal-backdrop absolute inset-0 z-40 flex items-center justify-center px-6"
           style={{ background: "rgba(6,9,20,0.6)" }}
@@ -4597,7 +4658,7 @@ function GeneralScreen({ goExpenses, goDiscover, goEmergency, goInsurance, goFam
   ];
 
   return (
-    <div className="px-5 pb-24 pt-6">
+    <div className="px-5 pb-6 pt-6">
       <h1 style={{ fontFamily: FONT_DISPLAY, color: C.text, fontSize: 22, fontWeight: 500 }}>More</h1>
       <p style={{ fontFamily: FONT_BODY, color: C.textMuted, fontSize: 12.5, marginTop: 2 }}>
         Records, finances & emergency info — the things you check occasionally, not every day.
@@ -6183,6 +6244,7 @@ function VoiceModal({ onClose }) {
   }, [phase, example]);
 
   return (
+    <FrameLayer label="Voice assistant" onClose={onClose}>
     <div className="absolute inset-0 z-30 flex items-end overflow-hidden" style={{ background: "rgba(6,9,20,0.72)" }} onClick={onClose}>
       <div
         onClick={(e) => e.stopPropagation()}
@@ -6199,6 +6261,14 @@ function VoiceModal({ onClose }) {
               </div>
             </div>
             <p style={{ fontFamily: FONT_BODY, color: C.textMuted, fontSize: 13 }}>Listening…</p>
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-xl px-6 py-2.5"
+              style={{ background: C.surface, border: `1px solid ${C.borderSoft}`, fontFamily: FONT_BODY, color: C.text, fontSize: 13.5, fontWeight: 600 }}
+            >
+              Cancel
+            </button>
           </div>
         ) : example === "chart" ? (
           <div className="flex flex-col gap-4">
@@ -6337,6 +6407,7 @@ function VoiceModal({ onClose }) {
         )}
       </div>
     </div>
+    </FrameLayer>
   );
 }
 
@@ -6407,11 +6478,10 @@ export default function App() {
   const todaysTip = getTodaysTip();
 
   useEffect(() => {
-    if (!showWelcome) {
-      const t = setTimeout(() => setShowDailyTip(true), 500);
-      return () => clearTimeout(t);
-    }
-  }, [showWelcome]);
+    if (showWelcome || showHighAlerts || dailyTipSeen) return;
+    const t = setTimeout(() => setShowDailyTip(true), 500);
+    return () => clearTimeout(t);
+  }, [showWelcome, showHighAlerts, dailyTipSeen]);
 
   useEffect(() => {
     if (dailyTipSeen && PENDING_ACTIONS.high.length > 0) {
