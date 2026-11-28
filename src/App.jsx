@@ -170,7 +170,6 @@ const scrollerPresses = new Set();
 const scrollerPressEnded = new Set();
 let deferredReveal = null;
 let afterClickTasks = [];
-let pendingLabelActivations = [];
 let afterClickTimer = 0;
 
 function pressKeyOf(event) {
@@ -182,9 +181,6 @@ function afterActivation(task) {
   if (afterClickTimer) return;
   afterClickTimer = setTimeout(() => {
     afterClickTimer = 0;
-    const activations = pendingLabelActivations;
-    pendingLabelActivations = [];
-    activations.forEach((run) => run());
     const tasks = afterClickTasks;
     afterClickTasks = [];
     tasks.forEach((run) => run());
@@ -211,7 +207,7 @@ function useCompactBodyMap() {
   useLayoutEffect(() => {
     const svg = svgRef.current;
     const map = svg?.parentElement;
-    if (!svg || !map || typeof ResizeObserver === "undefined") return undefined;
+    if (!svg || !map) return undefined;
     const applyCompact = (next) => {
       if (scrollerPressHeld()) {
         pendingCompact.current = next;
@@ -231,6 +227,9 @@ function useCompactBodyMap() {
     const update = () => {
       const width = svg.getBoundingClientRect().width;
       if (width <= 0) return;
+      labelPresses.forEach((state) => {
+        if (Math.abs(width - state.svgWidth) > 1) state.resized = true;
+      });
       const next = width < 400;
       if (scrollerPressHeld()) {
         pendingCompact.current = next;
@@ -246,15 +245,18 @@ function useCompactBodyMap() {
       afterActivation(() => applyCompact(next));
     };
     const labelPresses = new Map();
-    const pressSlop = 8;
     const activationTarget = (event) => {
       const node = event.target;
       if (!node || typeof node.closest !== "function") return null;
       return node.closest("button[data-system-key]") || node.closest("g[data-system-key]");
     };
-    const pointerDistance = (state, event) => {
-      if (!Number.isFinite(event.clientX) || !Number.isFinite(event.clientY)) return pressSlop + 1;
+    const pointerOffset = (state, event) => {
+      if (!Number.isFinite(event.clientX) || !Number.isFinite(event.clientY)) return 0;
       return Math.hypot(event.clientX - state.x, event.clientY - state.y);
+    };
+    const outsideLabel = (state, x, y) => {
+      const box = state.target.getBoundingClientRect();
+      return x < box.left || x > box.right || y < box.top || y > box.bottom;
     };
     const onLabelDown = (event) => {
       if (event.button !== 0 || event.isPrimary === false) return;
@@ -262,6 +264,7 @@ function useCompactBodyMap() {
       const target = activationTarget(event);
       if (!target) return;
       const box = target.getBoundingClientRect();
+      const scroller = target.closest("[data-app-scroll]");
       const state = {
         target,
         x: event.clientX,
@@ -270,27 +273,37 @@ function useCompactBodyMap() {
         originTop: box.top,
         originWidth: box.width,
         originHeight: box.height,
-        moved: false,
+        svgWidth: svg.getBoundingClientRect().width,
+        scrollTop: scroller ? scroller.scrollTop : 0,
+        scrollLeft: scroller ? scroller.scrollLeft : 0,
+        scroller,
+        resized: false,
+        leftLabel: false,
         activated: false,
       };
       state.mark = () => { state.activated = true; };
       target.addEventListener("click", state.mark);
       labelPresses.set(event.pointerId == null ? "pointer" : event.pointerId, state);
     };
+    const notePointer = (state, event) => {
+      if (pointerOffset(state, event) <= 1) return;
+      if (outsideLabel(state, event.clientX, event.clientY)) state.leftLabel = true;
+    };
     const onLabelMove = (event) => {
       const state = labelPresses.get(event.pointerId == null ? "pointer" : event.pointerId);
       if (!state) return;
-      if (pointerDistance(state, event) > pressSlop) state.moved = true;
+      notePointer(state, event);
     };
     const finishLabel = (event) => {
       const state = labelPresses.get(event.pointerId == null ? "pointer" : event.pointerId);
       if (!state) return;
       labelPresses.delete(event.pointerId == null ? "pointer" : event.pointerId);
+      notePointer(state, event);
       const drop = () => state.target.removeEventListener("click", state.mark);
-      const releasedAway = pointerDistance(state, event) > pressSlop;
-      const cancelled = event.type === "pointercancel" || event.button !== 0 || event.isPrimary === false || state.moved || releasedAway;
+      const scrolled = !!state.scroller && (state.scroller.scrollTop !== state.scrollTop || state.scroller.scrollLeft !== state.scrollLeft);
+      const cancelled = event.type === "pointercancel" || event.button !== 0 || event.isPrimary === false || state.leftLabel;
       if (cancelled) {
-        if (state.moved || releasedAway) {
+        if (state.leftLabel) {
           const suppressPointerClick = (clickEvent) => {
             if (clickEvent.detail === 0) return;
             clickEvent.preventDefault();
@@ -302,37 +315,39 @@ function useCompactBodyMap() {
         drop();
         return;
       }
-      pendingLabelActivations.push(() => {
-        drop();
-        if (state.activated || !state.target.isConnected) return;
-        const box = state.target.getBoundingClientRect();
-        const labelMoved = Math.abs(box.left - state.originLeft) > 1
-          || Math.abs(box.top - state.originTop) > 1
-          || Math.abs(box.width - state.originWidth) > 1
-          || Math.abs(box.height - state.originHeight) > 1;
-        const pressLeftLabel = state.x < box.left || state.x > box.right || state.y < box.top || state.y > box.bottom;
-        if (!labelMoved || !pressLeftLabel) return;
-        const ClickEvent = state.target.ownerDocument?.defaultView?.MouseEvent;
-        if (!ClickEvent) return;
-        state.target.dispatchEvent(new ClickEvent("click", { bubbles: true, cancelable: true }));
-      });
-      afterActivation(() => {});
+      drop();
+      if (state.activated || !state.target.isConnected || !state.resized || scrolled) return;
+      const box = state.target.getBoundingClientRect();
+      const labelMoved = Math.abs(box.left - state.originLeft) > 1
+        || Math.abs(box.top - state.originTop) > 1
+        || Math.abs(box.width - state.originWidth) > 1
+        || Math.abs(box.height - state.originHeight) > 1;
+      if (!labelMoved || !outsideLabel(state, state.x, state.y)) return;
+      const ClickEvent = state.target.ownerDocument?.defaultView?.MouseEvent;
+      if (!ClickEvent) return;
+      state.target.dispatchEvent(new ClickEvent("click", { bubbles: true, cancelable: true }));
     };
     scrollerPressEnded.add(onPressesEnded);
-    update();
-    const observer = new ResizeObserver(update);
-    observer.observe(svg);
+    let observer;
+    if (typeof ResizeObserver === "undefined") {
+      const width = svg.getBoundingClientRect().width;
+      applyCompact(width > 0 ? width < 400 : true);
+    } else {
+      update();
+      observer = new ResizeObserver(update);
+      observer.observe(svg);
+    }
     map.addEventListener("pointerdown", onLabelDown);
-    window.addEventListener("pointermove", onLabelMove);
-    window.addEventListener("pointerup", finishLabel);
-    window.addEventListener("pointercancel", finishLabel);
+    window.addEventListener("pointermove", onLabelMove, true);
+    window.addEventListener("pointerup", finishLabel, true);
+    window.addEventListener("pointercancel", finishLabel, true);
     return () => {
-      observer.disconnect();
+      observer?.disconnect();
       labelPresses.clear();
       map.removeEventListener("pointerdown", onLabelDown);
-      window.removeEventListener("pointermove", onLabelMove);
-      window.removeEventListener("pointerup", finishLabel);
-      window.removeEventListener("pointercancel", finishLabel);
+      window.removeEventListener("pointermove", onLabelMove, true);
+      window.removeEventListener("pointerup", finishLabel, true);
+      window.removeEventListener("pointercancel", finishLabel, true);
       scrollerPressEnded.delete(onPressesEnded);
     };
   }, []);

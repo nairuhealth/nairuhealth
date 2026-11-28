@@ -1427,3 +1427,74 @@ test("closing a report reveals its button when the visit log was shortened", asy
   await act(async () => { root.unmount(); });
   dom.window.close();
 });
+
+test("scrolling under a held label does not open it", async () => {
+  const dom = installDom();
+  let shifted = false;
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: shifted ? 80 : 0, top: shifted ? 80 : 0, left: 0, right: 480, bottom: shifted ? 380 : 300, width: 480, height: 300, toJSON() { return this; },
+  });
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.hasAttribute("data-app-scroll")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: 300, width: 320, height: 300, toJSON() { return this; } };
+    }
+    if (this.tagName === "BUTTON" && this.getAttribute("data-system-key") === "vision") {
+      const top = shifted ? 120 : 40;
+      return { x: 220, y: top, top, left: 220, right: 300, bottom: top + 24, width: 80, height: 24, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="member" onVoice={() => {}}>
+        <BodySystemMap memberId="appa" onSystemClick={(key) => opened.push(key)} />
+      </ScrollAndVoice>,
+    );
+  });
+  const vision = document.querySelector('button[data-system-key="vision"]');
+  const scroller = document.querySelector("[data-app-scroll]");
+  const at = (type, x, y) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: x, clientY: y, pointerId: 1, isPrimary: true,
+  });
+  await act(async () => {
+    vision.dispatchEvent(at("pointerdown", 250, 50));
+    scroller.scrollTop = 80;
+    shifted = true;
+    scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+    dom.window.dispatchEvent(at("pointerup", 250, 50));
+  });
+  assert.deepEqual(opened, [], "a scroll under the held pointer does not open the label");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("the body map stays operable without ResizeObserver", async () => {
+  const dom = installDom();
+  delete dom.window.ResizeObserver;
+  delete globalThis.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(<BodySystemMap memberId="appa" onSystemClick={(key) => opened.push(key)} />);
+  });
+  const vision = [...document.querySelectorAll("button")].find((button) => button.getAttribute("data-system-key") === "vision");
+  assert.ok(vision, "a Vision control is still available");
+  await act(async () => {
+    vision.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  assert.deepEqual(opened, ["vision"]);
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});

@@ -330,15 +330,34 @@ test("a real pointer press across the map breakpoint opens the system detail", {
       const y = Math.round(box.y + box.height / 2);
       const hit = document.elementFromPoint(x, y);
       if (!hit || hit.closest("button") !== button) return null;
-      return { x, y };
+      return { x, y, right: box.right };
     })()`), "wide vision label before drag back");
     await c("Input.dispatchMouseEvent", { type: "mousePressed", x: back.x, y: back.y, button: "left", clickCount: 1 });
-    await c("Input.dispatchMouseEvent", { type: "mouseMoved", x: back.x + 48, y: back.y, button: "left" });
+    await c("Input.dispatchMouseEvent", { type: "mouseMoved", x: Math.round(back.right + 12), y: back.y, button: "left" });
     await c("Input.dispatchMouseEvent", { type: "mouseMoved", x: back.x, y: back.y, button: "left" });
     await c("Input.dispatchMouseEvent", { type: "mouseReleased", x: back.x, y: back.y, button: "left", clickCount: 1 });
     await new Promise((resolve) => setTimeout(resolve, 100));
     const afterReturn = await evaluate(`document.querySelector("[role='dialog']") ? "open" : "closed"`);
     assert.equal(afterReturn, "closed", "dragging off a label and back does not open it");
+    const edge = await waitFor(async () => evaluate(`(() => {
+      const button = [...document.querySelectorAll("button")].find((el) => (el.getAttribute("aria-label") || "").startsWith("Vision") && el.closest("svg"));
+      if (!button) return null;
+      const box = button.getBoundingClientRect();
+      if (box.width < 16) return null;
+      const x = Math.round(box.right - 2);
+      const y = Math.round(box.y + box.height / 2);
+      const hit = document.elementFromPoint(x, y);
+      if (!hit || hit.closest("button") !== button) return null;
+      return { x, y, right: box.right };
+    })()`), "vision label edge");
+    const outsideX = Math.round(edge.right + 4);
+    await c("Input.dispatchMouseEvent", { type: "mousePressed", x: edge.x, y: edge.y, button: "left", clickCount: 1 });
+    await c("Input.dispatchMouseEvent", { type: "mouseMoved", x: outsideX, y: edge.y, button: "left" });
+    await c("Input.dispatchMouseEvent", { type: "mouseMoved", x: edge.x, y: edge.y, button: "left" });
+    await c("Input.dispatchMouseEvent", { type: "mouseReleased", x: edge.x, y: edge.y, button: "left", clickCount: 1 });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const afterEdge = await evaluate(`document.querySelector("[role='dialog']") ? "open" : "closed"`);
+    assert.equal(afterEdge, "closed", "leaving a label by a few pixels and returning does not open it");
   } finally {
     if (ws && ws.readyState !== WebSocket.CLOSED) ws.close();
     chrome.kill("SIGKILL");
