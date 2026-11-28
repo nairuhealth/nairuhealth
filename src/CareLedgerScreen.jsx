@@ -29,6 +29,7 @@ export default function CareLedgerScreen({ onBack }) {
   const [saved, setSaved] = useState(null);
   const [saveError, setSaveError] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [accessCode, setAccessCode] = useState("");
   const savingRef = useRef(false);
   const memberIdRef = useRef(memberId);
   memberIdRef.current = memberId;
@@ -65,6 +66,7 @@ export default function CareLedgerScreen({ onBack }) {
         note: visit?.note || "",
         lines: lines.map((line) => ({ sku: line.sku, quantity: line.quantity })),
         clientRequestId: `${requestedMemberId}-${Date.now()}`,
+        accessCode,
       });
       if (memberIdRef.current !== requestedMemberId) return;
       const outcome = interpretSaveResult(result);
@@ -109,7 +111,7 @@ export default function CareLedgerScreen({ onBack }) {
         Family member
         <select
           value={member.id}
-          onChange={(event) => { setMemberId(event.target.value); setSaved(null); setSaveError(null); }}
+          onChange={(event) => { setMemberId(event.target.value); setSaved(null); setSaveError(null); setAccessCode(""); }}
           className="mt-1.5 w-full rounded-xl px-3 py-2.5"
           style={{ fontFamily: FONT_BODY, color: TEXT, background: SURFACE, border: `1px solid ${BORDER}` }}
         >
@@ -172,10 +174,21 @@ export default function CareLedgerScreen({ onBack }) {
           );
         })}
       </div>
+      <label className="block mt-4" style={{ fontFamily: FONT_BODY, color: TEXT, fontSize: 12, fontWeight: 600 }}>
+        Ledger access code
+        <input
+          type="password"
+          value={accessCode}
+          autoComplete="off"
+          onChange={(event) => setAccessCode(event.target.value)}
+          className="mt-1.5 w-full rounded-xl px-3 py-2.5"
+          style={{ fontFamily: FONT_BODY, color: TEXT, background: SURFACE, border: `1px solid ${BORDER}` }}
+        />
+      </label>
       <button
         type="button"
         onClick={onSave}
-        disabled={saving}
+        disabled={saving || accessCode.length === 0}
         className="w-full mt-5 rounded-2xl py-3"
         style={{ background: TEAL, color: "#FFFFFF", fontFamily: FONT_BODY, fontSize: 14, fontWeight: 600 }}
       >
