@@ -569,6 +569,70 @@ test("a cancelled connector release does not swallow the next activation", async
     }));
   });
   assert.deepEqual(opened, ["liver"], "a keyboard click still opens the connector");
+  opened.length = 0;
+
+  const vision = document.querySelector('line[data-connector-key="vision"]');
+  await act(async () => {
+    vision.dispatchEvent(at("pointerdown", 280, 39, 1));
+    dom.window.dispatchEvent(new dom.window.Event("blur"));
+    dom.window.dispatchEvent(at("pointerup", 280, 39, 1));
+    voice.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+    vision.dispatchEvent(new dom.window.PointerEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, pointerId: 2, clientX: 280, clientY: 39,
+    }));
+    vision.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, clientX: 280, clientY: 39,
+    }));
+  });
+  assert.deepEqual(voiceClicks, ["voice", "voice"], "Voice still receives its click before the interrupted gesture's click");
+  assert.deepEqual(opened, ["vision"], "another pointer opens the connector, and the interrupted click stays cancelled");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("a cancelled label press does not swallow another pointer", async () => {
+  const dom = installDom();
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: 0, top: 0, left: 0, right: 480, bottom: 300, width: 480, height: 300, toJSON() { return this; },
+  });
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.tagName === "BUTTON" && this.getAttribute("data-system-key") === "vision") {
+      return { x: 220, y: 40, top: 40, left: 220, right: 300, bottom: 64, width: 80, height: 24, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="member" onVoice={() => {}}>
+        <BodySystemMap memberId="appa" onSystemClick={(key) => opened.push(key)} />
+      </ScrollAndVoice>,
+    );
+  });
+  const label = document.querySelector('button[data-system-key="vision"]');
+  const at = (type, pointerId) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: 250, clientY: 50, pointerId, isPrimary: true,
+  });
+  await act(async () => {
+    label.dispatchEvent(at("pointerdown", 1));
+    dom.window.dispatchEvent(new dom.window.Event("blur"));
+    dom.window.dispatchEvent(at("pointerup", 1));
+    label.dispatchEvent(new dom.window.PointerEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, pointerId: 2, clientX: 250, clientY: 50,
+    }));
+    label.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, clientX: 250, clientY: 50,
+    }));
+  });
+  assert.deepEqual(opened, ["vision"], "another pointer opens the label, and the interrupted click stays cancelled");
 
   await act(async () => { root.unmount(); });
   dom.window.close();

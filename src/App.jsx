@@ -344,7 +344,7 @@ function useCompactBodyMap() {
       return x < box.left || x > box.right || y < box.top || y > box.bottom;
     };
     const onLabelDown = (event) => {
-      dropLabelSuppress();
+      if (event.pointerId == null || event.pointerId === armedLabelPointer) dropLabelSuppress();
       if (event.button !== 0 || event.isPrimary === false) return;
       if (!Number.isFinite(event.clientX) || !Number.isFinite(event.clientY)) return;
       const direct = activationTarget(event);
@@ -415,7 +415,7 @@ function useCompactBodyMap() {
       const covered = controlIsInert(state.target) || releaseCoveredByLayer(state.target.ownerDocument, event);
       const cancelled = event.type === "pointercancel" || event.button !== 0 || event.isPrimary === false || state.leftLabel;
       if (state.cancelled || cancelled || scrolled || covered) {
-        if (state.cancelled) armLabelSuppress(state.clickSource || state.target);
+        if (state.cancelled) armLabelSuppress(state.clickSource || state.target, state.pointerId);
         else if (state.leftLabel || scrolled || covered) {
           const suppressPointerClick = (clickEvent) => {
             if (clickEvent.detail === 0) return;
@@ -450,17 +450,24 @@ function useCompactBodyMap() {
       }, 0);
     };
     let dropLabelSuppress = () => {};
-    const armLabelSuppress = (source) => {
+    let armedLabelPointer = null;
+    const armLabelSuppress = (source, pointerId) => {
       dropLabelSuppress();
+      armedLabelPointer = pointerId;
       if (!source || typeof source.addEventListener !== "function") return;
       const suppressPointerClick = (clickEvent) => {
         if (clickEvent.detail === 0) return;
+        const clickPointer = clickEvent.pointerId;
+        if (clickPointer != null && clickPointer !== 0 && pointerId != null && clickPointer !== pointerId) return;
         clickEvent.preventDefault();
         clickEvent.stopPropagation();
         dropLabelSuppress();
       };
       source.addEventListener("click", suppressPointerClick, true);
+      const timer = setTimeout(() => dropLabelSuppress(), 0);
       dropLabelSuppress = () => {
+        clearTimeout(timer);
+        armedLabelPointer = null;
         source.removeEventListener("click", suppressPointerClick, true);
         dropLabelSuppress = () => {};
       };
@@ -3354,36 +3361,38 @@ export function BodySystemMap({ memberId, onSystemClick }) {
     if (!svg || !interactive) return undefined;
     const presses = diagramPresses.current;
     let dropInterruptedClick = () => {};
+    let armedPointerId = null;
     const clearInterruptedClick = () => {
       dropInterruptedClick();
       dropInterruptedClick = () => {};
+      armedPointerId = null;
     };
-    const armInterruptedClick = () => {
+    const armInterruptedClick = (state) => {
       clearInterruptedClick();
+      armedPointerId = state.pointerId;
       const block = (clickEvent) => {
-        const target = clickEvent.target;
-        const hit = target && typeof target.closest === "function"
-          ? target.closest("line[data-connector-key], circle[data-marker-key]")
+        if (clickEvent.detail === 0) return;
+        const clickPointer = clickEvent.pointerId;
+        if (clickPointer != null && clickPointer !== 0 && state.pointerId != null && clickPointer !== state.pointerId) return;
+        const node = clickEvent.target;
+        const hit = node && typeof node.closest === "function"
+          ? node.closest("line[data-connector-key], circle[data-marker-key]")
           : null;
-        const onMap = !!(hit && svg.contains(hit));
-        clearInterruptedClick();
-        if (clickEvent.detail === 0 || !onMap) return;
+        if (hit !== state.hit) return;
         clickEvent.preventDefault();
         clickEvent.stopPropagation();
+        clearInterruptedClick();
       };
-      const disarm = () => clearInterruptedClick();
       window.addEventListener("click", block, true);
-      document.addEventListener("pointerdown", disarm, true);
-      const timer = setTimeout(disarm, 0);
+      const timer = setTimeout(() => clearInterruptedClick(), 0);
       dropInterruptedClick = () => {
         window.removeEventListener("click", block, true);
-        document.removeEventListener("pointerdown", disarm, true);
         clearTimeout(timer);
         dropInterruptedClick = () => {};
       };
     };
     const onDown = (event) => {
-      clearInterruptedClick();
+      if (event.pointerId == null || event.pointerId === armedPointerId) clearInterruptedClick();
       if (event.button !== 0 || event.isPrimary === false) return;
       const node = event.target;
       if (!node || typeof node.closest !== "function") return;
@@ -3405,6 +3414,7 @@ export function BodySystemMap({ memberId, onSystemClick }) {
         scroller,
         scrolled: false,
         unwatch: () => {},
+        hit,
         pointerId: event.pointerId,
       };
       if (scroller) {
@@ -3440,7 +3450,7 @@ export function BodySystemMap({ memberId, onSystemClick }) {
       state.unwatch();
       state.unwatch = () => {};
       if (state.cancelled) {
-        armInterruptedClick();
+        armInterruptedClick(state);
         return;
       }
       const hasPoint = Number.isFinite(event.clientX) && Number.isFinite(event.clientY);
