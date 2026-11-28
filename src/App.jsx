@@ -3830,6 +3830,48 @@ const METRIC_INFO = {
   height: "Height tracks a child's growth over time \u2014 the single most important measure in pediatric checkups. Doctors compare it against age-based growth charts (percentiles) rather than a fixed number, since a healthy range varies a lot by age.",
 };
 
+function InfoNoteDialog({ label, body, icon: Icon, onClose, returnFocus }) {
+  return (
+    <FrameLayer label={label} onClose={onClose} returnFocus={returnFocus}>
+      <div
+        className="nh-modal-backdrop absolute inset-0 z-40 flex items-center justify-center overflow-hidden px-6"
+        style={{ background: "rgba(6,9,20,0.6)" }}
+        onClick={onClose}
+      >
+        <div
+          onClick={(event) => event.stopPropagation()}
+          className="flex w-full min-h-0 max-h-full flex-col rounded-2xl"
+          style={{ background: C.surfaceAlt, maxWidth: 320, overflow: "hidden" }}
+        >
+          <div className="min-h-0 flex-1 overflow-y-auto p-5" data-modal-scroll>
+            <div className="flex items-center gap-2 mb-2.5">
+              <div className="w-7 h-7 rounded-full flex items-center justify-center shrink-0" style={{ background: C.tealDim }}>
+                <Icon size={14} color={C.teal} />
+              </div>
+              <h2
+                tabIndex={-1}
+                data-initial-focus
+                style={{ fontFamily: FONT_BODY, color: C.text, fontSize: 14, fontWeight: 700, margin: 0 }}
+              >
+                {label}
+              </h2>
+            </div>
+            <p style={{ fontFamily: FONT_BODY, color: C.textMuted, fontSize: 12.5, lineHeight: 1.55 }}>{body}</p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-full shrink-0 py-3"
+            style={{ background: C.teal, fontFamily: FONT_BODY, color: "#FFFFFF", fontSize: 13, fontWeight: 600 }}
+          >
+            Got it
+          </button>
+        </div>
+      </div>
+    </FrameLayer>
+  );
+}
+
 function MemberDetail({ member, onBack, goRecords }) {
   const isChild = member.id === "aadyaa" || member.id === "niyathi";
   const memberMetrics = isChild ? CHILD_METRICS : METRICS;
@@ -4610,38 +4652,13 @@ function MemberDetail({ member, onBack, goRecords }) {
       )}
 
       {showMetricInfo && (
-        <FrameLayer label={memberMetrics.find((m) => m.k === metric)?.l || "Metric"} onClose={() => setShowMetricInfo(false)} returnFocus={infoOpenerRef.current}>
-        <div
-          className="nh-modal-backdrop absolute inset-0 z-40 flex items-center justify-center px-6"
-          style={{ background: "rgba(6,9,20,0.6)" }}
-          onClick={() => setShowMetricInfo(false)}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="nh-modal-card w-full rounded-2xl p-5"
-            style={{ background: C.surfaceAlt, maxWidth: 320 }}
-          >
-            <div className="flex items-center gap-2 mb-2.5">
-              <div className="w-7 h-7 rounded-full flex items-center justify-center shrink-0" style={{ background: C.tealDim }}>
-                <Info size={14} color={C.teal} />
-              </div>
-              <span style={{ fontFamily: FONT_BODY, color: C.text, fontSize: 14, fontWeight: 700 }}>
-                {memberMetrics.find((m) => m.k === metric)?.l}
-              </span>
-            </div>
-            <p style={{ fontFamily: FONT_BODY, color: C.textMuted, fontSize: 12.5, lineHeight: 1.55 }}>
-              {METRIC_INFO[metric]}
-            </p>
-            <button
-              onClick={() => setShowMetricInfo(false)}
-              className="w-full rounded-xl py-2.5 mt-4"
-              style={{ background: C.teal, fontFamily: FONT_BODY, color: "#FFFFFF", fontSize: 13, fontWeight: 600 }}
-            >
-              Got it
-            </button>
-          </div>
-        </div>
-        </FrameLayer>
+        <InfoNoteDialog
+          label={memberMetrics.find((m) => m.k === metric)?.l || "Metric"}
+          body={METRIC_INFO[metric]}
+          icon={Info}
+          returnFocus={infoOpenerRef.current}
+          onClose={() => setShowMetricInfo(false)}
+        />
       )}
 
       {selectedSystem && (
@@ -4649,69 +4666,23 @@ function MemberDetail({ member, onBack, goRecords }) {
       )}
 
       {showTestInfo && (
-        <FrameLayer label={showTestInfo || "Test"} onClose={() => setShowTestInfo(null)} returnFocus={infoOpenerRef.current}>
-        <div
-          className="nh-modal-backdrop absolute inset-0 z-40 flex items-center justify-center px-6"
-          style={{ background: "rgba(6,9,20,0.6)" }}
-          onClick={() => setShowTestInfo(null)}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="nh-modal-card w-full rounded-2xl p-5"
-            style={{ background: C.surfaceAlt, maxWidth: 320 }}
-          >
-            <div className="flex items-center gap-2 mb-2.5">
-              <div className="w-7 h-7 rounded-full flex items-center justify-center shrink-0" style={{ background: C.tealDim }}>
-                <Info size={14} color={C.teal} />
-              </div>
-              <span style={{ fontFamily: FONT_BODY, color: C.text, fontSize: 14, fontWeight: 700 }}>{showTestInfo}</span>
-            </div>
-            <p style={{ fontFamily: FONT_BODY, color: C.textMuted, fontSize: 12.5, lineHeight: 1.55 }}>
-              {TEST_INFO[showTestInfo]}
-            </p>
-            <button
-              onClick={() => setShowTestInfo(null)}
-              className="w-full rounded-xl py-2.5 mt-4"
-              style={{ background: C.teal, fontFamily: FONT_BODY, color: "#FFFFFF", fontSize: 13, fontWeight: 600 }}
-            >
-              Got it
-            </button>
-          </div>
-        </div>
-        </FrameLayer>
+        <InfoNoteDialog
+          label={showTestInfo}
+          body={TEST_INFO[showTestInfo]}
+          icon={Info}
+          returnFocus={infoOpenerRef.current}
+          onClose={() => setShowTestInfo(null)}
+        />
       )}
 
       {showMedInfo && (
-        <FrameLayer label={showMedInfo || "Medication"} onClose={() => setShowMedInfo(null)} returnFocus={infoOpenerRef.current}>
-        <div
-          className="nh-modal-backdrop absolute inset-0 z-40 flex items-center justify-center px-6"
-          style={{ background: "rgba(6,9,20,0.6)" }}
-          onClick={() => setShowMedInfo(null)}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="nh-modal-card w-full rounded-2xl p-5"
-            style={{ background: C.surfaceAlt, maxWidth: 320 }}
-          >
-            <div className="flex items-center gap-2 mb-2.5">
-              <div className="w-7 h-7 rounded-full flex items-center justify-center shrink-0" style={{ background: C.tealDim }}>
-                <Pill size={14} color={C.teal} />
-              </div>
-              <span style={{ fontFamily: FONT_BODY, color: C.text, fontSize: 14, fontWeight: 700 }}>{showMedInfo}</span>
-            </div>
-            <p style={{ fontFamily: FONT_BODY, color: C.textMuted, fontSize: 12.5, lineHeight: 1.55 }}>
-              {MEDICATION_INFO[showMedInfo]}
-            </p>
-            <button
-              onClick={() => setShowMedInfo(null)}
-              className="w-full rounded-xl py-2.5 mt-4"
-              style={{ background: C.teal, fontFamily: FONT_BODY, color: "#FFFFFF", fontSize: 13, fontWeight: 600 }}
-            >
-              Got it
-            </button>
-          </div>
-        </div>
-        </FrameLayer>
+        <InfoNoteDialog
+          label={showMedInfo}
+          body={MEDICATION_INFO[showMedInfo]}
+          icon={Pill}
+          returnFocus={infoOpenerRef.current}
+          onClose={() => setShowMedInfo(null)}
+        />
       )}
     </div>
   );
@@ -6793,12 +6764,64 @@ export default function App() {
     setScrollGeneration((n) => n + 1);
   };
 
+  const screenPath = (() => {
+    if (showWelcome) return ["welcome"];
+    const path = [`tab:${tab}`];
+    if (member) path.push(`member:${member.id}`);
+    else if (activityOpen) path.push("activity");
+    else if (expensesOpen) path.push("expenses");
+    else if (discoverOpen) path.push("discover");
+    else if (carePlansOpen) path.push("care");
+    else if (emergencyOpen) path.push("emergency");
+    else if (communityOpen) path.push("community");
+    else if (insuranceOpen) path.push("insurance");
+    else if (surgicalOpen) path.push("surgical");
+    else if (chatOpen || activeChat) {
+      if (chatOpen) path.push("chats");
+      if (activeChat) path.push(`chat:${activeChat.doctor}`);
+    } else if (shareParentsOpen) path.push("share");
+    else if (recordsOpen) path.push("records");
+    else if (categoryOpen) path.push("categories");
+    return path;
+  })();
+  const screenKey = screenPath.join(">");
+  const screenPathRef = useRef(screenPath);
+  const screenScrollRef = useRef(new Map());
+  const pendingScrollRef = useRef(null);
+  const scrollGenerationRef = useRef(scrollGeneration);
+  const rememberScroll = () => {
+    const scroller = document.querySelector("[data-app-scroll]");
+    if (scroller) pendingScrollRef.current = scroller.scrollTop;
+  };
+
   useLayoutEffect(() => {
     const scroller = document.querySelector("[data-app-scroll]");
-    if (scroller) scroller.scrollTop = 0;
+    const previous = screenPathRef.current;
+    const generationChanged = scrollGenerationRef.current !== scrollGeneration;
+    screenPathRef.current = screenPath;
+    scrollGenerationRef.current = scrollGeneration;
     document.documentElement.scrollTop = 0;
     document.body.scrollTop = 0;
-  }, [tab, scrollGeneration]);
+    if (!scroller) return;
+    const sameScreen = previous.join(">") === screenKey;
+    if (generationChanged || (previous[0] !== screenPath[0] && previous[0] !== "welcome")) {
+      pendingScrollRef.current = null;
+      scroller.scrollTop = 0;
+      screenScrollRef.current.set(screenPath[screenPath.length - 1], 0);
+      return;
+    }
+    if (sameScreen) return;
+    const wentBack = screenPath.length < previous.length && screenPath.every((id, index) => id === previous[index]);
+    if (wentBack) {
+      pendingScrollRef.current = null;
+      scroller.scrollTop = screenScrollRef.current.get(screenPath[screenPath.length - 1]) || 0;
+      return;
+    }
+    const remembered = pendingScrollRef.current;
+    pendingScrollRef.current = null;
+    screenScrollRef.current.set(previous[previous.length - 1], typeof remembered === "number" ? remembered : scroller.scrollTop);
+    scroller.scrollTop = 0;
+  }, [screenKey, scrollGeneration]);
 
   return (
     <div
@@ -6842,7 +6865,7 @@ export default function App() {
             </div>
 
             <div className="flex-1 min-h-0">
-            <div data-app-scroll key={tab} className="nh-app-scroll h-full overflow-y-auto">
+            <div data-app-scroll key={tab} className="nh-app-scroll h-full overflow-y-auto" onClickCapture={rememberScroll}>
               {member ? (
                 <MemberDetail
                   key={member.id}
