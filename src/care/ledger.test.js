@@ -217,6 +217,12 @@ describe("care ledger", () => {
     expect(missingCodes.body.message).toBe("CARE_MEMBER_ACCESS is not configured");
   });
 
+  it("stores paise in bigint columns", () => {
+    expect(MIGRATION_SQL).toContain("total_paise BIGINT");
+    expect(MIGRATION_SQL).toContain("quantity BIGINT");
+    expect(MIGRATION_SQL).not.toContain("INTEGER");
+  });
+
   it("returns 400 for a null invoice body", async () => {
     const result = await handleInvoiceRequest({ method: "POST", accessCode, body: null });
     expect(result.status).toBe(400);
