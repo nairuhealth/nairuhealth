@@ -1969,6 +1969,190 @@ test("a resize after the pointer lifts and before its callback keeps the user's 
   dom.window.close();
 });
 
+test("a resize of the map and the scrollport after release keeps the user's scroll", async () => {
+  const dom = installDom();
+  let width = 480;
+  let scrollHeight = 300;
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: 0, top: 0, left: 0, right: width, bottom: 300, width, height: 300, toJSON() { return this; },
+  });
+  const observers = [];
+  dom.window.ResizeObserver = class {
+    constructor(callback) {
+      this.callback = callback;
+      observers.push(this);
+    }
+    observe(target) {
+      this.target = target;
+      this.callback([{ target, contentRect: target.getBoundingClientRect() }]);
+    }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.hasAttribute("data-app-scroll")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: scrollHeight, width: 320, height: scrollHeight, toJSON() { return this; } };
+    }
+    if (this.getAttribute("aria-label") === "Voice assistant") {
+      return { x: 250, y: 230, top: 230, left: 250, right: 304, bottom: 284, width: 54, height: 54, toJSON() { return this; } };
+    }
+    if (this.tagName === "BUTTON" && this.getAttribute("data-system-key")) {
+      const scroller = this.closest("[data-app-scroll]");
+      const top = 40 - (scroller?.scrollTop || 0);
+      return { x: 16, y: top, top, left: 16, right: 200, bottom: top + 40, width: 184, height: 40, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  const rootElement = document.getElementById("root");
+  const root = createRoot(rootElement);
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="member" onVoice={() => {}}>
+        <BodySystemMap memberId="appa" onSystemClick={() => {}} />
+      </ScrollAndVoice>,
+    );
+  });
+  const svg = rootElement.querySelector("svg");
+  const vision = [...svg.querySelectorAll("button")].find((button) => button.getAttribute("data-system-key") === "vision");
+  const scroller = document.querySelector("[data-app-scroll]");
+  await act(async () => { vision.focus(); });
+  await act(async () => {
+    vision.dispatchEvent(new dom.window.PointerEvent("pointerdown", { bubbles: true, button: 0, pointerId: 6, isPrimary: true }));
+    scroller.scrollTop = 400;
+    vision.dispatchEvent(new dom.window.PointerEvent("pointerup", { bubbles: true, button: 0, pointerId: 6, isPrimary: true }));
+    width = 320;
+    scrollHeight = 140;
+    observers.forEach((observer) => observer.callback([{ target: observer.target, contentRect: observer.target.getBoundingClientRect() }]));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.equal(scroller.scrollTop, 400, "a resize of both the map and the page keeps the scrolled position");
+  assert.equal(svg.querySelector('button[data-system-key="vision"]'), null);
+  assert.equal(document.querySelector("[role='dialog']"), null);
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("a breakpoint reversal before the release commits keeps the user's scroll", async () => {
+  const dom = installDom();
+  let width = 480;
+  let releaseReads = 0;
+  let capture = false;
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => {
+    let measured = width;
+    if (capture) {
+      releaseReads += 1;
+      if (releaseReads >= 2) measured = 480;
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: measured, bottom: 300, width: measured, height: 300, toJSON() { return this; } };
+  };
+  const observers = [];
+  dom.window.ResizeObserver = class {
+    constructor(callback) {
+      this.callback = callback;
+      observers.push(this);
+    }
+    observe(target) {
+      this.target = target;
+      this.callback([{ target, contentRect: target.getBoundingClientRect() }]);
+    }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.hasAttribute("data-app-scroll")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: 300, width: 320, height: 300, toJSON() { return this; } };
+    }
+    if (this.getAttribute("aria-label") === "Voice assistant") {
+      return { x: 250, y: 230, top: 230, left: 250, right: 304, bottom: 284, width: 54, height: 54, toJSON() { return this; } };
+    }
+    if (this.tagName === "BUTTON" && this.getAttribute("data-system-key")) {
+      const scroller = this.closest("[data-app-scroll]");
+      const top = 40 - (scroller?.scrollTop || 0);
+      return { x: 16, y: top, top, left: 16, right: 200, bottom: top + 40, width: 184, height: 40, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  const rootElement = document.getElementById("root");
+  const root = createRoot(rootElement);
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="member" onVoice={() => {}}>
+        <BodySystemMap memberId="appa" onSystemClick={() => {}} />
+      </ScrollAndVoice>,
+    );
+  });
+  const svg = rootElement.querySelector("svg");
+  const vision = [...svg.querySelectorAll("button")].find((button) => button.getAttribute("data-system-key") === "vision");
+  const scroller = document.querySelector("[data-app-scroll]");
+  await act(async () => { vision.focus(); });
+  await act(async () => {
+    vision.dispatchEvent(new dom.window.PointerEvent("pointerdown", { bubbles: true, button: 0, pointerId: 7, isPrimary: true }));
+    scroller.scrollTop = 400;
+    vision.dispatchEvent(new dom.window.PointerEvent("pointerup", { bubbles: true, button: 0, pointerId: 7, isPrimary: true }));
+    width = 320;
+    observers.forEach((observer) => observer.callback([{ target: observer.target, contentRect: observer.target.getBoundingClientRect() }]));
+    capture = true;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.equal(scroller.scrollTop, 400, "reversing the breakpoint before commit keeps the scrolled position");
+  assert.ok(svg.querySelector('button[data-system-key="vision"]'), "the later wide measurement is the one that commits");
+  assert.equal(document.querySelector("[role='dialog']"), null);
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("a stationary press opens a label that moved before the resize notification", async () => {
+  const dom = installDom();
+  let width = 480;
+  let shifted = false;
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: 0, top: 0, left: 0, right: width, bottom: 300, width, height: 300, toJSON() { return this; },
+  });
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe() {}
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.hasAttribute("data-app-scroll")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: 300, width: 320, height: 300, toJSON() { return this; } };
+    }
+    if (this.tagName === "BUTTON" && this.getAttribute("data-system-key") === "vision") {
+      const left = shifted ? 40 : 220;
+      return { x: left, y: 40, top: 40, left, right: left + 80, bottom: 64, width: 80, height: 24, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="member" onVoice={() => {}}>
+        <BodySystemMap memberId="appa" onSystemClick={(key) => opened.push(key)} />
+      </ScrollAndVoice>,
+    );
+  });
+  const vision = document.querySelector('button[data-system-key="vision"]');
+  const at = (type, x, y) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: x, clientY: y, pointerId: 1, isPrimary: true,
+  });
+  await act(async () => {
+    vision.dispatchEvent(at("pointerdown", 250, 50));
+    width = 360;
+    shifted = true;
+    dom.window.dispatchEvent(at("pointerup", 250, 50));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.deepEqual(opened, ["vision"], "the release compares the live map width when the resize notice has not arrived");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("a resize between pointer release and its callback keeps the latest map width", async () => {
   const dom = installDom();
   let width = 480;
