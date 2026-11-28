@@ -1466,12 +1466,21 @@ function focusedControl() {
   return el instanceof HTMLElement && el !== document.body && el !== document.documentElement ? el : null;
 }
 
-function scrollClearance(scroller, boxHeight) {
+function scrollClearance(scroller, box) {
   const edge = 8;
   const scrollPadBottom = parseFloat(getComputedStyle(scroller).scrollPaddingBottom) || 0;
   const view = scroller.getBoundingClientRect();
-  const available = view.height - boxHeight - edge;
-  const bottomClearance = Math.max(edge, Math.min(scrollPadBottom || edge, Math.max(edge, available)));
+  let obstacle = scrollPadBottom;
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  if (voice) {
+    const voiceBox = voice.getBoundingClientRect();
+    const overlapsX = box.right > voiceBox.left && box.left < voiceBox.right;
+    if (overlapsX && voiceBox.top < view.bottom && voiceBox.bottom > view.top) {
+      obstacle = Math.max(obstacle, view.bottom - voiceBox.top);
+    }
+  }
+  const available = view.height - box.height - edge;
+  const bottomClearance = Math.max(edge, Math.min(obstacle || edge, Math.max(edge, available)));
   return { view, edge, bottomClearance };
 }
 
@@ -1480,7 +1489,7 @@ function controlInView(el) {
   if (!scroller) return true;
   const box = el.getBoundingClientRect();
   if (box.width <= 0 || box.height <= 0) return false;
-  const { view, edge, bottomClearance } = scrollClearance(scroller, box.height);
+  const { view, edge, bottomClearance } = scrollClearance(scroller, box);
   return box.top >= view.top + edge - 1 && box.bottom <= view.bottom - bottomClearance + 1;
 }
 
@@ -1491,7 +1500,7 @@ function revealControl(el) {
     return;
   }
   const box = el.getBoundingClientRect();
-  const { view, edge, bottomClearance } = scrollClearance(scroller, box.height);
+  const { view, edge, bottomClearance } = scrollClearance(scroller, box);
   if (box.top < view.top + edge) scroller.scrollTop -= view.top + edge - box.top;
   else if (box.bottom > view.bottom - bottomClearance) scroller.scrollTop += box.bottom - (view.bottom - bottomClearance);
 }
@@ -1578,9 +1587,17 @@ function FrameLayer({ label, onClose, returnFocus, children }) {
         contentFocus.scrollIntoView({ block: "nearest", inline: "nearest" });
       }
     } else {
-      const items = sheetFocusable(layerRef.current);
-      const dismiss = items.find((el) => /^(close|done|got it|cancel)$/i.test(el.textContent.trim()));
-      (dismiss || items[0])?.focus({ preventScroll: true });
+      const heading = layerRef.current?.querySelector("h1, h2, h3, h4, h5, h6");
+      if (heading instanceof HTMLElement) {
+        if (heading.tabIndex < 0) heading.tabIndex = -1;
+        showFromTop();
+        heading.focus({ preventScroll: true });
+        showFromTop();
+      } else {
+        const items = sheetFocusable(layerRef.current);
+        const top = items.find((el) => !/^(close|done|got it|cancel)$/i.test((el.textContent || "").trim()));
+        (top || items[0])?.focus({ preventScroll: true });
+      }
     }
 
     const onKey = (event) => {
@@ -2866,6 +2883,12 @@ function BodySystemMap({ memberId, onSystemClick }) {
           const boxX = s.side === "right" ? rightBoxX : leftBoxX;
           const boxW = s.side === "right" ? rightBoxW : leftBoxW;
           const lineEndX = s.side === "right" ? boxX : boxX + boxW;
+          const openFromMarker = (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            const button = event.currentTarget.parentNode?.querySelector("button");
+            onSystemClick(s.key, button instanceof HTMLElement ? button : null);
+          };
           return (
             <g key={s.key}>
               <line
@@ -2878,7 +2901,29 @@ function BodySystemMap({ memberId, onSystemClick }) {
                 strokeDasharray="3 3"
                 opacity="0.85"
               />
+              {onSystemClick && (
+                <line
+                  x1={s.ax}
+                  y1={s.ay}
+                  x2={lineEndX}
+                  y2={s.ly + boxH / 2}
+                  stroke="transparent"
+                  strokeWidth="14"
+                  style={{ cursor: "pointer" }}
+                  onClick={openFromMarker}
+                />
+              )}
               <circle cx={s.ax} cy={s.ay} r="2.6" fill={color} />
+              {onSystemClick && (
+                <circle
+                  cx={s.ax}
+                  cy={s.ay}
+                  r="12"
+                  fill="transparent"
+                  style={{ cursor: "pointer" }}
+                  onClick={openFromMarker}
+                />
+              )}
               {onSystemClick ? (
                 <foreignObject x={boxX} y={s.ly} width={boxW} height={boxH}>
                   <button
@@ -4791,9 +4836,14 @@ function GeneralScreen({ goExpenses, goDiscover, goEmergency, goInsurance, goFam
   useLayoutEffect(() => {
     if (!restoreCategoriesFocus) return;
     const button = categoriesButtonRef.current;
-    button?.focus();
-    button?.scrollIntoView({ block: "nearest" });
     onCategoriesFocusRestored();
+    if (!(button instanceof HTMLElement)) return;
+    button.focus({ preventScroll: true });
+    queueMicrotask(() => {
+      if (!button.isConnected) return;
+      button.focus({ preventScroll: true });
+      revealControl(button);
+    });
   }, [restoreCategoriesFocus, onCategoriesFocusRestored]);
   const items = [
     {
