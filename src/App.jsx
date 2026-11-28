@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useLayoutEffect, useRef, useCallback } from "react";
+import CategoryDemoScreen from "./CategoryDemoScreen.jsx";
 import {
   Home as HomeIcon,
   Users,
@@ -1370,7 +1371,7 @@ function WelcomeScreen({ onGetStarted }) {
 
   return (
     <div
-      className="relative h-full flex flex-col"
+      className="relative min-h-full flex flex-col"
       style={{ background: `radial-gradient(120% 60% at 50% 0%, ${C.tealDim} 0%, ${C.bg} 60%)` }}
     >
       {/* small top wordmark */}
@@ -4458,7 +4459,13 @@ function BookServiceScreen({ onBack }) {
   );
 }
 
-function GeneralScreen({ goExpenses, goDiscover, goEmergency, goInsurance, goFamily, goDictionary }) {
+function GeneralScreen({ goExpenses, goDiscover, goEmergency, goInsurance, goFamily, goDictionary, goCategories, restoreCategoriesFocus, onCategoriesFocusRestored }) {
+  const categoriesButtonRef = useRef(null);
+  useEffect(() => {
+    if (!restoreCategoriesFocus) return;
+    categoriesButtonRef.current?.focus();
+    onCategoriesFocusRestored();
+  }, [restoreCategoriesFocus, onCategoriesFocusRestored]);
   const items = [
     {
       key: "family",
@@ -4508,6 +4515,14 @@ function GeneralScreen({ goExpenses, goDiscover, goEmergency, goInsurance, goFam
       color: "green",
       onClick: goInsurance,
     },
+    {
+      key: "categories",
+      title: "Review categories",
+      subtitle: "Dummy findings for every OWASP category",
+      icon: ShieldCheck,
+      color: "coral",
+      onClick: goCategories,
+    },
   ];
 
   return (
@@ -4520,6 +4535,7 @@ function GeneralScreen({ goExpenses, goDiscover, goEmergency, goInsurance, goFam
         {items.map((it) => (
           <button
             key={it.key}
+            ref={it.key === "categories" ? categoriesButtonRef : undefined}
             onClick={it.onClick}
             className="flex items-center gap-3 rounded-2xl px-4 py-3.5 text-left active:scale-[0.98] transition-transform"
             style={{ background: C.surface, border: `1px solid ${C.borderSoft}` }}
@@ -4529,7 +4545,7 @@ function GeneralScreen({ goExpenses, goDiscover, goEmergency, goInsurance, goFam
             </div>
             <div className="flex-1 min-w-0">
               <p style={{ fontFamily: FONT_BODY, color: C.text, fontSize: 13.5, fontWeight: 600 }}>{it.title}</p>
-              <p style={{ fontFamily: FONT_BODY, color: C.textFaint, fontSize: 11 }}>{it.subtitle}</p>
+              <p style={{ fontFamily: FONT_BODY, color: it.key === "categories" ? C.textMuted : C.textFaint, fontSize: 11 }}>{it.subtitle}</p>
             </div>
             <ChevronRight size={16} color={C.textFaint} />
           </button>
@@ -5916,7 +5932,7 @@ function DoctorChatScreen({ onBack, onOpenChat }) {
 
 function DoctorChatDetail({ chat, onBack }) {
   return (
-    <div className="pb-6 flex flex-col" style={{ minHeight: "100%" }}>
+    <div className="flex flex-col" style={{ minHeight: "100%", paddingBottom: 96 }}>
       <div className="px-5 pt-6 flex items-center gap-3">
         <button onClick={onBack} className="p-1 -ml-1">
           <ChevronLeft size={20} color={C.textMuted} />
@@ -6267,7 +6283,7 @@ const TABS = [
 function BottomNav({ tab, setTab }) {
   return (
     <div
-      className="absolute bottom-0 left-0 right-0 flex items-center px-1 pb-2 pt-2"
+      className="shrink-0 flex items-center px-1 pb-2 pt-2"
       style={{ background: C.surface, borderTop: `1px solid ${C.borderSoft}` }}
     >
       {TABS.map((t) => (
@@ -6296,6 +6312,7 @@ export default function App() {
   const isWide = useIsWideViewport();
   const [showWelcome, setShowWelcome] = useState(true);
   const [tab, setTab] = useState("home");
+  const [scrollGeneration, setScrollGeneration] = useState(0);
   const [member, setMember] = useState(null);
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
@@ -6310,6 +6327,9 @@ export default function App() {
   const [activeChat, setActiveChat] = useState(null);
   const [shareParentsOpen, setShareParentsOpen] = useState(false);
   const [recordsOpen, setRecordsOpen] = useState(false);
+  const [categoryOpen, setCategoryOpen] = useState(false);
+  const [restoreCategoriesFocus, setRestoreCategoriesFocus] = useState(false);
+  const clearCategoriesFocus = useCallback(() => setRestoreCategoriesFocus(false), []);
   const [showHighAlerts, setShowHighAlerts] = useState(false);
   const [showDailyTip, setShowDailyTip] = useState(false);
   const [dailyTipSeen, setDailyTipSeen] = useState(false);
@@ -6342,6 +6362,7 @@ export default function App() {
     setActiveChat(null);
     setShareParentsOpen(false);
     setRecordsOpen(false);
+    setCategoryOpen(false);
     setMember(m);
   };
   const goTab = (k) => {
@@ -6358,39 +6379,56 @@ export default function App() {
     setActiveChat(null);
     setShareParentsOpen(false);
     setRecordsOpen(false);
+    setCategoryOpen(false);
     setTab(k);
+    const scroller = document.querySelector("[data-app-scroll]");
+    if (scroller) scroller.scrollTop = 0;
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
+    setScrollGeneration((n) => n + 1);
   };
+
+  useLayoutEffect(() => {
+    const scroller = document.querySelector("[data-app-scroll]");
+    if (scroller) scroller.scrollTop = 0;
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
+  }, [scrollGeneration]);
 
   return (
     <div
-      className="w-full min-h-[720px] flex items-center justify-center"
-      style={{ background: isWide ? "#E9E6DC" : C.bg, padding: isWide ? 24 : 0 }}
+      className={`w-full flex items-center justify-center ${isWide ? "nh-wide-shell" : "nh-shell"}`}
+      style={{ background: isWide ? "#E9E6DC" : C.bg }}
     >
       <div
-        className="relative overflow-hidden"
+        className="relative flex flex-col overflow-hidden"
         style={
           isWide
             ? {
                 width: 390,
-                height: 780,
+                height: "min(780px, 100%)",
+                maxHeight: "100%",
+                minHeight: 0,
                 background: C.bg,
                 borderRadius: 40,
                 border: `8px solid #05070E`,
                 boxShadow: "0 30px 60px rgba(0,0,0,0.5)",
               }
             : {
-                width: "100vw",
-                height: "100vh",
+                width: "100%",
+                height: "100%",
                 background: C.bg,
               }
         }
       >
         {showWelcome ? (
-          <WelcomeScreen onGetStarted={() => setShowWelcome(false)} />
+          <div className="flex-1 min-h-0 overflow-y-auto">
+            <WelcomeScreen onGetStarted={() => setShowWelcome(false)} />
+          </div>
         ) : (
-          <>
+          <div className="flex flex-col flex-1 min-h-0">
             {/* status bar */}
-            <div className="flex items-center justify-between px-6 pt-3 pb-1" style={{ color: C.textFaint, fontFamily: FONT_BODY, fontSize: 12 }}>
+            <div className="shrink-0 flex items-center justify-between px-6 pt-3 pb-1" style={{ color: C.textFaint, fontFamily: FONT_BODY, fontSize: 12 }}>
               <span>9:41</span>
               <span style={{ letterSpacing: "0.02em", color: C.text, fontFamily: FONT_DISPLAY, fontWeight: 700 }}>
                 n<span style={{ color: C.green }}>ai</span>ru<span style={{ color: C.textFaint, fontWeight: 500 }}>Health</span>
@@ -6398,7 +6436,8 @@ export default function App() {
               <span>●●●</span>
             </div>
 
-            <div className="overflow-y-auto" style={{ height: 780 - 44 - 72 }}>
+            <div className="relative flex-1 min-h-0">
+            <div data-app-scroll className="h-full overflow-y-auto">
               {member ? (
                 <MemberDetail
                   key={member.id}
@@ -6433,6 +6472,8 @@ export default function App() {
                 <ShareParentsCareScreen onBack={() => setShareParentsOpen(false)} />
               ) : recordsOpen ? (
                 <RecordsScreen onBack={() => setRecordsOpen(false)} />
+              ) : categoryOpen ? (
+                <CategoryDemoScreen onBack={() => { setRestoreCategoriesFocus(true); setCategoryOpen(false); }} />
               ) : tab === "home" ? (
                 <HomeScreen
                   goMember={goMember}
@@ -6463,6 +6504,9 @@ export default function App() {
                   goInsurance={() => setInsuranceOpen(true)}
                   goFamily={() => goTab("family")}
                   goDictionary={() => goTab("dictionary")}
+                  goCategories={() => { setRestoreCategoriesFocus(false); setCategoryOpen(true); }}
+                  restoreCategoriesFocus={restoreCategoriesFocus}
+                  onCategoriesFocusRestored={clearCategoriesFocus}
                 />
               ) : tab === "dictionary" ? (
                 <DictionaryScreen />
@@ -6471,18 +6515,19 @@ export default function App() {
               )}
             </div>
 
-            {/* floating voice assistant button */}
             <button
               onClick={() => setVoiceOpen(true)}
               className="absolute flex items-center justify-center shadow-lg active:scale-95 transition-transform"
-              style={{ width: 54, height: 54, right: 16, bottom: 88, borderRadius: 27, background: C.marigold }}
+              style={{ width: 54, height: 54, right: 16, bottom: 16, borderRadius: 27, background: C.marigold, zIndex: 5 }}
+              aria-label="Voice assistant"
+              type="button"
             >
               <Mic size={21} color={C.bg} />
             </button>
-
+            </div>
             <BottomNav tab={tab} setTab={goTab} />
             {voiceOpen && <VoiceModal onClose={() => setVoiceOpen(false)} />}
-          </>
+          </div>
         )}
       </div>
     </div>

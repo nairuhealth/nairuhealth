@@ -7,3 +7,31 @@ html, body, #root {
   padding: 0;
   height: 100%;
 }
+
+/* Narrow phones: follow the visible viewport when browser controls are open.
+   100vh is the fallback for browsers that do not support dvh. */
+@media (max-width: 480px) {
+  html, body, #root {
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
+  }
+}
+
+.nh-shell {
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+/* Desktop frame: stay inside the window so the page itself does not scroll. */
+.nh-wide-shell {
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  box-sizing: border-box;
+  padding: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
