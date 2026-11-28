@@ -45,6 +45,15 @@ vercel
 ```
 Follow the prompts (first deploy asks a few setup questions, defaults are fine). It gives you a live URL immediately, and running `vercel --prod` promotes it to your production URL.
 
+## Care ledger
+
+Saving a quote calls `POST /api/care/invoices`. The route stores the quote in Postgres. Set these in the host environment (Vercel project settings, or your shell for `npm run dev` and `npm run preview`). Use your own values. The samples below are placeholders, not credentials.
+
+- `DATABASE_URL` — Postgres connection string, for example `postgres://USER:PASSWORD@HOST:5432/care_ledger`
+- `CARE_MEMBER_ACCESS` — one access code per member, for example `m_yathi=placeholder-yathi,m_parent=placeholder-parent`
+
+If either variable is missing, the route returns 500 and names the missing setting. A code that does not match the selected member returns 401. Node 22 is required (`engines` and `.nvmrc`).
+
 ## Running locally first (optional, but worth doing before deploying)
 
 ```bash
