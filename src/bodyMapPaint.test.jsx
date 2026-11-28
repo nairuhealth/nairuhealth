@@ -760,6 +760,9 @@ test("a cancelled label press does not swallow another pointer", async () => {
   });
   assert.deepEqual(opened, [], "a reused pointer does not open the label from the interrupted press");
   await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  await act(async () => {
     dom.window.dispatchEvent(atLabel("pointerup", 1, 50));
     label.dispatchEvent(new dom.window.MouseEvent("click", {
       bubbles: true, cancelable: true, detail: 1, clientX: 250, clientY: 50,
@@ -2982,6 +2985,84 @@ test("a coalesced scroll before a resize does not open the label", async () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
   assert.deepEqual(opened, [], "a coalesced scroll that arrives before the resize does not open the label");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("scrolling during a press does not pull the newly focused row back", async () => {
+  const dom = installDom();
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe() { this.callback([]); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="more" onVoice={() => {}}>
+        <button type="button">Insurance Planner</button>
+      </ScrollAndVoice>,
+    );
+  });
+  const row = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Insurance Planner"));
+  const scroller = document.querySelector("[data-app-scroll]");
+  const at = (type) => new dom.window.PointerEvent(type, { bubbles: true, button: 0, pointerId: 7, isPrimary: true });
+  await act(async () => {
+    row.dispatchEvent(at("pointerdown"));
+    row.focus();
+    row.dispatchEvent(new dom.window.Event("focusin", { bubbles: true }));
+    scroller.scrollTop = 400;
+    dom.window.dispatchEvent(at("pointerup"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.equal(scroller.scrollTop, 400, "releasing without a click keeps the scroll the user made");
+  assert.equal(document.querySelector("[role='dialog']"), null);
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("keyboard focus docks the voice button without ResizeObserver", async () => {
+  const dom = installDom();
+  delete dom.window.ResizeObserver;
+  delete globalThis.ResizeObserver;
+  let scrollHeight = 200;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.hasAttribute("data-app-scroll")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: scrollHeight, width: 320, height: scrollHeight, toJSON() { return this; } };
+    }
+    if (this.getAttribute("aria-label") === "Voice assistant") {
+      const top = this.getAttribute("data-voice-docked") === "true" ? scrollHeight : scrollHeight - 70;
+      return { x: 250, y: top, top, left: 250, right: 304, bottom: top + 54, width: 54, height: 54, toJSON() { return this; } };
+    }
+    if (this.getAttribute("aria-label") === "Insurance Planner") {
+      return { x: 180, y: 40, top: 40, left: 180, right: 310, bottom: 114, width: 130, height: 74, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="more" onVoice={() => {}}>
+        <button type="button" aria-label="Insurance Planner">Insurance Planner</button>
+      </ScrollAndVoice>,
+    );
+  });
+  const row = document.querySelector('button[aria-label="Insurance Planner"]');
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  await act(async () => { row.focus(); });
+  assert.equal(voice.getAttribute("data-voice-docked"), "false", "a tall screen keeps the mic floating");
+  scrollHeight = 140;
+  await act(async () => {
+    dom.window.dispatchEvent(new dom.window.Event("resize"));
+  });
+  assert.equal(document.activeElement, row);
+  assert.equal(voice.getAttribute("data-voice-docked"), "true", "a short screen docks the mic without ResizeObserver");
+  assert.equal(overlaps(row.getBoundingClientRect(), voice.getBoundingClientRect()), false, "the focused row is not hidden behind the mic");
 
   await act(async () => { root.unmount(); });
   dom.window.close();

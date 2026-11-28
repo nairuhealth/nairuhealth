@@ -7524,9 +7524,31 @@ export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, 
       const active = document.activeElement;
       if (active instanceof HTMLElement && scroller.contains(active)) revealControl(active);
     };
+    let pressOriginTop = scroller.scrollTop;
+    let pressOriginLeft = scroller.scrollLeft;
+    let pressScrolled = false;
+    let releasePressScroll = () => {};
+    const notePressScroll = () => {
+      if (!pointerHeld.current || pressScrolled) return;
+      if (scroller.scrollTop === pressOriginTop && scroller.scrollLeft === pressOriginLeft) return;
+      pressScrolled = true;
+      pendingReveal.current = false;
+      deferredReveal = null;
+    };
+    const clearPressScroll = () => {
+      releasePressScroll();
+      releasePressScroll = () => {};
+    };
     const onPointerDown = (event) => {
+      const starting = !pointerHeld.current;
       scrollerPresses.add(pressKeyOf(event));
       pointerHeld.current = true;
+      if (!starting) return;
+      clearPressScroll();
+      pressOriginTop = scroller.scrollTop;
+      pressOriginLeft = scroller.scrollLeft;
+      pressScrolled = false;
+      releasePressScroll = subscribeScrollerScroll(scroller, notePressScroll);
     };
     const onPointerEnd = (event) => {
       const key = pressKeyOf(event);
@@ -7534,6 +7556,7 @@ export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, 
       scrollerPresses.delete(key);
       pointerHeld.current = scrollerPresses.size > 0;
       if (pointerHeld.current) return;
+      clearPressScroll();
       scrollerPressEnded.forEach((notify) => notify());
       afterActivation(() => {
         if (scrollerPressHeld() || pointerHeld.current) return;
@@ -7585,13 +7608,15 @@ export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, 
         return { ...next, focusTick, reveal: true };
       });
     };
+    update();
+    scroller.addEventListener("focusin", update);
+    scroller.addEventListener("focusout", update);
     let observer;
     if (typeof ResizeObserver !== "undefined") {
-      update();
       observer = new ResizeObserver(update);
       observer.observe(scroller);
-      scroller.addEventListener("focusin", update);
-      scroller.addEventListener("focusout", update);
+    } else {
+      window.addEventListener("resize", update);
     }
     const onSheetPointerDown = (event) => {
       const target = eventElement(event);
@@ -7600,6 +7625,7 @@ export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, 
     };
     const releaseInterruptedPress = () => {
       pointerHeld.current = false;
+      clearPressScroll();
       interruptHeldPresses();
       afterActivation(() => {
         if (scrollerPressHeld() || pointerHeld.current) return;
@@ -7646,6 +7672,8 @@ export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, 
       window.removeEventListener("blur", onBlur);
       document.removeEventListener("visibilitychange", onVisibility);
       observer?.disconnect();
+      window.removeEventListener("resize", update);
+      clearPressScroll();
       scroller.removeEventListener("focusin", update);
       scroller.removeEventListener("focusout", update);
       scroller.removeEventListener("pointerdown", onPointerDown);
