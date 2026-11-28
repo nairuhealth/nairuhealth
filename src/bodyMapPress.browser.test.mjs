@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
+import { EventEmitter } from "node:events";
 import { createServer } from "node:http";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -20,6 +21,29 @@ function findChrome() {
 }
 
 const chromeBin = findChrome();
+
+function stopChrome(chrome) {
+  if (!chrome || chrome.pid == null) return Promise.resolve();
+  if (chrome.exitCode != null || chrome.signalCode != null) return Promise.resolve();
+  return new Promise((resolve) => {
+    const finish = () => resolve();
+    chrome.once("exit", finish);
+    try {
+      process.kill(-chrome.pid, "SIGKILL");
+    } catch {
+      try { chrome.kill("SIGKILL"); } catch { finish(); }
+    }
+  });
+}
+
+test("chrome cleanup returns when the browser never starts or has already exited", async () => {
+  await stopChrome(null);
+  await stopChrome(new EventEmitter());
+  const exited = new EventEmitter();
+  exited.pid = 424242;
+  exited.exitCode = 1;
+  await stopChrome(exited);
+});
 
 const PAGE = `<!doctype html>
 <html>
@@ -574,16 +598,7 @@ test("a real pointer press across the map breakpoint opens the system detail", {
     assert.equal(afterScrollTo, "closed", "a scrollTo away and back does not open the label");
   } finally {
     if (ws && ws.readyState !== WebSocket.CLOSED) ws.close();
-    if (chrome) {
-      await new Promise((resolve) => {
-        if (chrome.exitCode != null || chrome.signalCode != null) {
-          resolve();
-          return;
-        }
-        chrome.once("exit", resolve);
-        try { process.kill(-chrome.pid, "SIGKILL"); } catch { chrome.kill("SIGKILL"); }
-      });
-    }
+    await stopChrome(chrome);
     if (server) await new Promise((resolve) => server.close(resolve));
     rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 });
   }

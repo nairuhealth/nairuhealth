@@ -198,10 +198,24 @@ function scrollerPressHeld() {
   return scrollerPresses.size > 0;
 }
 
-function interruptHeldPresses() {
+function interruptHeldPresses(scrolled) {
   scrollerPresses.clear();
   pressInterrupts.forEach((notify) => notify());
-  scrollerPressEnded.forEach((notify) => notify());
+  scrollerPressEnded.forEach((notify) => notify(!!scrolled));
+}
+
+let skipFocusReveal = 0;
+
+function focusWithoutScrolling(el) {
+  if (!(el instanceof HTMLElement)) return;
+  skipFocusReveal += 1;
+  try {
+    el.focus({ preventScroll: true });
+  } finally {
+    const release = () => { skipFocusReveal = Math.max(0, skipFocusReveal - 1); };
+    if (typeof queueMicrotask === "function") queueMicrotask(release);
+    else setTimeout(release, 0);
+  }
 }
 
 const scrollerScrollWatches = new Map();
@@ -264,6 +278,7 @@ function useCompactBodyMap() {
   const compactRef = useRef(compact);
   compactRef.current = compact;
   const pendingFocusKey = useRef("");
+  const pendingFocusScroll = useRef(false);
   const pendingCompact = useRef(null);
   useLayoutEffect(() => {
     const svg = svgRef.current;
@@ -306,12 +321,17 @@ function useCompactBodyMap() {
       pendingCompact.current = null;
       applyCompact(next);
     };
-    const onPressesEnded = () => {
+    let pressScrolledAway = false;
+    const onPressesEnded = (scrolled) => {
+      if (scrolled) pressScrolledAway = true;
       afterActivation(() => {
         if (scrollerPressHeld()) return;
         const next = pendingCompact.current;
         pendingCompact.current = null;
+        const scrolledAway = pressScrolledAway;
+        pressScrolledAway = false;
         if (next == null || next === compactRef.current) return;
+        pendingFocusScroll.current = scrolledAway;
         applyCompact(next);
       });
     };
@@ -570,17 +590,23 @@ function useCompactBodyMap() {
   useLayoutEffect(() => {
     if (scrollerPressHeld() || modalOwnsFocus()) {
       pendingFocusKey.current = "";
+      pendingFocusScroll.current = false;
       return;
     }
     const key = pendingFocusKey.current;
+    const keepScroll = pendingFocusScroll.current;
     pendingFocusKey.current = "";
+    pendingFocusScroll.current = false;
     if (!key || !svgRef.current?.parentElement) return;
     const button = [...svgRef.current.parentElement.querySelectorAll("button[data-system-key]")].find(
       (el) => el.getAttribute("data-system-key") === key,
     );
     if (!(button instanceof HTMLElement)) return;
-    if (document.activeElement !== button) button.focus({ preventScroll: true });
-    revealControl(button);
+    if (document.activeElement !== button) {
+      if (keepScroll) focusWithoutScrolling(button);
+      else button.focus({ preventScroll: true });
+    }
+    if (!keepScroll) revealControl(button);
   }, [compact]);
   return [svgRef, compact];
 }
@@ -7572,7 +7598,7 @@ export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, 
       if (pointerHeld.current) return;
       const scrolledAway = pressScrolled;
       clearPressScroll();
-      scrollerPressEnded.forEach((notify) => notify());
+      scrollerPressEnded.forEach((notify) => notify(scrolledAway));
       afterActivation(() => finishPressLayout(scrolledAway));
     };
     const finishPressLayout = (scrolledAway) => {
@@ -7606,12 +7632,26 @@ export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, 
       const focusChanged = event?.type === "focusin" || event?.type === "focusout";
       const active = document.activeElement;
       const inside = active instanceof HTMLElement && scroller.contains(active);
-      if (focusChanged && !inside) return;
       const next = {
         docked: voiceCoversScrollport(rect.height, focusedControlHeight(scroller, rect)),
         width: rect.width,
         height: rect.height,
       };
+      if (focusChanged && skipFocusReveal > 0) {
+        if (!inside) return;
+        if (pointerHeld.current) {
+          pendingLayout.current = next;
+          return;
+        }
+        pendingLayout.current = null;
+        pendingReveal.current = false;
+        setScrollLayout((prev) => {
+          if (prev.docked === next.docked && prev.width === next.width && prev.height === next.height && prev.reveal === false) return prev;
+          return { ...next, focusTick: prev.focusTick, reveal: false };
+        });
+        return;
+      }
+      if (focusChanged && !inside) return;
       if (pointerHeld.current) {
         pendingLayout.current = next;
         if (focusChanged && inside) pendingReveal.current = true;
@@ -7644,7 +7684,7 @@ export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, 
       const scrolledAway = pressScrolled;
       pointerHeld.current = false;
       clearPressScroll();
-      interruptHeldPresses();
+      interruptHeldPresses(scrolledAway);
       afterActivation(() => finishPressLayout(scrolledAway));
     };
     const onBlur = () => releaseInterruptedPress();
@@ -7680,7 +7720,7 @@ export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, 
     };
   }, [scrollKey]);
   useLayoutEffect(() => {
-    if (scrollLayout.reveal === false) return;
+    if (scrollLayout.reveal === false || skipFocusReveal > 0) return;
     if (pointerHeld.current) {
       pendingReveal.current = true;
       return;
