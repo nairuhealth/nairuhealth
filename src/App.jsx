@@ -2858,25 +2858,38 @@ function DocumentViewerModal({ label, meta, onClose }) {
   return (
     <FrameLayer label={label} onClose={onClose}>
     <div
-      className="nh-modal-backdrop absolute inset-0 z-50 flex items-center justify-center px-6"
+      className="nh-modal-backdrop absolute inset-0 z-50 flex items-center justify-center overflow-hidden px-6"
       style={{ background: "rgba(6,9,20,0.65)" }}
       onClick={onClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="nh-modal-card w-full rounded-2xl overflow-hidden"
-        style={{ background: C.surfaceAlt, maxWidth: 320 }}
+        className="nh-modal-card grid w-full min-h-0 rounded-2xl"
+        style={{
+          background: C.surfaceAlt,
+          maxWidth: 320,
+          maxHeight: "100%",
+          overflow: "hidden",
+          gridTemplateRows: "auto minmax(0, 1fr) auto",
+        }}
       >
         <div className="flex items-center gap-2 p-4" style={{ borderBottom: `1px solid ${C.borderSoft}` }}>
           <div className="w-8 h-8 rounded-full flex items-center justify-center shrink-0" style={{ background: C.tealDim }}>
             <FileText size={15} color={C.teal} />
           </div>
           <div className="flex-1 min-w-0">
-            <span style={{ fontFamily: FONT_BODY, color: C.text, fontSize: 13, fontWeight: 700 }}>{label}</span>
+            <h2 tabIndex={-1} data-initial-focus style={{ fontFamily: FONT_BODY, color: C.text, fontSize: 13, fontWeight: 700, margin: 0 }}>{label}</h2>
             {meta && <p style={{ fontFamily: FONT_BODY, color: C.textFaint, fontSize: 10.5, marginTop: 1 }}>{meta}</p>}
           </div>
         </div>
-        <div className="p-4" style={{ background: C.surface }}>
+        <div
+          className="min-h-0 overflow-y-auto p-4"
+          style={{ background: C.surface }}
+          tabIndex={0}
+          role="region"
+          aria-label="Document preview"
+          onKeyDown={scrollRegionKeyDown}
+        >
           <div className="rounded-xl p-4" style={{ background: C.surfaceAlt }}>
             {[92, 78, 85, 60, 88, 70, 82].map((w, i) => (
               <div key={i} className="rounded-full mb-2" style={{ height: 7, width: `${w}%`, background: C.borderSoft }} />
@@ -2903,29 +2916,41 @@ function SummaryModal({ label, summary, onClose }) {
   return (
     <FrameLayer label={label} onClose={onClose}>
     <div
-      className="nh-modal-backdrop absolute inset-0 z-50 flex items-center justify-center px-6"
+      className="nh-modal-backdrop absolute inset-0 z-50 flex items-center justify-center overflow-hidden px-6"
       style={{ background: "rgba(6,9,20,0.65)" }}
       onClick={onClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="nh-modal-card w-full rounded-2xl overflow-hidden"
-        style={{ background: C.surfaceAlt, maxWidth: 320 }}
+        className="nh-modal-card grid w-full min-h-0 rounded-2xl"
+        style={{
+          background: C.surfaceAlt,
+          maxWidth: 320,
+          maxHeight: "100%",
+          overflow: "hidden",
+          gridTemplateRows: "auto minmax(0, 1fr) auto",
+        }}
       >
-        <div className="p-4">
-          <div className="flex items-center gap-2 mb-1">
-            <Sparkles size={14} color={C.marigold} />
-            <span style={{ fontFamily: FONT_BODY, color: C.marigold, fontSize: 11, fontWeight: 700, letterSpacing: "0.03em" }}>
-              AI SUMMARY
-            </span>
-          </div>
-          <p style={{ fontFamily: FONT_BODY, color: C.text, fontSize: 13, fontWeight: 600, marginBottom: 8 }}>{label}</p>
+        <div className="flex items-center gap-2 px-4 pt-4">
+          <Sparkles size={14} color={C.marigold} />
+          <span style={{ fontFamily: FONT_BODY, color: C.marigold, fontSize: 11, fontWeight: 700, letterSpacing: "0.03em" }}>
+            AI SUMMARY
+          </span>
+        </div>
+        <div
+          className="min-h-0 overflow-y-auto px-4 pb-4"
+          tabIndex={0}
+          role="region"
+          aria-label="Summary"
+          onKeyDown={scrollRegionKeyDown}
+        >
+          <h2 tabIndex={-1} data-initial-focus style={{ fontFamily: FONT_BODY, color: C.text, fontSize: 13, fontWeight: 600, margin: "8px 0" }}>{label}</h2>
           <p style={{ fontFamily: FONT_BODY, color: C.textMuted, fontSize: 12.5, lineHeight: 1.6 }}>{summary}</p>
         </div>
         <button
           onClick={onClose}
           className="w-full py-3"
-          style={{ background: C.marigold, fontFamily: FONT_BODY, color: "#FFFFFF", fontSize: 13, fontWeight: 600 }}
+          style={{ background: C.marigold, fontFamily: FONT_BODY, color: C.text, fontSize: 13, fontWeight: 600 }}
         >
           Close
         </button>
@@ -6451,7 +6476,7 @@ function VoiceModal({ onClose }) {
           type="button"
           onClick={onClose}
           className="w-full rounded-xl py-2.5 text-sm font-medium"
-          style={{ background: C.marigold, color: C.bg, fontFamily: FONT_BODY }}
+          style={{ background: C.marigold, color: C.text, fontFamily: FONT_BODY }}
         >
           {phase === "listening" ? "Cancel" : "Done"}
         </button>
