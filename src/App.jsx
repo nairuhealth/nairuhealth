@@ -433,6 +433,7 @@ function useCompactBodyMap() {
         leftLabel: false,
         activated: false,
         pointerId: event.pointerId,
+        hitLabel: Boolean(direct),
       };
       state.unlistenScroll = () => {};
       if (scroller) {
@@ -499,7 +500,7 @@ function useCompactBodyMap() {
       if (liveWidth > 0 && Math.abs(liveWidth - state.svgWidth) > 1) state.resized = true;
       schedule(() => {
         drop();
-        if (state.activated || !state.target.isConnected || !state.resized) return;
+        if (!state.hitLabel || state.activated || !state.target.isConnected || !state.resized) return;
         if (controlIsInert(state.target) || releaseCoveredByLayer(state.target.ownerDocument, { clientX: state.x, clientY: state.y })) return;
         const box = state.target.getBoundingClientRect();
         const labelMoved = Math.abs(box.left - state.originLeft) > 1
@@ -3642,6 +3643,7 @@ export function BodySystemMap({ memberId, onSystemClick }) {
         armInterruptedClick(state);
         return;
       }
+      markMoved(state, event);
       const hasPoint = Number.isFinite(event.clientX) && Number.isFinite(event.clientY);
       const stationary = !state.moved && (!hasPoint || (event.clientX === state.x && event.clientY === state.y));
       const releasePoint = svgLocalPoint(svg, event);
@@ -3656,11 +3658,18 @@ export function BodySystemMap({ memberId, onSystemClick }) {
       if (event.type === "pointercancel" || (event.button != null && event.button !== 0) || !stillOnShape || !inView || scrolled || !stillMounted || !state.key) return;
       openResolved(state.key);
     };
-    const onMove = (event) => {
-      const state = presses.get(pressKeyOf(event));
+    const markMoved = (state, event) => {
       if (!state || state.moved) return;
-      if (!Number.isFinite(event.clientX) || !Number.isFinite(event.clientY)) return;
-      if (event.clientX !== state.x || event.clientY !== state.y) state.moved = true;
+      const samples = typeof event.getCoalescedEvents === "function" ? event.getCoalescedEvents() : null;
+      const points = samples && samples.length ? samples : [event];
+      state.moved = points.some((sample) => (
+        Number.isFinite(sample.clientX)
+        && Number.isFinite(sample.clientY)
+        && (sample.clientX !== state.x || sample.clientY !== state.y)
+      ));
+    };
+    const onMove = (event) => {
+      markMoved(presses.get(pressKeyOf(event)), event);
     };
     const interruptDiagram = () => {
       presses.forEach((state) => {
@@ -4857,6 +4866,11 @@ export function MemberDetail({ member, onBack, goRecords }) {
   const [showMetricInfo, setShowMetricInfo] = useState(false);
   const [dietExpanded, setDietExpanded] = useState(false);
   const [selectedSystem, setSelectedSystem] = useState(null);
+  const systemReturnRef = useRef(null);
+  const openSystem = (key, button) => {
+    systemReturnRef.current = button instanceof HTMLElement ? button : null;
+    setSelectedSystem(key);
+  };
   const [expandedProcs, setExpandedProcs] = useState({});
   const [showTestInfo, setShowTestInfo] = useState(null);
   const [showMedInfo, setShowMedInfo] = useState(null);
@@ -4936,7 +4950,7 @@ export function MemberDetail({ member, onBack, goRecords }) {
         </SectionLabel>
         <BodySystemMap
           memberId={member.id}
-          onSystemClick={(key) => setSelectedSystem(key)}
+          onSystemClick={openSystem}
         />
 
         <SectionLabel>Trends</SectionLabel>
@@ -5628,7 +5642,7 @@ export function MemberDetail({ member, onBack, goRecords }) {
       )}
 
       {selectedSystem && (
-        <BodySystemDetail member={member} systemKey={selectedSystem} onClose={() => setSelectedSystem(null)} />
+        <BodySystemDetail member={member} systemKey={selectedSystem} returnFocus={systemReturnRef.current} onClose={() => setSelectedSystem(null)} />
       )}
 
       {showTestInfo && (

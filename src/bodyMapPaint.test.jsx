@@ -276,6 +276,115 @@ test("a drag that returns to its screen point after a resize does not open the s
   dom.window.close();
 });
 
+test("a batched move that returns to its screen point does not open the connector", async () => {
+  const dom = installDom();
+  let width = 480;
+  let originX = 0;
+  let originY = 0;
+  let observer = null;
+  dom.window.SVGElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.tagName.toLowerCase() === "svg") {
+      return { x: 0, y: 0, top: 0, left: 0, right: width, bottom: 300, width, height: 300, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; observer = this; }
+    observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(<BodySystemMap memberId="appa" onSystemClick={(key) => opened.push(key)} />);
+  });
+  const svg = document.querySelector("svg");
+  svg.createSVGPoint = () => ({
+    x: 0,
+    y: 0,
+    matrixTransform() { return { x: this.x + originX, y: this.y + originY }; },
+  });
+  svg.getScreenCTM = () => ({ inverse() { return {}; } });
+  const vision = document.querySelector('line[data-connector-key="vision"]');
+  const at = (type, x, y) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: x, clientY: y, pointerId: 1, isPrimary: true,
+  });
+  const batched = at("pointermove", 280, 40);
+  batched.getCoalescedEvents = () => [
+    { clientX: 20, clientY: 300 },
+    { clientX: 280, clientY: 40 },
+  ];
+  await act(async () => {
+    vision.dispatchEvent(at("pointerdown", 280, 40));
+    dom.window.dispatchEvent(batched);
+    width = 320;
+    originX = -280;
+    originY = -40;
+    observer.callback([{ target: svg, contentRect: svg.getBoundingClientRect() }]);
+    dom.window.dispatchEvent(at("pointerup", 280, 40));
+  });
+  assert.deepEqual(opened, [], "a coalesced away-and-back move misses the connector after the map moves");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("a press in the empty corner of a rounded label does not open it after a resize", async () => {
+  const dom = installDom();
+  let width = 320;
+  let shifted = false;
+  dom.window.SVGElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.tagName.toLowerCase() === "svg") {
+      return { x: 0, y: 0, top: 0, left: 0, right: width, bottom: 300, width, height: 300, toJSON() { return this; } };
+    }
+    if (this.getAttribute("data-system-key") === "vision") {
+      const left = shifted ? 40 : 220;
+      return { x: left, y: 40, top: 40, left, right: left + 80, bottom: 64, width: 80, height: 24, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(<BodySystemMap memberId="appa" onSystemClick={(key) => opened.push(key)} />);
+  });
+  const svg = document.querySelector("svg");
+  const label = document.querySelector('g[data-system-key="vision"]');
+  assert.ok(label, "the compact map draws the Vision label");
+  const at = (type, x, y) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: x, clientY: y, pointerId: 1, isPrimary: true,
+  });
+  await act(async () => {
+    svg.dispatchEvent(at("pointerdown", 221, 41));
+    width = 280;
+    shifted = true;
+    dom.window.dispatchEvent(at("pointerup", 221, 41));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.deepEqual(opened, [], "the unpainted corner of the rounded label stays closed after the label moves");
+
+  shifted = false;
+  width = 320;
+  await act(async () => {
+    label.dispatchEvent(at("pointerdown", 260, 52));
+    width = 280;
+    shifted = true;
+    dom.window.dispatchEvent(at("pointerup", 260, 52));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.deepEqual(opened, ["vision"], "a press on the label still opens it after the label moves");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("a connector scroll that returns, or a release past the map edge, does not open it", async () => {
   const dom = installDom();
   dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
