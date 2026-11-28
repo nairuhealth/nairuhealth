@@ -6384,7 +6384,7 @@ export default function App() {
 
   return (
     <div
-      className={`w-full flex items-center justify-center ${isWide ? "min-h-[720px]" : "h-screen"}`}
+      className={`w-full flex items-center justify-center ${isWide ? "min-h-[720px]" : "nh-shell"}`}
       style={{ background: isWide ? "#E9E6DC" : C.bg, padding: isWide ? 24 : 0 }}
     >
       <div
@@ -6421,7 +6421,7 @@ export default function App() {
               <span>●●●</span>
             </div>
 
-            <div data-app-scroll className="flex-1 min-h-0 overflow-y-auto">
+            <div data-app-scroll className="nh-app-scroll flex-1 min-h-0 overflow-y-auto">
               {member ? (
                 <MemberDetail
                   key={member.id}
