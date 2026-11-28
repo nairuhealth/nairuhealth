@@ -8,6 +8,7 @@ import {
   bodyMapHit,
   connectorSegment,
   distanceToSegment,
+  onPaintedStroke,
 } from "./bodyMapHit.js";
 
 function pointOnSegment(segment, t) {
@@ -56,6 +57,15 @@ test("a Cardio stroke point inside the Respiration marker opens Cardio", () => {
   const point = segmentPointInsideMarker("cardio", "respiration");
   assert.ok(point, "expected a Cardio stroke point inside the Respiration marker");
   assert.equal(bodyMapHit(point).system.key, "cardio");
+});
+
+test("a painted Liver dash opens Liver where the Digestion stroke is only a gap", () => {
+  const point = { x: 233, y: 145.7 };
+  const liver = SYSTEM_DEFS.find((system) => system.key === "liver");
+  const digestion = SYSTEM_DEFS.find((system) => system.key === "digestion");
+  assert.equal(onPaintedStroke(point, connectorSegment(liver)), true);
+  assert.equal(onPaintedStroke(point, connectorSegment(digestion)), false);
+  assert.equal(bodyMapHit(point).system.key, "liver");
 });
 
 test("the Hearing dot opens Hearing", () => {

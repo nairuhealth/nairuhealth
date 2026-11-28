@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import CategoryDemoScreen from "./CategoryDemoScreen.jsx";
-import { BODY_MAP_LAYOUT, SYSTEM_DEFS, VISIBLE_MARKER_RADIUS, bodyMapHit, connectorSegment } from "./bodyMapHit.js";
+import { BODY_MAP_LAYOUT, STROKE_DASH, SYSTEM_DEFS, VISIBLE_MARKER_RADIUS, VISIBLE_STROKE_WIDTH, bodyMapHit, connectorSegment } from "./bodyMapHit.js";
 import {
   Home as HomeIcon,
   Users,
@@ -1726,7 +1726,7 @@ function DailyTipModal({ tip, onClose, returnFocus }) {
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="nh-modal-card flex min-h-0 w-full flex-col rounded-t-3xl px-5 pt-4 pb-8"
+        className="nh-modal-card flex min-h-0 w-full flex-col rounded-t-3xl px-5 pt-3 pb-3"
         style={{
           background: C.surfaceAlt,
           borderTop: `1px solid ${C.border}`,
@@ -1737,7 +1737,14 @@ function DailyTipModal({ tip, onClose, returnFocus }) {
           transition: "transform 0.4s ease, opacity 0.4s ease",
         }}
       >
-        <div className="shrink-0">
+        <div
+          className="min-h-0 flex-1 overflow-y-auto"
+          data-modal-scroll
+          tabIndex={0}
+          role="region"
+          aria-label="Health tip"
+          onKeyDown={scrollRegionKeyDown}
+        >
         <div className="w-9 h-1 rounded-full mx-auto mb-4" style={{ background: C.borderSoft }} />
 
         <div className="flex items-center gap-3 mb-3">
@@ -1752,16 +1759,6 @@ function DailyTipModal({ tip, onClose, returnFocus }) {
           </div>
         </div>
 
-        </div>
-
-        <div
-          className="min-h-0 flex-1 overflow-y-auto rounded-2xl"
-          data-modal-scroll
-          tabIndex={0}
-          role="region"
-          aria-label="Health tip"
-          onKeyDown={scrollRegionKeyDown}
-        >
           <div className="rounded-2xl px-4 py-3" style={{ background: C.tealDim }}>
             <p style={{ fontFamily: FONT_BODY, color: C.text, fontSize: 13, lineHeight: 1.55 }}>{tip}</p>
           </div>
@@ -1769,7 +1766,7 @@ function DailyTipModal({ tip, onClose, returnFocus }) {
 
         <button
           onClick={onClose}
-          className="w-full shrink-0 rounded-2xl py-3.5 mt-4"
+          className="w-full shrink-0 rounded-2xl py-3 mt-3"
           style={{ background: C.teal }}
         >
           <span style={{ fontFamily: FONT_BODY, color: "#FFFFFF", fontSize: 14, fontWeight: 600 }}>Got it</span>
@@ -2897,8 +2894,8 @@ function BodySystemMap({ memberId, onSystemClick }) {
                 x2={segment.x2}
                 y2={segment.y2}
                 stroke={color}
-                strokeWidth="1.3"
-                strokeDasharray="3 3"
+                strokeWidth={VISIBLE_STROKE_WIDTH}
+                strokeDasharray={STROKE_DASH.join(" ")}
                 opacity="0.85"
               />
               <circle cx={s.ax} cy={s.ay} r={VISIBLE_MARKER_RADIUS} fill={color} />

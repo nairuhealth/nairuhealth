@@ -22,6 +22,8 @@ export const BODY_MAP_LAYOUT = {
 export const MARKER_HIT_RADIUS = 12;
 export const VISIBLE_MARKER_RADIUS = 2.6;
 export const CONNECTOR_HIT_RADIUS = 7;
+export const VISIBLE_STROKE_WIDTH = 1.3;
+export const STROKE_DASH = [3, 3];
 
 export function connectorSegment(system) {
   const boxX = system.side === "right" ? BODY_MAP_LAYOUT.rightBoxX : BODY_MAP_LAYOUT.leftBoxX;
@@ -35,14 +37,26 @@ export function connectorSegment(system) {
   };
 }
 
-export function distanceToSegment(point, segment) {
+export function closestOnSegment(point, segment) {
   const dx = segment.x2 - segment.x1;
   const dy = segment.y2 - segment.y1;
-  const len2 = dx * dx + dy * dy;
+  const len = Math.hypot(dx, dy);
+  const len2 = len * len;
   const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((point.x - segment.x1) * dx + (point.y - segment.y1) * dy) / len2));
-  const qx = segment.x1 + t * dx;
-  const qy = segment.y1 + t * dy;
-  return Math.hypot(point.x - qx, point.y - qy);
+  const x = segment.x1 + t * dx;
+  const y = segment.y1 + t * dy;
+  return { x, y, along: t * len, dist: Math.hypot(point.x - x, point.y - y) };
+}
+
+export function distanceToSegment(point, segment) {
+  return closestOnSegment(point, segment).dist;
+}
+
+export function onPaintedStroke(point, segment) {
+  const closest = closestOnSegment(point, segment);
+  if (closest.dist > VISIBLE_STROKE_WIDTH / 2 + 1e-6) return false;
+  const [dash, gap] = STROKE_DASH;
+  return closest.along % (dash + gap) < dash;
 }
 
 export function nearestBodySystem(point) {
@@ -73,19 +87,27 @@ export function nearestConnector(point) {
 
 export function bodyMapHit(point) {
   const visibleMarkers = [];
+  const paintedStrokes = [];
   const candidates = [];
   for (const system of SYSTEM_DEFS) {
     const markerDist = Math.hypot(point.x - system.ax, point.y - system.ay);
+    const segment = connectorSegment(system);
+    const connectorDist = distanceToSegment(point, segment);
     if (markerDist <= VISIBLE_MARKER_RADIUS) visibleMarkers.push({ kind: "marker", system, dist: markerDist });
+    if (onPaintedStroke(point, segment)) paintedStrokes.push({ kind: "connector", system, dist: connectorDist });
     if (markerDist <= MARKER_HIT_RADIUS) candidates.push({ kind: "marker", system, dist: markerDist });
-    const connectorDist = distanceToSegment(point, connectorSegment(system));
     if (connectorDist <= CONNECTOR_HIT_RADIUS) candidates.push({ kind: "connector", system, dist: connectorDist });
   }
+  const closest = (items) => items.slice().sort((a, b) => a.dist - b.dist)[0];
   if (visibleMarkers.length > 0) {
-    visibleMarkers.sort((a, b) => a.dist - b.dist);
-    return { kind: "marker", system: visibleMarkers[0].system };
+    const marker = closest(visibleMarkers);
+    return { kind: "marker", system: marker.system };
+  }
+  if (paintedStrokes.length > 0) {
+    const stroke = closest(paintedStrokes);
+    return { kind: "connector", system: stroke.system };
   }
   if (candidates.length === 0) return null;
-  candidates.sort((a, b) => a.dist - b.dist);
-  return { kind: candidates[0].kind, system: candidates[0].system };
+  const hit = closest(candidates);
+  return { kind: hit.kind, system: hit.system };
 }
