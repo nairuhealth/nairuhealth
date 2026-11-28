@@ -2914,6 +2914,7 @@ export function BodySystemMap({ memberId, onSystemClick }) {
                 <foreignObject x={boxX} y={s.ly} width={boxW} height={boxH}>
                   <button
                     type="button"
+                    className="body-system-label"
                     aria-label={s.label}
                     onClick={(event) => onSystemClick(s.key, event.currentTarget)}
                     style={{
