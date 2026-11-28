@@ -228,7 +228,14 @@ function useCompactBodyMap() {
       const width = svg.getBoundingClientRect().width;
       if (width <= 0) return;
       labelPresses.forEach((state) => {
-        if (Math.abs(width - state.svgWidth) > 1) state.resized = true;
+        if (Math.abs(width - state.svgWidth) <= 1) return;
+        state.resized = true;
+        const still = !state.scroller
+          || (state.scroller.scrollTop === state.scrollTop && state.scroller.scrollLeft === state.scrollLeft);
+        if (state.reflowNote && !state.scrollMoved && still) {
+          state.scrollNoted = false;
+          state.reflowNote = false;
+        }
       });
       const next = width < 400;
       if (scrollerPressHeld()) {
@@ -287,6 +294,8 @@ function useCompactBodyMap() {
         scrollLeft: scroller ? scroller.scrollLeft : 0,
         scroller,
         scrollNoted: false,
+        scrollMoved: false,
+        reflowNote: false,
         resized: false,
         leftLabel: false,
         activated: false,
@@ -294,7 +303,10 @@ function useCompactBodyMap() {
       state.unlistenScroll = () => {};
       if (scroller) {
         const onScroll = () => {
+          const moved = scroller.scrollTop !== state.scrollTop || scroller.scrollLeft !== state.scrollLeft;
+          if (moved) state.scrollMoved = true;
           state.scrollNoted = true;
+          if (!moved && !state.scrollMoved && !state.resized) state.reflowNote = true;
         };
         scroller.addEventListener("scroll", onScroll);
         state.unlistenScroll = () => scroller.removeEventListener("scroll", onScroll);
@@ -322,7 +334,7 @@ function useCompactBodyMap() {
       notePointer(state, event);
       const drop = () => state.target.removeEventListener("click", state.mark);
       const offsetsMoved = !!state.scroller && (state.scroller.scrollTop !== state.scrollTop || state.scroller.scrollLeft !== state.scrollLeft);
-      const scrolled = offsetsMoved || (state.scrollNoted && !state.resized);
+      const scrolled = offsetsMoved || state.scrollNoted;
       const cancelled = event.type === "pointercancel" || event.button !== 0 || event.isPrimary === false || state.leftLabel;
       if (cancelled || scrolled) {
         if (state.leftLabel || scrolled) {
@@ -7325,11 +7337,24 @@ export default function App() {
   }, [showWelcome, showDailyTip, dailyTipSeen, tipDue, blockTimedSheets, sheetCount]);
 
   const homeVisible = tab === "home" && !showWelcome && !member && !activityOpen && !expensesOpen && !discoverOpen && !carePlansOpen && !emergencyOpen && !communityOpen && !insuranceOpen && !surgicalOpen && !activeChat && !chatOpen && !shareParentsOpen && !recordsOpen && !categoryOpen;
+  const sheetGateRef = useRef(null);
+  sheetGateRef.current = { tipDue, showDailyTip, dailyTipSeen, homeVisible, voiceOpen, alertsDue, showHighAlerts, alertsSeen };
 
   useLayoutEffect(() => {
-    if (!tipDue || showDailyTip || dailyTipSeen || !homeVisible || voiceOpen || userDialogRef.current > 0 || openSheetCount > 0) return;
-    tipReturnRef.current = focusedControl();
-    setShowDailyTip(true);
+    const tryOpen = () => {
+      const gate = sheetGateRef.current;
+      if (scrollerPressHeld()) return;
+      if (!gate.tipDue || gate.showDailyTip || gate.dailyTipSeen || !gate.homeVisible || gate.voiceOpen || userDialogRef.current > 0 || openSheetCount > 0) return;
+      tipReturnRef.current = focusedControl();
+      setShowDailyTip(true);
+    };
+    if (scrollerPressHeld()) {
+      const afterRelease = () => afterActivation(tryOpen);
+      scrollerPressEnded.add(afterRelease);
+      return () => scrollerPressEnded.delete(afterRelease);
+    }
+    tryOpen();
+    return undefined;
   }, [tipDue, showDailyTip, dailyTipSeen, homeVisible, voiceOpen, userDialogs, sheetCount]);
 
   useEffect(() => {
@@ -7339,9 +7364,20 @@ export default function App() {
   }, [dailyTipSeen, alertsSeen, showDailyTip, showHighAlerts, alertsDue, blockTimedSheets, sheetCount]);
 
   useLayoutEffect(() => {
-    if (!alertsDue || showHighAlerts || alertsSeen || showDailyTip || !homeVisible || voiceOpen || userDialogRef.current > 0 || openSheetCount > 0 || PENDING_ACTIONS.high.length === 0) return;
-    alertsReturnRef.current = focusedControl();
-    setShowHighAlerts(true);
+    const tryOpen = () => {
+      const gate = sheetGateRef.current;
+      if (scrollerPressHeld()) return;
+      if (!gate.alertsDue || gate.showHighAlerts || gate.alertsSeen || gate.showDailyTip || !gate.homeVisible || gate.voiceOpen || userDialogRef.current > 0 || openSheetCount > 0 || PENDING_ACTIONS.high.length === 0) return;
+      alertsReturnRef.current = focusedControl();
+      setShowHighAlerts(true);
+    };
+    if (scrollerPressHeld()) {
+      const afterRelease = () => afterActivation(tryOpen);
+      scrollerPressEnded.add(afterRelease);
+      return () => scrollerPressEnded.delete(afterRelease);
+    }
+    tryOpen();
+    return undefined;
   }, [alertsDue, showHighAlerts, alertsSeen, showDailyTip, homeVisible, voiceOpen, userDialogs, sheetCount]);
 
   const goMember = (m) => {

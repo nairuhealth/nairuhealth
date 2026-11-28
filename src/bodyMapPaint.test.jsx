@@ -4,7 +4,7 @@ import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { act } from "react-dom/test-utils";
 import { JSDOM } from "jsdom";
-import { BodySystemMap, MEMBERS, MemberDetail, ScrollAndVoice } from "./App.jsx";
+import App, { BodySystemMap, MEMBERS, MemberDetail, ScrollAndVoice } from "./App.jsx";
 import { BODY_MAP_LAYOUT, SYSTEM_DEFS, VISIBLE_MARKER_RADIUS, closestOnSegment, connectorSegment } from "./bodyMapHit.js";
 
 const CROSSING = { x: 176.8, y: 43.8 };
@@ -1692,6 +1692,167 @@ test("a touch press that moves its label opens the system once", async () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
   assert.deepEqual(opened, ["vision"], "the captured touch click and the resize fallback count as one press");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("a scroll that returns during a resize does not open the label", async () => {
+  const dom = installDom();
+  let width = 480;
+  let shifted = false;
+  let notify = () => {};
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: 0, top: 0, left: 0, right: width, bottom: 300, width, height: 300, toJSON() { return this; },
+  });
+  dom.window.ResizeObserver = class {
+    constructor(callback) { notify = () => callback([]); }
+    observe() { notify(); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.hasAttribute("data-app-scroll")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: 300, width: 320, height: 300, toJSON() { return this; } };
+    }
+    if (this.tagName === "BUTTON" && this.getAttribute("data-system-key") === "vision") {
+      const left = shifted ? 40 : 220;
+      return { x: left, y: 40, top: 40, left, right: left + 80, bottom: 64, width: 80, height: 24, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="member" onVoice={() => {}}>
+        <BodySystemMap memberId="appa" onSystemClick={(key) => opened.push(key)} />
+      </ScrollAndVoice>,
+    );
+  });
+  const vision = document.querySelector('button[data-system-key="vision"]');
+  const scroller = document.querySelector("[data-app-scroll]");
+  const at = (type, x, y) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: x, clientY: y, pointerId: 1, isPrimary: true, pointerType: "touch",
+  });
+  await act(async () => {
+    vision.dispatchEvent(at("pointerdown", 250, 50));
+    scroller.scrollTop = 40;
+    scroller.dispatchEvent(new dom.window.Event("scroll"));
+    scroller.scrollTop = 0;
+    scroller.dispatchEvent(new dom.window.Event("scroll"));
+    width = 360;
+    shifted = true;
+    notify();
+    dom.window.dispatchEvent(at("pointerup", 250, 50));
+    vision.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true, detail: 1, clientX: 250, clientY: 50 }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.deepEqual(opened, [], "a scroll that returns while the map resizes does not open the label");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("a scroll notice after a resize does not open the label", async () => {
+  const dom = installDom();
+  let width = 480;
+  let shifted = false;
+  let notify = () => {};
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: 0, top: 0, left: 0, right: width, bottom: 300, width, height: 300, toJSON() { return this; },
+  });
+  dom.window.ResizeObserver = class {
+    constructor(callback) { notify = () => callback([]); }
+    observe() { notify(); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.hasAttribute("data-app-scroll")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: 300, width: 320, height: 300, toJSON() { return this; } };
+    }
+    if (this.tagName === "BUTTON" && this.getAttribute("data-system-key") === "vision") {
+      const left = shifted ? 40 : 220;
+      return { x: left, y: 40, top: 40, left, right: left + 80, bottom: 64, width: 80, height: 24, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="member" onVoice={() => {}}>
+        <BodySystemMap memberId="appa" onSystemClick={(key) => opened.push(key)} />
+      </ScrollAndVoice>,
+    );
+  });
+  const vision = document.querySelector('button[data-system-key="vision"]');
+  const scroller = document.querySelector("[data-app-scroll]");
+  const at = (type, x, y) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: x, clientY: y, pointerId: 1, isPrimary: true, pointerType: "touch",
+  });
+  await act(async () => {
+    vision.dispatchEvent(at("pointerdown", 250, 50));
+    width = 420;
+    shifted = true;
+    notify();
+    scroller.scrollTop = 24;
+    scroller.scrollTop = 0;
+    scroller.dispatchEvent(new dom.window.Event("scroll"));
+    dom.window.dispatchEvent(at("pointerup", 250, 50));
+    vision.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true, detail: 1, clientX: 250, clientY: 50 }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.deepEqual(opened, [], "a scroll notice after the resize does not open the label");
+  assert.equal(vision.isConnected, true, "the wide label stays mounted");
+  await act(async () => {
+    vision.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true, detail: 0 }));
+  });
+  assert.deepEqual(opened, ["vision"], "a keyboard click still opens the label");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("a daily tip waits until a home press finishes", async () => {
+  const dom = installDom();
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) {
+      const box = target.getBoundingClientRect();
+      this.callback([{ target, contentRect: box }]);
+    }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(<App />);
+  });
+  const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+  await act(async () => {
+    start.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const appa = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Appa"));
+  assert.ok(appa, "Appa is on the home screen");
+  const at = (type) => new dom.window.PointerEvent(type, { bubbles: true, button: 0, pointerId: 3, isPrimary: true });
+  await act(async () => {
+    appa.dispatchEvent(at("pointerdown"));
+    await new Promise((resolve) => setTimeout(resolve, 700));
+  });
+  assert.equal(document.querySelector("[aria-label=\"Today's Health Tip\"]"), null, "the tip stays closed while the home press is held");
+  await act(async () => {
+    dom.window.dispatchEvent(at("pointerup"));
+    appa.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  const memberHeading = [...document.querySelectorAll("h1")].find((heading) => heading.textContent === "Appa");
+  assert.ok(memberHeading, "the home press opens Appa");
+  assert.equal(document.querySelector("[aria-label=\"Today's Health Tip\"]"), null, "the tip does not replace the member the press opened");
 
   await act(async () => { root.unmount(); });
   dom.window.close();
