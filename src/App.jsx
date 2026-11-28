@@ -7577,8 +7577,16 @@ const VOICE_CONTROL = 48;
 const VOICE_EDGE = 8;
 const VOICE_OUTLINE = 3;
 
+function availableScrollportHeight(scroller, rect = scroller.getBoundingClientRect()) {
+  const styles = getComputedStyle(scroller);
+  const padding = (parseFloat(styles.paddingTop) || 0) + (parseFloat(styles.paddingBottom) || 0);
+  const frame = scroller.parentElement;
+  if (padding > 0 && frame) return Math.max(0, frame.getBoundingClientRect().height);
+  return rect.height;
+}
+
 function voiceCoversScrollport(height, controlHeight = VOICE_CONTROL) {
-  return height > 0 && height < controlHeight + VOICE_SIZE + VOICE_GAP + VOICE_EDGE + VOICE_OUTLINE;
+  return height < controlHeight + VOICE_SIZE + VOICE_GAP + VOICE_EDGE + VOICE_OUTLINE;
 }
 
 function focusedControlHeight(scroller, rect) {
@@ -7675,10 +7683,11 @@ export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, 
         return;
       }
       const rect = scroller.getBoundingClientRect();
+      const height = availableScrollportHeight(scroller, rect);
       const live = {
-        docked: voiceCoversScrollport(rect.height, focusedControlHeight(scroller, rect)),
+        docked: voiceCoversScrollport(height, focusedControlHeight(scroller, rect)),
         width: rect.width,
-        height: rect.height,
+        height,
       };
       const reveal = pendingReveal.current;
       pendingLayout.current = null;
@@ -7709,13 +7718,14 @@ export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, 
     };
     const update = (event) => {
       const rect = scroller.getBoundingClientRect();
+      const height = availableScrollportHeight(scroller, rect);
       const focusChanged = event?.type === "focusin" || event?.type === "focusout";
       const active = document.activeElement;
       const inside = active instanceof HTMLElement && scroller.contains(active);
       const next = {
-        docked: voiceCoversScrollport(rect.height, focusedControlHeight(scroller, rect)),
+        docked: voiceCoversScrollport(height, focusedControlHeight(scroller, rect)),
         width: rect.width,
-        height: rect.height,
+        height,
       };
       if (focusChanged && skipFocusReveal > 0) {
         if (!inside) return;

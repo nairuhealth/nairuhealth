@@ -2153,6 +2153,60 @@ test("a stationary press opens a label that moved before the resize notification
   dom.window.close();
 });
 
+test("a scrollport with no room stays docked after the floating padding drops away", async () => {
+  const dom = installDom();
+  const style = document.createElement("style");
+  style.textContent = ".nh-app-scroll { box-sizing: border-box; padding-bottom: 96px; }";
+  document.head.appendChild(style);
+  const observers = [];
+  dom.window.ResizeObserver = class {
+    constructor(callback) {
+      this.callback = callback;
+      observers.push(this);
+    }
+    observe(target) {
+      this.target = target;
+      this.callback([{ target, contentRect: target.getBoundingClientRect() }]);
+    }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.hasAttribute("data-app-scroll")) {
+      const padding = parseFloat(getComputedStyle(this).paddingBottom) || 0;
+      const height = padding > 0 ? padding : 0;
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: height, width: 320, height, toJSON() { return this; } };
+    }
+    if (this.querySelector("[data-app-scroll]")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: 0, width: 320, height: 0, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="home" className="nh-app-scroll" onVoice={() => {}}>
+        <button type="button">Home row</button>
+      </ScrollAndVoice>,
+    );
+  });
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  const scroller = document.querySelector("[data-app-scroll]");
+  assert.equal(voice.getAttribute("data-voice-docked"), "true", "no room in the wrapper docks the voice button");
+  assert.equal(scroller.style.paddingBottom, "0px", "docking clears the floating padding");
+  await act(async () => {
+    observers.forEach((observer) => {
+      observer.callback([{ target: observer.target, contentRect: observer.target.getBoundingClientRect() }]);
+    });
+  });
+  assert.equal(voice.getAttribute("data-voice-docked"), "true", "the zero height left after the padding drops stays docked");
+  assert.equal(scroller.style.paddingBottom, "0px");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("a tab press on a short screen keeps the voice button docked without ResizeObserver", async () => {
   const dom = installDom();
   delete dom.window.ResizeObserver;
