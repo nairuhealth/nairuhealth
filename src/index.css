@@ -35,3 +35,16 @@ html, body, #root {
   align-items: center;
   justify-content: center;
 }
+
+/* Clearance for the 54px voice button that floats 16px above the navigation. */
+.nh-app-scroll {
+  box-sizing: border-box;
+  padding-bottom: 96px;
+  scroll-padding-bottom: 96px;
+}
+
+.nh-modal-card {
+  max-height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+}

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useLayoutEffect, useRef, useCallback } from "react";
+import { createPortal } from "react-dom";
 import CategoryDemoScreen from "./CategoryDemoScreen.jsx";
 import {
   Home as HomeIcon,
@@ -1455,6 +1456,17 @@ function WelcomeScreen({ onGetStarted }) {
 /* ---------------------------------------------------------------
    UPLOAD SOURCE SHEET (Camera / Photos / Pick a File)
 ----------------------------------------------------------------*/
+function FrameLayer({ children }) {
+  const root = typeof document !== "undefined" ? document.getElementById("nh-modal-root") : null;
+  if (!root) return children;
+  return createPortal(
+    <div className="absolute inset-0" style={{ pointerEvents: "auto" }}>
+      {children}
+    </div>,
+    root
+  );
+}
+
 function UploadSourceSheet({ onClose, onSelect }) {
   const options = [
     { key: "camera", label: "Use Camera", subtitle: "Snap a report right now", icon: Camera, color: "teal" },
@@ -1462,6 +1474,7 @@ function UploadSourceSheet({ onClose, onSelect }) {
     { key: "files", label: "Pick a File", subtitle: "PDF or scan from your device", icon: FolderOpen, color: "coral" },
   ];
   return (
+    <FrameLayer>
     <div className="nh-modal-backdrop absolute inset-0 z-40 flex items-end" style={{ background: "rgba(6,9,20,0.72)" }} onClick={onClose}>
       <div
         onClick={(e) => e.stopPropagation()}
@@ -1493,6 +1506,7 @@ function UploadSourceSheet({ onClose, onSelect }) {
         </div>
       </div>
     </div>
+    </FrameLayer>
   );
 }
 
@@ -1506,6 +1520,7 @@ function DailyTipModal({ tip, onClose }) {
     return () => clearTimeout(t);
   }, []);
   return (
+    <FrameLayer>
     <div
       className="absolute inset-0 z-30 flex items-end"
       style={{ background: "rgba(6,9,20,0.6)", opacity: entered ? 1 : 0, transition: "opacity 0.4s ease" }}
@@ -1549,6 +1564,7 @@ function DailyTipModal({ tip, onClose }) {
         </button>
       </div>
     </div>
+    </FrameLayer>
   );
 }
 
@@ -1560,6 +1576,7 @@ function HighAlertsModal({ onClose }) {
     return () => clearTimeout(t);
   }, []);
   return (
+    <FrameLayer>
     <div
       className="absolute inset-0 z-30 flex items-end"
       style={{ background: "rgba(6,9,20,0.72)", opacity: entered ? 1 : 0, transition: "opacity 0.4s ease" }}
@@ -1610,6 +1627,7 @@ function HighAlertsModal({ onClose }) {
         </button>
       </div>
     </div>
+    </FrameLayer>
   );
 }
 
@@ -2687,6 +2705,7 @@ function BodySystemMap({ memberId, onSystemClick }) {
 ----------------------------------------------------------------*/
 function DocumentViewerModal({ label, meta, onClose }) {
   return (
+    <FrameLayer>
     <div
       className="nh-modal-backdrop absolute inset-0 z-50 flex items-center justify-center px-6"
       style={{ background: "rgba(6,9,20,0.65)" }}
@@ -2725,11 +2744,13 @@ function DocumentViewerModal({ label, meta, onClose }) {
         </button>
       </div>
     </div>
+    </FrameLayer>
   );
 }
 
 function SummaryModal({ label, summary, onClose }) {
   return (
+    <FrameLayer>
     <div
       className="nh-modal-backdrop absolute inset-0 z-50 flex items-center justify-center px-6"
       style={{ background: "rgba(6,9,20,0.65)" }}
@@ -2759,6 +2780,7 @@ function SummaryModal({ label, summary, onClose }) {
         </button>
       </div>
     </div>
+    </FrameLayer>
   );
 }
 
@@ -2868,6 +2890,7 @@ function BodySystemDetail({ member, systemKey, onClose }) {
   const entries = (SYSTEM_VISIT_LOG[member.id] || {})[systemKey];
 
   return (
+    <FrameLayer>
     <div
       className="nh-modal-backdrop absolute inset-0 z-40 flex items-end"
       style={{ background: "rgba(6,9,20,0.6)" }}
@@ -2908,6 +2931,7 @@ function BodySystemDetail({ member, systemKey, onClose }) {
         </button>
       </div>
     </div>
+    </FrameLayer>
   );
 }
 
@@ -4268,6 +4292,7 @@ function MemberDetail({ member, onBack, goRecords }) {
       )}
 
       {showMetricInfo && (
+        <FrameLayer>
         <div
           className="nh-modal-backdrop absolute inset-0 z-40 flex items-center justify-center px-6"
           style={{ background: "rgba(6,9,20,0.6)" }}
@@ -4298,6 +4323,7 @@ function MemberDetail({ member, onBack, goRecords }) {
             </button>
           </div>
         </div>
+        </FrameLayer>
       )}
 
       {selectedSystem && (
@@ -4305,6 +4331,7 @@ function MemberDetail({ member, onBack, goRecords }) {
       )}
 
       {showTestInfo && (
+        <FrameLayer>
         <div
           className="nh-modal-backdrop absolute inset-0 z-40 flex items-center justify-center px-6"
           style={{ background: "rgba(6,9,20,0.6)" }}
@@ -4333,9 +4360,11 @@ function MemberDetail({ member, onBack, goRecords }) {
             </button>
           </div>
         </div>
+        </FrameLayer>
       )}
 
       {showMedInfo && (
+        <FrameLayer>
         <div
           className="nh-modal-backdrop absolute inset-0 z-40 flex items-center justify-center px-6"
           style={{ background: "rgba(6,9,20,0.6)" }}
@@ -4364,6 +4393,7 @@ function MemberDetail({ member, onBack, goRecords }) {
             </button>
           </div>
         </div>
+        </FrameLayer>
       )}
     </div>
   );
@@ -4538,7 +4568,7 @@ function GeneralScreen({ goExpenses, goDiscover, goEmergency, goInsurance, goFam
             ref={it.key === "categories" ? categoriesButtonRef : undefined}
             onClick={it.onClick}
             className="flex items-center gap-3 rounded-2xl px-4 py-3.5 text-left active:scale-[0.98] transition-transform"
-            style={{ background: C.surface, border: `1px solid ${C.borderSoft}` }}
+            style={{ background: C.surface, border: `1px solid ${C.borderSoft}`, scrollMarginBottom: it.key === "categories" ? 96 : undefined }}
           >
             <div className="w-11 h-11 rounded-full flex items-center justify-center shrink-0" style={{ background: C[it.color + "Dim"] }}>
               <it.icon size={18} color={C[it.color]} />
@@ -5932,7 +5962,7 @@ function DoctorChatScreen({ onBack, onOpenChat }) {
 
 function DoctorChatDetail({ chat, onBack }) {
   return (
-    <div className="flex flex-col" style={{ minHeight: "100%", paddingBottom: 96 }}>
+    <div className="pb-6 flex flex-col" style={{ minHeight: "100%" }}>
       <div className="px-5 pt-6 flex items-center gap-3">
         <button onClick={onBack} className="p-1 -ml-1">
           <ChevronLeft size={20} color={C.textMuted} />
@@ -6112,11 +6142,11 @@ function VoiceModal({ onClose }) {
   }, [phase, example]);
 
   return (
-    <div className="absolute inset-0 z-30 flex items-end" style={{ background: "rgba(6,9,20,0.72)" }} onClick={onClose}>
+    <div className="absolute inset-0 z-30 flex items-end overflow-hidden" style={{ background: "rgba(6,9,20,0.72)" }} onClick={onClose}>
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full rounded-t-3xl px-5 pt-4 pb-8"
-        style={{ background: C.surfaceAlt, borderTop: `1px solid ${C.border}` }}
+        className="w-full rounded-t-3xl px-5 pt-4 pb-8 overflow-y-auto min-h-0"
+        style={{ background: C.surfaceAlt, borderTop: `1px solid ${C.border}`, maxHeight: "100%" }}
       >
         <div className="w-9 h-1 rounded-full mx-auto mb-4" style={{ background: C.borderSoft }} />
         {phase === "listening" ? (
@@ -6436,8 +6466,8 @@ export default function App() {
               <span>●●●</span>
             </div>
 
-            <div className="relative flex-1 min-h-0">
-            <div data-app-scroll className="h-full overflow-y-auto">
+            <div className="flex-1 min-h-0">
+            <div data-app-scroll key={tab} className="nh-app-scroll h-full overflow-y-auto">
               {member ? (
                 <MemberDetail
                   key={member.id}
@@ -6515,20 +6545,23 @@ export default function App() {
               )}
             </div>
 
-            <button
-              onClick={() => setVoiceOpen(true)}
-              className="absolute flex items-center justify-center shadow-lg active:scale-95 transition-transform"
-              style={{ width: 54, height: 54, right: 16, bottom: 16, borderRadius: 27, background: C.marigold, zIndex: 5 }}
-              aria-label="Voice assistant"
-              type="button"
-            >
-              <Mic size={21} color={C.bg} />
-            </button>
             </div>
-            <BottomNav tab={tab} setTab={goTab} />
+            <div className="relative shrink-0">
+              <button
+                onClick={() => setVoiceOpen(true)}
+                className="absolute flex items-center justify-center shadow-lg active:scale-95 transition-transform"
+                style={{ width: 54, height: 54, right: 16, bottom: "calc(100% + 16px)", borderRadius: 27, background: C.marigold, zIndex: 5 }}
+                aria-label="Voice assistant"
+                type="button"
+              >
+                <Mic size={21} color={C.bg} />
+              </button>
+              <BottomNav tab={tab} setTab={goTab} />
+            </div>
             {voiceOpen && <VoiceModal onClose={() => setVoiceOpen(false)} />}
           </div>
         )}
+        <div id="nh-modal-root" className="absolute inset-0" style={{ zIndex: 60, pointerEvents: "none" }} />
       </div>
     </div>
   );
