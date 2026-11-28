@@ -201,7 +201,9 @@ function useCompactBodyMap() {
     const button = [...svgRef.current.parentElement.querySelectorAll("button[data-system-key]")].find(
       (el) => el.getAttribute("data-system-key") === key,
     );
-    if (button instanceof HTMLElement && document.activeElement !== button) button.focus({ preventScroll: true });
+    if (!(button instanceof HTMLElement)) return;
+    if (document.activeElement !== button) button.focus({ preventScroll: true });
+    revealControl(button);
   }, [compact]);
   return [svgRef, compact];
 }

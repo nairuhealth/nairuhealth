@@ -327,6 +327,21 @@ test("resizing the map moves focus to the same system without opening it", async
     disconnect() {}
   };
   globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div data-app-scroll id=\"scroll\"><div id=\"root\"></div></div>";
+  const scroller = document.getElementById("scroll");
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this === scroller) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: 180, width: 320, height: 180, toJSON() { return this; } };
+    }
+    if (this.tagName === "BUTTON" && this.getAttribute("data-system-key") && this.closest("svg")) {
+      return { x: 10, y: 40, top: 40, left: 10, right: 100, bottom: 64, width: 90, height: 24, toJSON() { return this; } };
+    }
+    if (this.tagName === "BUTTON" && this.getAttribute("data-system-key")) {
+      const top = 420 - scroller.scrollTop;
+      return { x: 10, y: top, top, left: 10, right: 150, bottom: top + 32, width: 140, height: 32, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
   const rootElement = document.getElementById("root");
   const opened = [];
   const root = createRoot(rootElement);
@@ -352,10 +367,16 @@ test("resizing the map moves focus to the same system without opening it", async
 
   width = 320;
   await resize();
+  const listButton = document.activeElement;
   assert.equal(document.querySelector("[role='dialog']"), null);
   assert.deepEqual(opened, []);
-  assert.equal(document.activeElement?.getAttribute("data-system-key"), "vision");
-  assert.equal(svg.contains(document.activeElement), false);
+  assert.equal(listButton?.getAttribute("data-system-key"), "vision");
+  assert.equal(svg.contains(listButton), false);
+  const box = listButton.getBoundingClientRect();
+  const view = scroller.getBoundingClientRect();
+  assert.ok(scroller.scrollTop > 0, "the replacement button is scrolled into view");
+  assert.ok(box.top >= view.top);
+  assert.ok(box.bottom <= view.bottom);
 
   width = 480;
   await resize();
