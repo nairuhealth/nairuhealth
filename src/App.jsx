@@ -1372,9 +1372,10 @@ function WelcomeScreen({ onGetStarted }) {
 
   return (
     <div
-      className="relative min-h-full flex flex-col"
+      className="relative h-full"
       style={{ background: `radial-gradient(120% 60% at 50% 0%, ${C.tealDim} 0%, ${C.bg} 60%)` }}
     >
+      <div className="flex h-full min-h-0 flex-col overflow-y-auto">
       {/* small top wordmark */}
       <div className="flex flex-col items-center pt-9 pb-1">
         <div className="flex items-baseline">
@@ -1423,6 +1424,7 @@ function WelcomeScreen({ onGetStarted }) {
           <span style={{ fontFamily: FONT_BODY, color: "#FFFFFF", fontSize: 14.5, fontWeight: 600 }}>Get Started</span>
           <ChevronRight size={16} color="#FFFFFF" />
         </button>
+      </div>
       </div>
 
       {faceId && (
@@ -1504,9 +1506,8 @@ function focusReturnTarget(target) {
     place(target);
     return;
   }
-  const candidates = [...document.querySelectorAll("[data-app-scroll] button, [data-app-scroll] a, [data-app-scroll] input")];
-  const visible = candidates.find((el) => !el.disabled && controlInView(el));
-  const fallback = visible || document.querySelector("[data-app-scroll] h1, [data-app-scroll] button");
+  const candidates = [...document.querySelectorAll("[data-app-scroll] button, [data-app-scroll] a, [data-app-scroll] input, [data-app-scroll] h1")];
+  const fallback = candidates.find((el) => !el.disabled && controlInView(el));
   if (fallback instanceof HTMLElement) place(fallback);
 }
 
@@ -3843,7 +3844,14 @@ function InfoNoteDialog({ label, body, icon: Icon, onClose, returnFocus }) {
           className="flex w-full min-h-0 max-h-full flex-col rounded-2xl"
           style={{ background: C.surfaceAlt, maxWidth: 320, overflow: "hidden" }}
         >
-          <div className="min-h-0 flex-1 overflow-y-auto p-5" data-modal-scroll>
+          <div
+            className="min-h-0 flex-1 overflow-y-auto p-5"
+            data-modal-scroll
+            tabIndex={0}
+            role="region"
+            aria-label={label}
+            onKeyDown={scrollRegionKeyDown}
+          >
             <div className="flex items-center gap-2 mb-2.5">
               <div className="w-7 h-7 rounded-full flex items-center justify-center shrink-0" style={{ background: C.tealDim }}>
                 <Icon size={14} color={C.teal} />
@@ -6850,7 +6858,7 @@ export default function App() {
         }
       >
         {showWelcome ? (
-          <div className="flex-1 min-h-0 overflow-y-auto">
+          <div className="relative flex-1 min-h-0 overflow-hidden">
             <WelcomeScreen onGetStarted={() => setShowWelcome(false)} />
           </div>
         ) : (
@@ -6866,6 +6874,30 @@ export default function App() {
 
             <div className="flex-1 min-h-0">
             <div data-app-scroll key={tab} className="nh-app-scroll h-full overflow-y-auto" onClickCapture={rememberScroll}>
+              {tab === "home" && (
+                <div style={homeVisible ? undefined : { display: "none" }}>
+                  <HomeScreen
+                    goMember={goMember}
+                    goActivity={() => setActivityOpen(true)}
+                    goCarePlans={() => setCarePlansOpen(true)}
+                    goCommunity={() => setCommunityOpen(true)}
+                    goSurgical={() => setSurgicalOpen(true)}
+                    goChat={() => setChatOpen(true)}
+                    goShareParents={() => setShareParentsOpen(true)}
+                    showHighAlerts={homeVisible && showHighAlerts}
+                    setShowHighAlerts={setShowHighAlerts}
+                    showDailyTip={homeVisible && showDailyTip}
+                    setShowDailyTip={setShowDailyTip}
+                    setDailyTipSeen={setDailyTipSeen}
+                    setAlertsSeen={setAlertsSeen}
+                    openHighAlerts={openHighAlerts}
+                    blockTimedSheets={blockTimedSheets}
+                    todaysTip={todaysTip}
+                    tipReturnFocus={tipReturnRef.current}
+                    alertsReturnFocus={alertsReturnRef.current}
+                  />
+                </div>
+              )}
               {member ? (
                 <MemberDetail
                   key={member.id}
@@ -6902,28 +6934,7 @@ export default function App() {
                 <RecordsScreen onBack={() => setRecordsOpen(false)} />
               ) : categoryOpen ? (
                 <CategoryDemoScreen onBack={() => { setRestoreCategoriesFocus(true); setCategoryOpen(false); }} />
-              ) : tab === "home" ? (
-                <HomeScreen
-                  goMember={goMember}
-                  goActivity={() => setActivityOpen(true)}
-                  goCarePlans={() => setCarePlansOpen(true)}
-                  goCommunity={() => setCommunityOpen(true)}
-                  goSurgical={() => setSurgicalOpen(true)}
-                  goChat={() => setChatOpen(true)}
-                  goShareParents={() => setShareParentsOpen(true)}
-                  showHighAlerts={showHighAlerts}
-                  setShowHighAlerts={setShowHighAlerts}
-                  showDailyTip={showDailyTip}
-                  setShowDailyTip={setShowDailyTip}
-                  setDailyTipSeen={setDailyTipSeen}
-                  setAlertsSeen={setAlertsSeen}
-                  openHighAlerts={openHighAlerts}
-                  blockTimedSheets={blockTimedSheets}
-                  todaysTip={todaysTip}
-                  tipReturnFocus={tipReturnRef.current}
-                  alertsReturnFocus={alertsReturnRef.current}
-                />
-              ) : tab === "family" ? (
+              ) : tab === "home" ? null : tab === "family" ? (
                 <FamilyScreen goMember={goMember} />
               ) : tab === "reports" ? (
                 <RecordsScreen />
