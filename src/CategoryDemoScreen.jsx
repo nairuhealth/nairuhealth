@@ -22,7 +22,7 @@ export default function CategoryDemoScreen({ onBack }) {
   }, []);
 
   return (
-    <div className="px-5 pb-24 pt-6">
+    <div className="px-5 pb-6 pt-6">
       <div className="flex items-center gap-3">
         <button onClick={onBack} className="p-1 -ml-1" type="button" aria-label="Back">
           <ChevronLeft size={20} color={MUTED} />

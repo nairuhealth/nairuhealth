@@ -23,8 +23,3 @@ html, body, #root {
   height: 100dvh;
   overflow: hidden;
 }
-
-/* The voice button floats 54px tall, 16px above the navigation. */
-.nh-app-scroll {
-  padding-bottom: 70px;
-}

@@ -1371,7 +1371,7 @@ function WelcomeScreen({ onGetStarted }) {
 
   return (
     <div
-      className="relative h-full flex flex-col"
+      className="relative min-h-full flex flex-col"
       style={{ background: `radial-gradient(120% 60% at 50% 0%, ${C.tealDim} 0%, ${C.bg} 60%)` }}
     >
       {/* small top wordmark */}
@@ -4526,7 +4526,7 @@ function GeneralScreen({ goExpenses, goDiscover, goEmergency, goInsurance, goFam
   ];
 
   return (
-    <div className="px-5 pb-24 pt-6">
+    <div className="px-5 pb-6 pt-6">
       <h1 style={{ fontFamily: FONT_DISPLAY, color: C.text, fontSize: 22, fontWeight: 500 }}>More</h1>
       <p style={{ fontFamily: FONT_BODY, color: C.textMuted, fontSize: 12.5, marginTop: 2 }}>
         Records, finances & emergency info — the things you check occasionally, not every day.
@@ -6407,7 +6407,7 @@ export default function App() {
         }
       >
         {showWelcome ? (
-          <div className="flex-1 min-h-0">
+          <div className="flex-1 min-h-0 overflow-y-auto">
             <WelcomeScreen onGetStarted={() => setShowWelcome(false)} />
           </div>
         ) : (
@@ -6421,7 +6421,7 @@ export default function App() {
               <span>●●●</span>
             </div>
 
-            <div data-app-scroll className="nh-app-scroll flex-1 min-h-0 overflow-y-auto">
+            <div data-app-scroll className="flex-1 min-h-0 overflow-y-auto">
               {member ? (
                 <MemberDetail
                   key={member.id}
@@ -6499,16 +6499,17 @@ export default function App() {
               )}
             </div>
 
-            <div className="relative shrink-0">
+            <div className="shrink-0 flex justify-end pr-4 pt-2 pb-2">
               <button
                 onClick={() => setVoiceOpen(true)}
-                className="absolute flex items-center justify-center shadow-lg active:scale-95 transition-transform"
-                style={{ width: 54, height: 54, right: 16, bottom: "calc(100% + 16px)", borderRadius: 27, background: C.marigold }}
+                className="flex items-center justify-center shadow-lg active:scale-95 transition-transform"
+                style={{ width: 54, height: 54, borderRadius: 27, background: C.marigold }}
+                aria-label="Voice assistant"
               >
                 <Mic size={21} color={C.bg} />
               </button>
-              <BottomNav tab={tab} setTab={goTab} />
             </div>
+            <BottomNav tab={tab} setTab={goTab} />
             {voiceOpen && <VoiceModal onClose={() => setVoiceOpen(false)} />}
           </div>
         )}
