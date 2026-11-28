@@ -12,6 +12,10 @@ export const LAB_PANELS = [
   { sku: "kft", name: "Kidney function", pricePaise: 75000 },
 ];
 
+export const MEDICATIONS = [
+  { memberId: "m_yathi", sku: "vitd", name: "Vitamin D", quantity: 8 },
+];
+
 export const SAMPLE_VISITS = [
   {
     id: "v_1001",
@@ -40,4 +44,8 @@ export const SAMPLE_VISITS = [
 
 export function panelBySku(sku) {
   return LAB_PANELS.find((panel) => panel.sku === sku);
+}
+
+export function medicationFor(memberId, sku) {
+  return MEDICATIONS.find((row) => row.memberId === memberId && row.sku === sku);
 }
