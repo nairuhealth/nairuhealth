@@ -172,27 +172,63 @@ function useCompactBodyMap() {
   const compactRef = useRef(compact);
   compactRef.current = compact;
   const pendingFocusKey = useRef("");
+  const pendingCompact = useRef(null);
+  const mapPresses = useRef(new Set());
   useLayoutEffect(() => {
     const svg = svgRef.current;
-    if (!svg || typeof ResizeObserver === "undefined") return undefined;
-    const update = () => {
-      const width = svg.getBoundingClientRect().width;
-      if (width <= 0) return;
-      const next = width < 400;
+    const map = svg?.parentElement;
+    if (!svg || !map || typeof ResizeObserver === "undefined") return undefined;
+    const applyCompact = (next) => {
       if (next !== compactRef.current) {
         const active = document.activeElement;
-        const map = svg.parentElement;
-        pendingFocusKey.current = active instanceof HTMLElement && map?.contains(active)
+        pendingFocusKey.current = active instanceof HTMLElement && map.contains(active)
           ? active.getAttribute("data-system-key") || ""
           : "";
       }
       compactRef.current = next;
       setCompact(next);
     };
+    const update = () => {
+      const width = svg.getBoundingClientRect().width;
+      if (width <= 0) return;
+      const next = width < 400;
+      if (mapPresses.current.size > 0) {
+        pendingCompact.current = next;
+        return;
+      }
+      pendingCompact.current = null;
+      applyCompact(next);
+    };
+    const pressKey = (event) => (event.pointerId == null ? "pointer" : event.pointerId);
+    const onPointerDown = (event) => {
+      mapPresses.current.add(pressKey(event));
+    };
+    const onPointerEnd = (event) => {
+      const key = pressKey(event);
+      if (!mapPresses.current.has(key)) return;
+      mapPresses.current.delete(key);
+      if (mapPresses.current.size > 0) return;
+      const next = pendingCompact.current;
+      pendingCompact.current = null;
+      if (next == null || next === compactRef.current) return;
+      queueMicrotask(() => applyCompact(next));
+    };
     update();
     const observer = new ResizeObserver(update);
     observer.observe(svg);
-    return () => observer.disconnect();
+    map.addEventListener("pointerdown", onPointerDown);
+    map.addEventListener("pointerup", onPointerEnd);
+    map.addEventListener("pointercancel", onPointerEnd);
+    window.addEventListener("pointerup", onPointerEnd);
+    window.addEventListener("pointercancel", onPointerEnd);
+    return () => {
+      observer.disconnect();
+      map.removeEventListener("pointerdown", onPointerDown);
+      map.removeEventListener("pointerup", onPointerEnd);
+      map.removeEventListener("pointercancel", onPointerEnd);
+      window.removeEventListener("pointerup", onPointerEnd);
+      window.removeEventListener("pointercancel", onPointerEnd);
+    };
   }, []);
   useLayoutEffect(() => {
     const key = pendingFocusKey.current;
@@ -6856,37 +6892,43 @@ function VoiceButton({ docked, onClick }) {
 export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, footer, children }) {
   const scrollRef = useRef(null);
   const pointerHeld = useRef(false);
+  const presses = useRef(new Set());
   const pendingReveal = useRef(false);
   const pendingLayout = useRef(null);
-  const revealOnLayout = useRef(true);
-  const [scrollLayout, setScrollLayout] = useState({ docked: false, width: 0, height: 0, focusTick: 0 });
+  const [scrollLayout, setScrollLayout] = useState({ docked: false, width: 0, height: 0, focusTick: 0, reveal: true });
   useLayoutEffect(() => {
     const scroller = scrollRef.current;
     if (!scroller || typeof ResizeObserver === "undefined") return undefined;
+    const pressKey = (event) => (event.pointerId == null ? "pointer" : event.pointerId);
     const revealFocused = () => {
       const active = document.activeElement;
       if (active instanceof HTMLElement && scroller.contains(active)) revealControl(active);
     };
-    const onPointerDown = () => {
+    const onPointerDown = (event) => {
+      presses.current.add(pressKey(event));
       pointerHeld.current = true;
     };
-    const onPointerEnd = () => {
-      if (!pointerHeld.current) return;
-      pointerHeld.current = false;
+    const onPointerEnd = (event) => {
+      const key = pressKey(event);
+      if (!presses.current.has(key)) return;
+      presses.current.delete(key);
+      pointerHeld.current = presses.current.size > 0;
+      if (pointerHeld.current) return;
       const layout = pendingLayout.current;
       const reveal = pendingReveal.current;
       pendingLayout.current = null;
       pendingReveal.current = false;
       queueMicrotask(() => {
         if (layout) {
-          revealOnLayout.current = reveal;
           setScrollLayout((prev) => {
-            if (!reveal && prev.docked === layout.docked && prev.width === layout.width && prev.height === layout.height) return prev;
+            const unchanged = prev.docked === layout.docked && prev.width === layout.width && prev.height === layout.height;
+            if (!reveal && unchanged) return prev;
             return {
               docked: layout.docked,
               width: layout.width,
               height: layout.height,
               focusTick: reveal ? prev.focusTick + 1 : prev.focusTick,
+              reveal,
             };
           });
           return;
@@ -6913,7 +6955,7 @@ export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, 
       setScrollLayout((prev) => {
         const focusTick = focusChanged ? prev.focusTick + 1 : prev.focusTick;
         if (!focusChanged && prev.docked === next.docked && prev.width === next.width && prev.height === next.height) return prev;
-        return { ...next, focusTick };
+        return { ...next, focusTick, reveal: true };
       });
     };
     update();
@@ -6938,10 +6980,7 @@ export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, 
     };
   }, [scrollKey]);
   useLayoutEffect(() => {
-    if (!revealOnLayout.current) {
-      revealOnLayout.current = true;
-      return;
-    }
+    if (scrollLayout.reveal === false) return;
     if (pointerHeld.current) {
       pendingReveal.current = true;
       return;
