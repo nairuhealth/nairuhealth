@@ -457,11 +457,20 @@ function useCompactBodyMap() {
       target.addEventListener("click", state.mark);
       labelPresses.set(event.pointerId == null ? "pointer" : event.pointerId, state);
     };
+    const labelStill = (state) => {
+      const box = state.target.getBoundingClientRect();
+      return Math.abs(box.left - state.originLeft) <= 1
+        && Math.abs(box.top - state.originTop) <= 1
+        && Math.abs(box.width - state.originWidth) <= 1
+        && Math.abs(box.height - state.originHeight) <= 1;
+    };
     const notePointer = (state, event) => {
       const samples = typeof event.getCoalescedEvents === "function" ? event.getCoalescedEvents() : null;
       const points = samples && samples.length ? [...samples, event] : [event];
+      const stable = labelStill(state);
       points.forEach((sample) => {
-        if (pointerOffset(state, sample) <= 1) return;
+        if (!Number.isFinite(sample.clientX) || !Number.isFinite(sample.clientY)) return;
+        if (!stable && pointerOffset(state, sample) <= 1) return;
         if (outsideLabel(state, sample.clientX, sample.clientY)) state.leftLabel = true;
       });
     };
@@ -514,7 +523,7 @@ function useCompactBodyMap() {
           const mapTarget = node && typeof node.closest === "function"
             ? node.closest("line[data-connector-key], circle[data-marker-key], button[data-system-key], g[data-system-key]")
             : null;
-          if (!mapTarget || !svg.contains(mapTarget)) return;
+          if (!mapTarget || !map.contains(mapTarget)) return;
           const clickPointer = clickEvent.pointerId;
           if (clickPointer != null && clickPointer !== 0 && state.pointerId != null && clickPointer !== state.pointerId) return;
           clickEvent.preventDefault();

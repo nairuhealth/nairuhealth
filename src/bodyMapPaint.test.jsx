@@ -482,6 +482,101 @@ test("a batched drag that leaves a label and returns does not open it", async ()
   dom.window.close();
 });
 
+test("a subpixel move past a label edge does not open it", async () => {
+  const dom = installDom();
+  dom.window.SVGElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.tagName.toLowerCase() === "svg") {
+      return { x: 0, y: 0, top: 0, left: 0, right: 480, bottom: 300, width: 480, height: 300, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.tagName === "BUTTON" && this.getAttribute("data-system-key") === "vision") {
+      return { x: 220, y: 40, top: 40, left: 220, right: 300, bottom: 64, width: 80, height: 24, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(<BodySystemMap memberId="appa" onSystemClick={(key) => opened.push(key)} />);
+  });
+  const vision = document.querySelector('button[data-system-key="vision"]');
+  const at = (type, x, y) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: x, clientY: y, pointerId: 1, isPrimary: true,
+  });
+  await act(async () => {
+    vision.dispatchEvent(at("pointerdown", 299.6, 50));
+    dom.window.dispatchEvent(at("pointermove", 300.4, 50));
+    dom.window.dispatchEvent(at("pointerup", 299.6, 50));
+    vision.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, clientX: 299.6, clientY: 50,
+    }));
+  });
+  assert.deepEqual(opened, [], "a half-pixel step outside the label edge stays closed");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("a resized label press ignores a click on a different list row", async () => {
+  const dom = installDom();
+  let shifted = false;
+  dom.window.SVGElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.tagName.toLowerCase() === "svg") {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: 300, width: 320, height: 300, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    const key = this.getAttribute("data-system-key");
+    if (this.tagName === "BUTTON" && key === "vision") {
+      const left = shifted ? 40 : 220;
+      return { x: left, y: 40, top: 40, left, right: left + 80, bottom: 64, width: 80, height: 24, toJSON() { return this; } };
+    }
+    if (this.tagName === "BUTTON" && key === "hearing") {
+      return { x: 220, y: 40, top: 40, left: 220, right: 300, bottom: 64, width: 80, height: 24, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(<BodySystemMap memberId="appa" onSystemClick={(key) => opened.push(key)} />);
+  });
+  const vision = [...document.querySelectorAll('button[data-system-key="vision"]')].find((button) => !button.closest("svg"));
+  const hearing = [...document.querySelectorAll('button[data-system-key="hearing"]')].find((button) => !button.closest("svg"));
+  assert.ok(vision && hearing, "the compact map lists Vision and Hearing");
+  const at = (type, x, y) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: x, clientY: y, pointerId: 1, isPrimary: true,
+  });
+  await act(async () => {
+    vision.dispatchEvent(at("pointerdown", 250, 50));
+    shifted = true;
+    dom.window.dispatchEvent(at("pointerup", 250, 50));
+    hearing.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, clientX: 250, clientY: 50,
+    }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.deepEqual(opened, ["vision"], "the click on the Hearing row does not replace the pressed Vision label");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("a connector scroll that returns, or a release past the map edge, does not open it", async () => {
   const dom = installDom();
   dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
