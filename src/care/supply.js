@@ -1,4 +1,12 @@
+import { daysOfSupply } from "./money.js";
+
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+export function fullSupplyDays(quantity, perDay) {
+  const days = daysOfSupply(quantity, perDay);
+  if (days == null) return null;
+  return Math.floor(days);
+}
 
 export function refillPlan(medicine) {
   const quantity = Number(medicine.quantity);

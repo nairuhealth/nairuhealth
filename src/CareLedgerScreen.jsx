@@ -1,10 +1,10 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { ChevronLeft, FlaskConical } from "lucide-react";
 import { MEMBERS, SAMPLE_VISITS, medicationFor, panelBySku } from "./care/catalog.js";
-import { daysOfSupply, quoteVisit, shareBill, visitsInRange } from "./care/money.js";
+import { quoteVisit, shareBill, visitsInRange } from "./care/money.js";
 import { loadVisitDetail } from "./care/store.js";
-import { submitQuote } from "./care/client.js";
-import { overlappingPairs, refillPlan } from "./care/supply.js";
+import { interpretSaveResult, submitQuote } from "./care/client.js";
+import { fullSupplyDays, overlappingPairs, refillPlan } from "./care/supply.js";
 
 const TEAL = "#0E9488";
 const TEXT = "#1C2333";
@@ -28,6 +28,10 @@ export default function CareLedgerScreen({ onBack }) {
   const [perDay, setPerDay] = useState("1");
   const [saved, setSaved] = useState(null);
   const [saveError, setSaveError] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const memberIdRef = useRef(memberId);
+  memberIdRef.current = memberId;
 
   const member = MEMBERS.find((row) => row.id === memberId) || MEMBERS[0];
   const memberVisits = SAMPLE_VISITS.filter((row) => row.memberId === member.id);
@@ -43,32 +47,49 @@ export default function CareLedgerScreen({ onBack }) {
   const shares = shareBill(quote.totalPaise, MEMBERS);
   const tabletsPerDay = Number(perDay);
   const medication = medicationFor(member.id, "vitd");
-  const supplyDays = medication ? daysOfSupply(medication.quantity, tabletsPerDay) : null;
+  const supplyDays = medication ? fullSupplyDays(medication.quantity, tabletsPerDay) : null;
   const plan = medication
     ? refillPlan({ sku: medication.sku, quantity: medication.quantity, perDay: tabletsPerDay, note: visit?.note || "" })
     : null;
   const drawnOn = visit?.id ? memberVisits.find((row) => row.id === visit.id)?.drawnOn : "";
 
   const onSave = async () => {
+    if (savingRef.current) return;
+    const requestedMemberId = member.id;
+    savingRef.current = true;
+    setSaving(true);
     setSaveError(null);
-    const result = await submitQuote({
-      memberId: member.id,
-      totalPaise: quote.totalPaise,
-      note: visit?.note || "",
-    });
-    if (result.status >= 200 && result.status < 300 && result.body?.id) {
-      setSaved(result);
-      return;
+    try {
+      const result = await submitQuote({
+        memberId: requestedMemberId,
+        note: visit?.note || "",
+        lines: lines.map((line) => ({ sku: line.sku, quantity: line.quantity })),
+        clientRequestId: `${requestedMemberId}-${Date.now()}`,
+      });
+      if (memberIdRef.current !== requestedMemberId) return;
+      const outcome = interpretSaveResult(result);
+      if (outcome.ok) {
+        setSaved({ body: { id: outcome.id } });
+        setSaveError(null);
+      } else {
+        setSaved(null);
+        setSaveError(outcome.message);
+      }
+    } catch {
+      if (memberIdRef.current !== requestedMemberId) return;
+      setSaved(null);
+      setSaveError("The quote was not saved");
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
     }
-    setSaved(null);
-    setSaveError(result.body?.message || "The quote was not saved");
   };
 
   const supplyCopy = medication == null
     ? "No vitamin D pack is on file for this member."
     : supplyDays == null
       ? "Enter a daily amount above zero to estimate this pack."
-      : `${plan.sku} supply lasts ${Math.round(supplyDays)} days at ${tabletsPerDay} per day.`;
+      : `${plan.sku} supply lasts ${supplyDays} days at ${tabletsPerDay} per day.`;
 
   return (
     <div className="px-5 pb-8 pt-6">
@@ -154,6 +175,7 @@ export default function CareLedgerScreen({ onBack }) {
       <button
         type="button"
         onClick={onSave}
+        disabled={saving}
         className="w-full mt-5 rounded-2xl py-3"
         style={{ background: TEAL, color: "#FFFFFF", fontFamily: FONT_BODY, fontSize: 14, fontWeight: 600 }}
       >
