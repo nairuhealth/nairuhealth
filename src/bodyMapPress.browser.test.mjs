@@ -68,10 +68,12 @@ async function freePort() {
 }
 
 async function waitFor(check, label) {
+  const budgetMs = 8000;
   const started = Date.now();
   let last = null;
-  while (Date.now() - started < 8000) {
-    last = await check();
+  while (Date.now() - started < budgetMs) {
+    const remainingMs = Math.max(0, budgetMs - (Date.now() - started));
+    last = await check(remainingMs);
     if (last) return last;
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
@@ -114,12 +116,17 @@ test("a real pointer press across the map breakpoint opens the system detail", {
   chrome.on("error", (error) => { spawnError = error; });
   let ws = null;
   try {
-    const version = await waitFor(async () => {
+    const version = await waitFor(async (remainingMs) => {
       if (spawnError) throw spawnError;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), Math.max(1, remainingMs));
       try {
-        return await (await fetch(`http://127.0.0.1:${debugPort}/json/version`)).json();
+        const response = await fetch(`http://127.0.0.1:${debugPort}/json/version`, { signal: controller.signal });
+        return await response.json();
       } catch {
         return null;
+      } finally {
+        clearTimeout(timer);
       }
     }, "chrome");
     ws = new WebSocket(version.webSocketDebuggerUrl);
@@ -242,6 +249,40 @@ test("a real pointer press across the map breakpoint opens the system detail", {
       return dialog ? dialog.innerText.slice(0, 40) : null;
     })()`), "compact system detail");
     assert.match(compactOpened, /Vision/);
+    await evaluate(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
+    await waitFor(async () => evaluate(`document.querySelector("[role='dialog']") ? null : true`), "dialog closed before drag");
+    await evaluate("window.__setMapWidth(320)");
+    const dragFrom = await waitFor(async () => evaluate(`(() => {
+      const label = document.querySelector('g[data-system-key="vision"]');
+      if (!label) return null;
+      label.scrollIntoView({ block: "center" });
+      const box = label.getBoundingClientRect();
+      if (box.width < 8) return null;
+      const x = Math.round(box.x + box.width / 2);
+      const y = Math.round(box.y + box.height / 2);
+      const hit = document.elementFromPoint(x, y);
+      if (!hit || hit.closest('g[data-system-key="vision"]') !== label) return null;
+      return { x, y, left: box.left, top: box.top };
+    })()`), "compact label before drag");
+    const releaseX = dragFrom.x + 90;
+    const releaseY = dragFrom.y;
+    await c("Input.dispatchMouseEvent", { type: "mousePressed", x: dragFrom.x, y: dragFrom.y, button: "left", clickCount: 1 });
+    await c("Input.dispatchMouseEvent", { type: "mouseMoved", x: releaseX, y: releaseY, button: "left" });
+    await evaluate("window.__setMapWidth(220)");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const dragged = await evaluate(`(() => {
+      const label = document.querySelector('g[data-system-key="vision"]');
+      if (!label) return null;
+      const box = label.getBoundingClientRect();
+      return { left: box.left, right: box.right, top: box.top, bottom: box.bottom };
+    })()`);
+    assert.ok(dragged, "the dragged compact label stays mounted");
+    assert.ok(Math.abs(dragged.left - dragFrom.left) > 1, "the label moves during the drag");
+    assert.ok(releaseX < dragged.left || releaseX > dragged.right || releaseY < dragged.top || releaseY > dragged.bottom);
+    await c("Input.dispatchMouseEvent", { type: "mouseReleased", x: releaseX, y: releaseY, button: "left", clickCount: 1 });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const afterDrag = await evaluate(`document.querySelector("[role='dialog']") ? "open" : "closed"`);
+    assert.equal(afterDrag, "closed", "dragging off a moving label does not open it");
   } finally {
     if (ws && ws.readyState !== WebSocket.CLOSED) ws.close();
     chrome.kill("SIGKILL");

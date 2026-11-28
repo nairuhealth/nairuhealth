@@ -1240,7 +1240,9 @@ test("a right click or a drag off a label does not open that system", async () =
     root.render(<BodySystemMap memberId="appa" onSystemClick={(key) => opened.push(key)} />);
   });
   const vision = document.querySelector('button[data-system-key="vision"]');
-  const at = (type, button, x, y) => new dom.window.PointerEvent(type, { bubbles: true, button, clientX: x, clientY: y, pointerId: 1 });
+  const at = (type, button, x, y) => new dom.window.PointerEvent(type, {
+    bubbles: true, button, clientX: x, clientY: y, pointerId: 1, isPrimary: button === 0,
+  });
   await act(async () => {
     vision.dispatchEvent(at("pointerdown", 2, 250, 50));
     dom.window.dispatchEvent(at("pointerup", 2, 250, 50));
@@ -1301,6 +1303,70 @@ test("opening a system detail under StrictMode leaves the page still", async () 
   });
   assert.ok(document.querySelector("[role='dialog']"), "the system detail stays open");
   assert.equal(scroller.scrollTop, 0, "opening the detail leaves the member page still");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("closing a report from the body-system sheet returns the keyboard to its button", async () => {
+  const dom = installDom();
+  const width = 320;
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: 0, top: 0, left: 0, right: width, bottom: 300, width, height: 300, toJSON() { return this; },
+  });
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: 0, top: 0, left: 0, right: 40, bottom: 24, width: 40, height: 24, toJSON() { return this; },
+  });
+  document.body.innerHTML = "<div id=\"root\"></div><div id=\"nh-modal-root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  const member = MEMBERS.find((item) => item.id === "appa");
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="member" onVoice={() => {}}>
+        <MemberDetail member={member} onBack={() => {}} goRecords={() => {}} />
+      </ScrollAndVoice>,
+    );
+  });
+  const cardio = [...document.querySelectorAll("button")].find((button) => button.getAttribute("data-system-key") === "cardio" && !button.closest("svg"));
+  await act(async () => {
+    cardio.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const systemDialog = document.querySelector("[role='dialog']");
+  assert.ok(systemDialog, "the body-system sheet opens");
+  const buttonNamed = (name) => [...systemDialog.querySelectorAll("button")].find((button) => button.textContent.trim() === name);
+  const activate = async (button) => {
+    button.focus();
+    await act(async () => {
+      button.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      button.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+    });
+  };
+  const dismiss = async () => {
+    await act(async () => {
+      document.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+  };
+  const view = buttonNamed("View");
+  assert.ok(view, "expected the report View button");
+  await activate(view);
+  assert.equal(document.querySelectorAll("[role='dialog']").length, 2);
+  await dismiss();
+  assert.equal(document.querySelectorAll("[role='dialog']").length, 1);
+  assert.equal(document.activeElement, view, "Escape returns to View");
+
+  const summary = buttonNamed("Read Summary");
+  assert.ok(summary, "expected the report summary button");
+  await activate(summary);
+  assert.equal(document.querySelectorAll("[role='dialog']").length, 2);
+  await dismiss();
+  assert.equal(document.querySelectorAll("[role='dialog']").length, 1);
+  assert.equal(document.activeElement, summary, "Escape returns to Read Summary");
 
   await act(async () => { root.unmount(); });
   dom.window.close();

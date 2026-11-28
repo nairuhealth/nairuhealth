@@ -242,32 +242,49 @@ function useCompactBodyMap() {
       afterActivation(() => applyCompact(next));
     };
     const labelPresses = new Map();
+    const pressSlop = 8;
     const activationTarget = (event) => {
       const node = event.target;
       if (!node || typeof node.closest !== "function") return null;
       return node.closest("button[data-system-key]") || node.closest("g[data-system-key]");
     };
+    const pointerDistance = (state, event) => {
+      if (!Number.isFinite(event.clientX) || !Number.isFinite(event.clientY)) return pressSlop + 1;
+      return Math.hypot(event.clientX - state.x, event.clientY - state.y);
+    };
     const onLabelDown = (event) => {
-      if (event.button !== 0) return;
+      if (event.button !== 0 || event.isPrimary === false) return;
       if (!Number.isFinite(event.clientX) || !Number.isFinite(event.clientY)) return;
       const target = activationTarget(event);
       if (!target) return;
-      const state = { target, x: event.clientX, y: event.clientY, moved: false, activated: false };
+      const box = target.getBoundingClientRect();
+      const state = {
+        target,
+        x: event.clientX,
+        y: event.clientY,
+        originLeft: box.left,
+        originTop: box.top,
+        originWidth: box.width,
+        originHeight: box.height,
+        moved: false,
+        activated: false,
+      };
       state.mark = () => { state.activated = true; };
       target.addEventListener("click", state.mark);
       labelPresses.set(event.pointerId == null ? "pointer" : event.pointerId, state);
     };
     const onLabelMove = (event) => {
       const state = labelPresses.get(event.pointerId == null ? "pointer" : event.pointerId);
-      if (!state || !Number.isFinite(event.clientX) || !Number.isFinite(event.clientY)) return;
-      if (Math.hypot(event.clientX - state.x, event.clientY - state.y) > 8) state.moved = true;
+      if (!state) return;
+      if (pointerDistance(state, event) > pressSlop) state.moved = true;
     };
     const finishLabel = (event) => {
       const state = labelPresses.get(event.pointerId == null ? "pointer" : event.pointerId);
       if (!state) return;
       labelPresses.delete(event.pointerId == null ? "pointer" : event.pointerId);
       const drop = () => state.target.removeEventListener("click", state.mark);
-      if (event.type === "pointercancel" || event.button !== 0 || state.moved) {
+      const releasedAway = pointerDistance(state, event) > pressSlop;
+      if (event.type === "pointercancel" || event.button !== 0 || event.isPrimary === false || state.moved || releasedAway) {
         drop();
         return;
       }
@@ -275,8 +292,12 @@ function useCompactBodyMap() {
         drop();
         if (state.activated || !state.target.isConnected) return;
         const box = state.target.getBoundingClientRect();
-        const stillOnTarget = state.x >= box.left && state.x <= box.right && state.y >= box.top && state.y <= box.bottom;
-        if (stillOnTarget) return;
+        const labelMoved = Math.abs(box.left - state.originLeft) > 1
+          || Math.abs(box.top - state.originTop) > 1
+          || Math.abs(box.width - state.originWidth) > 1
+          || Math.abs(box.height - state.originHeight) > 1;
+        const pressLeftLabel = state.x < box.left || state.x > box.right || state.y < box.top || state.y > box.bottom;
+        if (!labelMoved || !pressLeftLabel) return;
         const ClickEvent = state.target.ownerDocument?.defaultView?.MouseEvent;
         if (!ClickEvent) return;
         state.target.dispatchEvent(new ClickEvent("click", { bubbles: true, cancelable: true }));
@@ -1821,6 +1842,12 @@ function FrameLayer({ label, onClose, returnFocus, returnSystemKey, restoreFocus
       if (shouldRestore) {
         queueMicrotask(() => {
           if (layer && layer.isConnected) return;
+          const opener = triggerSnapshot instanceof HTMLElement && triggerSnapshot.isConnected ? triggerSnapshot : null;
+          const top = document.getElementById("nh-modal-root")?.lastElementChild;
+          if (opener && top instanceof HTMLElement && !top.inert && top.contains(opener)) {
+            opener.focus({ preventScroll: true });
+            return;
+          }
           if (openSheetCount > 0) return;
           focusReturnTarget(triggerSnapshot, systemKey);
         });
