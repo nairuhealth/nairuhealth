@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { useState } from "react";
+import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { act } from "react-dom/test-utils";
 import { JSDOM } from "jsdom";
@@ -1181,16 +1181,127 @@ test("closing a system detail leaves the page still while a finger is on the she
   });
   const dialog = document.querySelector("[role='dialog']");
   assert.ok(dialog, "the system detail opens");
+  const sheetControl = dialog.querySelector("button, [data-modal-scroll]") || dialog;
   const scrollBefore = scroller.scrollTop;
   await act(async () => {
-    dialog.dispatchEvent(pointerEvent(dom, "pointerdown", 7));
+    sheetControl.dispatchEvent(pointerEvent(dom, "pointerdown", 7));
     document.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   });
   assert.equal(document.querySelector("[role='dialog']"), null);
   assert.equal(scroller.scrollTop, scrollBefore, "the page stays put while the sheet finger is down");
+  await act(async () => {
+    dom.window.dispatchEvent(pointerEvent(dom, "pointerup", 7));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.ok(scroller.scrollTop > scrollBefore, "the opener reveals after the sheet finger lifts");
+
+  scroller.scrollTop = 0;
+  await act(async () => {
+    vision.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const again = document.querySelector("[role='dialog']");
+  const againControl = again.querySelector("button, [data-modal-scroll]") || again;
+  await act(async () => {
+    againControl.dispatchEvent(pointerEvent(dom, "pointerdown", 8));
+    document.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  });
+  assert.equal(scroller.scrollTop, 0, "the page stays put until the sheet pointer is cancelled");
+  await act(async () => {
+    dom.window.dispatchEvent(pointerEvent(dom, "pointercancel", 8));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.ok(scroller.scrollTop > 0, "the opener reveals after the sheet pointer is cancelled");
 
   await act(async () => {
     root.unmount();
   });
+  dom.window.close();
+});
+
+test("a right click or a drag off a label does not open that system", async () => {
+  const dom = installDom();
+  const width = 480;
+  dom.window.SVGElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.getAttribute("data-system-key") === "vision") {
+      return { x: 220, y: 40, top: 40, left: 220, right: 300, bottom: 64, width: 80, height: 24, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: width, bottom: 300, width, height: 300, toJSON() { return this; } };
+  };
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(<BodySystemMap memberId="appa" onSystemClick={(key) => opened.push(key)} />);
+  });
+  const vision = document.querySelector('button[data-system-key="vision"]');
+  const at = (type, button, x, y) => new dom.window.PointerEvent(type, { bubbles: true, button, clientX: x, clientY: y, pointerId: 1 });
+  await act(async () => {
+    vision.dispatchEvent(at("pointerdown", 2, 250, 50));
+    dom.window.dispatchEvent(at("pointerup", 2, 250, 50));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.deepEqual(opened, [], "a right click does not open the system");
+  await act(async () => {
+    vision.dispatchEvent(at("pointerdown", 0, 250, 50));
+    dom.window.dispatchEvent(at("pointermove", 0, 320, 50));
+    dom.window.dispatchEvent(at("pointerup", 0, 320, 50));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.deepEqual(opened, [], "dragging off the label cancels the press");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("opening a system detail under StrictMode leaves the page still", async () => {
+  const dom = installDom();
+  const width = 320;
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: 0, top: 0, left: 0, right: width, bottom: 300, width, height: 300, toJSON() { return this; },
+  });
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.hasAttribute("data-app-scroll")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: 300, width: 320, height: 300, toJSON() { return this; } };
+    }
+    if (this.tagName === "BUTTON" && this.getAttribute("data-system-key") && !this.closest("svg")) {
+      return { x: 20, y: 500, top: 500, left: 20, right: 200, bottom: 540, width: 180, height: 40, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  document.body.innerHTML = "<div id=\"root\"></div><div id=\"nh-modal-root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  const member = MEMBERS.find((item) => item.id === "appa");
+  await act(async () => {
+    root.render(
+      <StrictMode>
+        <ScrollAndVoice scrollKey="member" onVoice={() => {}}>
+          <MemberDetail member={member} onBack={() => {}} goRecords={() => {}} />
+        </ScrollAndVoice>
+      </StrictMode>,
+    );
+  });
+  const scroller = document.querySelector("[data-app-scroll]");
+  scroller.scrollTop = 0;
+  const label = document.querySelector('g[data-system-key="vision"]');
+  assert.ok(label, "expected the compact Vision diagram label");
+  await act(async () => {
+    label.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  assert.ok(document.querySelector("[role='dialog']"), "the system detail stays open");
+  assert.equal(scroller.scrollTop, 0, "opening the detail leaves the member page still");
+
+  await act(async () => { root.unmount(); });
   dom.window.close();
 });

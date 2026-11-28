@@ -241,40 +241,62 @@ function useCompactBodyMap() {
       if (next == null || next === compactRef.current) return;
       afterActivation(() => applyCompact(next));
     };
-    const keepPressedLabel = (event) => {
-      const button = event.target && typeof event.target.closest === "function"
-        ? event.target.closest("button[data-system-key]")
-        : null;
-      if (!(button instanceof HTMLElement)) return;
-      if (typeof button.setPointerCapture === "function" && event.pointerId != null) {
-        try { button.setPointerCapture(event.pointerId); } catch { /* the pointer may already be captured */ }
+    const labelPresses = new Map();
+    const activationTarget = (event) => {
+      const node = event.target;
+      if (!node || typeof node.closest !== "function") return null;
+      return node.closest("button[data-system-key]") || node.closest("g[data-system-key]");
+    };
+    const onLabelDown = (event) => {
+      if (event.button !== 0) return;
+      if (!Number.isFinite(event.clientX) || !Number.isFinite(event.clientY)) return;
+      const target = activationTarget(event);
+      if (!target) return;
+      const state = { target, x: event.clientX, y: event.clientY, moved: false, activated: false };
+      state.mark = () => { state.activated = true; };
+      target.addEventListener("click", state.mark);
+      labelPresses.set(event.pointerId == null ? "pointer" : event.pointerId, state);
+    };
+    const onLabelMove = (event) => {
+      const state = labelPresses.get(event.pointerId == null ? "pointer" : event.pointerId);
+      if (!state || !Number.isFinite(event.clientX) || !Number.isFinite(event.clientY)) return;
+      if (Math.hypot(event.clientX - state.x, event.clientY - state.y) > 8) state.moved = true;
+    };
+    const finishLabel = (event) => {
+      const state = labelPresses.get(event.pointerId == null ? "pointer" : event.pointerId);
+      if (!state) return;
+      labelPresses.delete(event.pointerId == null ? "pointer" : event.pointerId);
+      const drop = () => state.target.removeEventListener("click", state.mark);
+      if (event.type === "pointercancel" || event.button !== 0 || state.moved) {
+        drop();
+        return;
       }
-      let activated = false;
-      const markActivated = () => { activated = true; };
-      const finish = (up) => {
-        button.removeEventListener("pointerup", finish);
-        button.removeEventListener("pointercancel", finish);
-        if (up.type === "pointercancel") {
-          button.removeEventListener("click", markActivated);
-          return;
-        }
-        setTimeout(() => {
-          button.removeEventListener("click", markActivated);
-          if (!activated && button.isConnected) button.click();
-        }, 0);
-      };
-      button.addEventListener("click", markActivated, { once: true });
-      button.addEventListener("pointerup", finish);
-      button.addEventListener("pointercancel", finish);
+      setTimeout(() => {
+        drop();
+        if (state.activated || !state.target.isConnected) return;
+        const box = state.target.getBoundingClientRect();
+        const stillOnTarget = state.x >= box.left && state.x <= box.right && state.y >= box.top && state.y <= box.bottom;
+        if (stillOnTarget) return;
+        const ClickEvent = state.target.ownerDocument?.defaultView?.MouseEvent;
+        if (!ClickEvent) return;
+        state.target.dispatchEvent(new ClickEvent("click", { bubbles: true, cancelable: true }));
+      }, 0);
     };
     scrollerPressEnded.add(onPressesEnded);
     update();
     const observer = new ResizeObserver(update);
     observer.observe(svg);
-    map.addEventListener("pointerdown", keepPressedLabel);
+    map.addEventListener("pointerdown", onLabelDown);
+    window.addEventListener("pointermove", onLabelMove);
+    window.addEventListener("pointerup", finishLabel);
+    window.addEventListener("pointercancel", finishLabel);
     return () => {
       observer.disconnect();
-      map.removeEventListener("pointerdown", keepPressedLabel);
+      labelPresses.clear();
+      map.removeEventListener("pointerdown", onLabelDown);
+      window.removeEventListener("pointermove", onLabelMove);
+      window.removeEventListener("pointerup", finishLabel);
+      window.removeEventListener("pointercancel", finishLabel);
       scrollerPressEnded.delete(onPressesEnded);
     };
   }, []);
@@ -1793,7 +1815,16 @@ function FrameLayer({ label, onClose, returnFocus, returnSystemKey, restoreFocus
         });
       }
       const shouldRestore = restoreFocusRefRef.current ? restoreFocusRefRef.current.current : true;
-      if (shouldRestore) focusReturnTarget(trigger, returnSystemKeyRef.current);
+      const triggerSnapshot = trigger;
+      const systemKey = returnSystemKeyRef.current;
+      const layer = layerRef.current;
+      if (shouldRestore) {
+        queueMicrotask(() => {
+          if (layer && layer.isConnected) return;
+          if (openSheetCount > 0) return;
+          focusReturnTarget(triggerSnapshot, systemKey);
+        });
+      }
     };
   }, []);
 
@@ -3116,6 +3147,7 @@ export function BodySystemMap({ memberId, onSystemClick }) {
                 </foreignObject>
               ) : (
                 <g
+                  data-system-key={compact === true && interactive ? s.key : undefined}
                   aria-hidden={compact === true && interactive ? "true" : undefined}
                   onClick={compact === true && interactive ? openFromLabel(s) : undefined}
                   style={compact === true && interactive ? { cursor: "pointer" } : undefined}
@@ -7035,11 +7067,11 @@ export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, 
     scroller.addEventListener("focusout", update);
     const onSheetPointerDown = (event) => {
       const target = event.target;
-      if (!target || typeof target.closest !== "function" || !target.closest("#nh-modal-root")) return;
+      if (!target || typeof target.closest !== "function" || !target.closest("#nh-modal-root, [role='dialog']")) return;
       onPointerDown(event);
     };
     scroller.addEventListener("pointerdown", onPointerDown);
-    document.addEventListener("pointerdown", onSheetPointerDown);
+    document.addEventListener("pointerdown", onSheetPointerDown, true);
     scroller.addEventListener("pointerup", onPointerEnd);
     scroller.addEventListener("pointercancel", onPointerEnd);
     window.addEventListener("pointerup", onPointerEnd);
@@ -7051,7 +7083,7 @@ export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, 
       scroller.removeEventListener("focusin", update);
       scroller.removeEventListener("focusout", update);
       scroller.removeEventListener("pointerdown", onPointerDown);
-      document.removeEventListener("pointerdown", onSheetPointerDown);
+      document.removeEventListener("pointerdown", onSheetPointerDown, true);
       scroller.removeEventListener("pointerup", onPointerEnd);
       scroller.removeEventListener("pointercancel", onPointerEnd);
       window.removeEventListener("pointerup", onPointerEnd);

@@ -112,6 +112,7 @@ test("a real pointer press across the map breakpoint opens the system detail", {
     "about:blank",
   ], { stdio: "ignore" });
   chrome.on("error", (error) => { spawnError = error; });
+  let ws = null;
   try {
     const version = await waitFor(async () => {
       if (spawnError) throw spawnError;
@@ -121,9 +122,13 @@ test("a real pointer press across the map breakpoint opens the system detail", {
         return null;
       }
     }, "chrome");
-    const ws = new WebSocket(version.webSocketDebuggerUrl);
+    ws = new WebSocket(version.webSocketDebuggerUrl);
     let id = 0;
     const pending = new Map();
+    const failPending = (error) => {
+      for (const { reject } of pending.values()) reject(error);
+      pending.clear();
+    };
     ws.addEventListener("message", (event) => {
       const data = JSON.parse(event.data);
       if (data.id && pending.has(data.id)) {
@@ -132,11 +137,28 @@ test("a real pointer press across the map breakpoint opens the system detail", {
         data.error ? reject(new Error(JSON.stringify(data.error))) : resolve(data.result);
       }
     });
-    await new Promise((resolve) => ws.addEventListener("open", resolve));
+    ws.addEventListener("error", () => failPending(new Error("debugger socket error")));
+    ws.addEventListener("close", () => failPending(new Error("debugger socket closed")));
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("debugger socket timed out")), 4000);
+      ws.addEventListener("open", () => { clearTimeout(timer); resolve(); }, { once: true });
+      ws.addEventListener("error", () => { clearTimeout(timer); reject(new Error("debugger socket failed")); }, { once: true });
+    });
     const call = (method, params = {}, sessionId) => {
       const msgId = ++id;
       return new Promise((resolve, reject) => {
-        pending.set(msgId, { resolve, reject });
+        if (ws.readyState !== WebSocket.OPEN) {
+          reject(new Error("debugger socket is not open"));
+          return;
+        }
+        const timer = setTimeout(() => {
+          pending.delete(msgId);
+          reject(new Error(`debugger command timed out: ${method}`));
+        }, 4000);
+        pending.set(msgId, {
+          resolve: (value) => { clearTimeout(timer); resolve(value); },
+          reject: (error) => { clearTimeout(timer); reject(error); },
+        });
         ws.send(JSON.stringify({ id: msgId, sessionId, method, params }));
       });
     };
@@ -187,8 +209,41 @@ test("a real pointer press across the map breakpoint opens the system detail", {
     })()`), "system detail");
     assert.match(opened.text, /Vision/);
     assert.equal(opened.scroll, place.scroll);
-    ws.close();
+    await evaluate(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
+    await waitFor(async () => evaluate(`document.querySelector("[role='dialog']") ? null : true`), "dialog closed");
+    await evaluate("window.__setMapWidth(320)");
+    const compact = await waitFor(async () => evaluate(`(() => {
+      const label = document.querySelector('g[data-system-key="vision"]');
+      if (!label) return null;
+      label.scrollIntoView({ block: "center" });
+      const box = label.getBoundingClientRect();
+      if (box.width < 8) return null;
+      const x = Math.round(box.x + box.width / 2);
+      const y = Math.round(box.y + box.height / 2);
+      const hit = document.elementFromPoint(x, y);
+      if (!hit || hit.closest('g[data-system-key="vision"]') !== label) return null;
+      return { x, y };
+    })()`), "compact vision label");
+    await c("Input.dispatchMouseEvent", { type: "mousePressed", x: compact.x, y: compact.y, button: "left", clickCount: 1 });
+    await evaluate("window.__setMapWidth(200)");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const moved = await evaluate(`(() => {
+      const label = document.querySelector('g[data-system-key="vision"]');
+      if (!label) return null;
+      const box = label.getBoundingClientRect();
+      return { left: box.left, right: box.right, top: box.top, bottom: box.bottom };
+    })()`);
+    assert.ok(moved, "the compact Vision label stays mounted");
+    const compactMissed = compact.x < moved.left || compact.x > moved.right || compact.y < moved.top || compact.y > moved.bottom;
+    assert.ok(compactMissed, "the stationary pointer is no longer over the compact label");
+    await c("Input.dispatchMouseEvent", { type: "mouseReleased", x: compact.x, y: compact.y, button: "left", clickCount: 1 });
+    const compactOpened = await waitFor(async () => evaluate(`(() => {
+      const dialog = document.querySelector("[role='dialog']");
+      return dialog ? dialog.innerText.slice(0, 40) : null;
+    })()`), "compact system detail");
+    assert.match(compactOpened, /Vision/);
   } finally {
+    if (ws && ws.readyState !== WebSocket.CLOSED) ws.close();
     chrome.kill("SIGKILL");
     await new Promise((resolve) => server.close(resolve));
   }
