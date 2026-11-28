@@ -1458,6 +1458,30 @@ function WelcomeScreen({ onGetStarted }) {
 ----------------------------------------------------------------*/
 let openSheetCount = 0;
 const sheetWatchers = new Set();
+let lastActivator = null;
+
+function rememberActivator(event) {
+  const node = event.target instanceof Element ? event.target : null;
+  if (!node) return;
+  const control = node.closest("button, a, [role='button'], input, select, textarea");
+  if (control instanceof HTMLElement) lastActivator = control;
+}
+
+if (typeof document !== "undefined") {
+  document.addEventListener("pointerdown", rememberActivator, true);
+}
+
+function focusReturnTarget(target) {
+  if (target instanceof HTMLElement && target.isConnected) {
+    target.focus();
+    return;
+  }
+  const fallback = document.querySelector("[data-app-scroll] h1, [data-app-scroll] button");
+  if (fallback instanceof HTMLElement) {
+    if (fallback.tabIndex < 0) fallback.tabIndex = -1;
+    fallback.focus({ preventScroll: true });
+  }
+}
 
 function emitSheets() {
   sheetWatchers.forEach((fn) => fn(openSheetCount));
@@ -1481,14 +1505,23 @@ function sheetFocusable(node) {
   );
 }
 
-function FrameLayer({ label, onClose, children }) {
+function FrameLayer({ label, onClose, returnFocus, children }) {
   const root = typeof document !== "undefined" ? document.getElementById("nh-modal-root") : null;
   const layerRef = useRef(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const returnFocusRef = useRef(returnFocus || null);
+  if (returnFocus instanceof HTMLElement) returnFocusRef.current = returnFocus;
 
   useLayoutEffect(() => {
-    const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const active = document.activeElement instanceof HTMLElement
+      && document.activeElement !== document.body
+      && document.activeElement !== document.documentElement
+      ? document.activeElement
+      : null;
+    const trigger = [returnFocusRef.current, lastActivator, active].find(
+      (el) => el instanceof HTMLElement && el.isConnected && !layerRef.current?.contains(el)
+    ) || null;
     const modalRoot = document.getElementById("nh-modal-root");
     const frame = modalRoot?.parentElement;
     const background = frame ? [...frame.children].filter((el) => el.id !== "nh-modal-root") : [];
@@ -1555,7 +1588,7 @@ function FrameLayer({ label, onClose, children }) {
           el.inert = false;
         });
       }
-      trigger?.focus();
+      focusReturnTarget(trigger);
     };
   }, []);
 
@@ -1723,59 +1756,58 @@ function HighAlertsModal({ onClose }) {
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="nh-modal-card grid min-h-0 w-full rounded-t-3xl px-5 pt-4 pb-8"
+        className="grid min-h-0 w-full rounded-t-3xl"
         style={{
           background: C.surfaceAlt,
           borderTop: `1px solid ${C.border}`,
           maxHeight: "100%",
           overflow: "hidden",
-          gridTemplateRows: "auto minmax(0, 1fr) auto",
+          gridTemplateRows: "minmax(0, 1fr) auto",
           transform: entered ? "translateY(0)" : "translateY(24px)",
           opacity: entered ? 1 : 0,
           transition: "transform 0.4s ease, opacity 0.4s ease",
         }}
       >
-        <div>
-        <div className="w-9 h-1 rounded-full mx-auto mb-4" style={{ background: C.borderSoft }} />
-
-        <div className="flex items-center gap-3">
-          <div className="w-11 h-11 rounded-full flex items-center justify-center shrink-0" style={{ background: C.coralDim }}>
-            <AlertTriangle size={20} color={C.coral} />
-          </div>
-          <div>
-            <p style={{ fontFamily: FONT_BODY, color: C.text, fontSize: 15, fontWeight: 700 }}>
-              {items.length} thing{items.length === 1 ? "" : "s"} need{items.length === 1 ? "s" : ""} attention
-            </p>
-            <p style={{ fontFamily: FONT_BODY, color: C.textFaint, fontSize: 11.5 }}>Highest priority, across the family</p>
-          </div>
-        </div>
-
-        </div>
-
         <div
-          className="mt-4 flex min-h-0 flex-col gap-2 overflow-y-auto"
+          className="min-h-0 overflow-y-auto px-5 pt-4"
           tabIndex={0}
           role="region"
           aria-label="Alerts"
           onKeyDown={scrollRegionKeyDown}
         >
-          {items.map((item, i) => (
-            <div key={i} className="rounded-2xl px-4 py-3" style={{ background: C.coralDim }}>
-              <span style={{ fontFamily: FONT_BODY, color: C.text, fontSize: 13, fontWeight: 600 }}>{item.label}</span>
-              <p style={{ fontFamily: FONT_BODY, color: C.textMuted, fontSize: 11.5, marginTop: 1 }}>
-                {item.member} · {item.note}
-              </p>
+          <div className="w-9 h-1 rounded-full mx-auto mb-4" style={{ background: C.borderSoft }} />
+          <div className="flex items-center gap-3">
+            <div className="w-11 h-11 rounded-full flex items-center justify-center shrink-0" style={{ background: C.coralDim }}>
+              <AlertTriangle size={20} color={C.coral} />
             </div>
-          ))}
+            <div>
+              <p style={{ fontFamily: FONT_BODY, color: C.text, fontSize: 15, fontWeight: 700 }}>
+                {items.length} thing{items.length === 1 ? "" : "s"} need{items.length === 1 ? "s" : ""} attention
+              </p>
+              <p style={{ fontFamily: FONT_BODY, color: C.textFaint, fontSize: 11.5 }}>Highest priority, across the family</p>
+            </div>
+          </div>
+          <div className="mt-4 flex flex-col gap-2 pb-2">
+            {items.map((item, i) => (
+              <div key={i} className="rounded-2xl px-4 py-3" style={{ background: C.coralDim }}>
+                <span style={{ fontFamily: FONT_BODY, color: C.text, fontSize: 13, fontWeight: 600 }}>{item.label}</span>
+                <p style={{ fontFamily: FONT_BODY, color: C.textMuted, fontSize: 11.5, marginTop: 1 }}>
+                  {item.member} · {item.note}
+                </p>
+              </div>
+            ))}
+          </div>
         </div>
 
-        <button
-          onClick={onClose}
-          className="mt-4 w-full shrink-0 rounded-2xl py-3.5"
-          style={{ background: C.marigold }}
-        >
-          <span style={{ fontFamily: FONT_BODY, color: "#FFFFFF", fontSize: 14, fontWeight: 600 }}>Got it</span>
-        </button>
+        <div className="shrink-0 px-5 pb-4 pt-2">
+          <button
+            onClick={onClose}
+            className="w-full rounded-2xl py-2.5"
+            style={{ background: C.marigold }}
+          >
+            <span style={{ fontFamily: FONT_BODY, color: C.text, fontSize: 14, fontWeight: 600 }}>Got it</span>
+          </button>
+        </div>
       </div>
     </div>
     </FrameLayer>
@@ -2854,9 +2886,9 @@ function BodySystemMap({ memberId, onSystemClick }) {
    popup, so it can be dropped in anywhere a report/prescription is
    referenced without threading state through parent components)
 ----------------------------------------------------------------*/
-function DocumentViewerModal({ label, meta, onClose }) {
+function DocumentViewerModal({ label, meta, onClose, returnFocus }) {
   return (
-    <FrameLayer label={label} onClose={onClose}>
+    <FrameLayer label={label} onClose={onClose} returnFocus={returnFocus}>
     <div
       className="nh-modal-backdrop absolute inset-0 z-50 flex items-center justify-center overflow-hidden px-6"
       style={{ background: "rgba(6,9,20,0.65)" }}
@@ -2864,16 +2896,10 @@ function DocumentViewerModal({ label, meta, onClose }) {
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="nh-modal-card grid w-full min-h-0 rounded-2xl"
-        style={{
-          background: C.surfaceAlt,
-          maxWidth: 320,
-          maxHeight: "100%",
-          overflow: "hidden",
-          gridTemplateRows: "auto minmax(0, 1fr) auto",
-        }}
+        className="flex w-full min-h-0 flex-col rounded-2xl"
+        style={{ background: C.surfaceAlt, maxWidth: 320, maxHeight: "100%", overflow: "hidden" }}
       >
-        <div className="flex items-center gap-2 p-4" style={{ borderBottom: `1px solid ${C.borderSoft}` }}>
+        <div className="flex shrink-0 items-center gap-2 p-4" style={{ borderBottom: `1px solid ${C.borderSoft}` }}>
           <div className="w-8 h-8 rounded-full flex items-center justify-center shrink-0" style={{ background: C.tealDim }}>
             <FileText size={15} color={C.teal} />
           </div>
@@ -2883,8 +2909,8 @@ function DocumentViewerModal({ label, meta, onClose }) {
           </div>
         </div>
         <div
-          className="min-h-0 overflow-y-auto p-4"
-          style={{ background: C.surface }}
+          className="nh-modal-card min-h-0 flex-1 overflow-y-auto p-4"
+          style={{ background: C.surface, maxHeight: "none" }}
           tabIndex={0}
           role="region"
           aria-label="Document preview"
@@ -2901,7 +2927,7 @@ function DocumentViewerModal({ label, meta, onClose }) {
         </div>
         <button
           onClick={onClose}
-          className="w-full py-3"
+          className="w-full shrink-0 py-3"
           style={{ background: C.teal, fontFamily: FONT_BODY, color: "#FFFFFF", fontSize: 13, fontWeight: 600 }}
         >
           Close
@@ -2912,9 +2938,9 @@ function DocumentViewerModal({ label, meta, onClose }) {
   );
 }
 
-function SummaryModal({ label, summary, onClose }) {
+function SummaryModal({ label, summary, onClose, returnFocus }) {
   return (
-    <FrameLayer label={label} onClose={onClose}>
+    <FrameLayer label={label} onClose={onClose} returnFocus={returnFocus}>
     <div
       className="nh-modal-backdrop absolute inset-0 z-50 flex items-center justify-center overflow-hidden px-6"
       style={{ background: "rgba(6,9,20,0.65)" }}
@@ -2922,23 +2948,18 @@ function SummaryModal({ label, summary, onClose }) {
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="nh-modal-card grid w-full min-h-0 rounded-2xl"
-        style={{
-          background: C.surfaceAlt,
-          maxWidth: 320,
-          maxHeight: "100%",
-          overflow: "hidden",
-          gridTemplateRows: "auto minmax(0, 1fr) auto",
-        }}
+        className="flex w-full min-h-0 flex-col rounded-2xl"
+        style={{ background: C.surfaceAlt, maxWidth: 320, maxHeight: "100%", overflow: "hidden" }}
       >
-        <div className="flex items-center gap-2 px-4 pt-4">
+        <div className="flex shrink-0 items-center gap-2 px-4 pt-4">
           <Sparkles size={14} color={C.marigold} />
           <span style={{ fontFamily: FONT_BODY, color: C.marigold, fontSize: 11, fontWeight: 700, letterSpacing: "0.03em" }}>
             AI SUMMARY
           </span>
         </div>
         <div
-          className="min-h-0 overflow-y-auto px-4 pb-4"
+          className="nh-modal-card min-h-0 flex-1 overflow-y-auto px-4 pb-4"
+          style={{ maxHeight: "none" }}
           tabIndex={0}
           role="region"
           aria-label="Summary"
@@ -2949,7 +2970,7 @@ function SummaryModal({ label, summary, onClose }) {
         </div>
         <button
           onClick={onClose}
-          className="w-full py-3"
+          className="w-full shrink-0 py-3"
           style={{ background: C.marigold, fontFamily: FONT_BODY, color: C.text, fontSize: 13, fontWeight: 600 }}
         >
           Close
@@ -2962,6 +2983,11 @@ function SummaryModal({ label, summary, onClose }) {
 
 function DocumentChip({ label, summary }) {
   const [modal, setModal] = useState(null); // null | "view" | "summary"
+  const openerRef = useRef(null);
+  const open = (kind) => (event) => {
+    openerRef.current = event.currentTarget;
+    setModal(kind);
+  };
   return (
     <>
       <div className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 flex-wrap" style={{ background: C.surfaceAlt, width: "fit-content" }}>
@@ -2969,7 +2995,7 @@ function DocumentChip({ label, summary }) {
         <span style={{ fontFamily: FONT_BODY, color: C.textMuted, fontSize: 10.5 }}>{label}</span>
         {summary && (
           <button
-            onClick={() => setModal("summary")}
+            onClick={open("summary")}
             className="rounded-full px-2.5 py-1"
             style={{ background: C.marigoldDim, color: C.marigold, fontFamily: FONT_BODY, fontSize: 10, fontWeight: 700 }}
           >
@@ -2977,15 +3003,15 @@ function DocumentChip({ label, summary }) {
           </button>
         )}
         <button
-          onClick={() => setModal("view")}
+          onClick={open("view")}
           className="rounded-full px-2.5 py-1 ml-auto"
           style={{ background: C.tealDim, color: C.teal, fontFamily: FONT_BODY, fontSize: 10, fontWeight: 700 }}
         >
           View
         </button>
       </div>
-      {modal === "view" && <DocumentViewerModal label={label} onClose={() => setModal(null)} />}
-      {modal === "summary" && <SummaryModal label={label} summary={summary} onClose={() => setModal(null)} />}
+      {modal === "view" && <DocumentViewerModal label={label} returnFocus={openerRef.current} onClose={() => setModal(null)} />}
+      {modal === "summary" && <SummaryModal label={label} summary={summary} returnFocus={openerRef.current} onClose={() => setModal(null)} />}
     </>
   );
 }
@@ -2994,6 +3020,11 @@ function DocumentChip({ label, summary }) {
 // document viewer \u2014 used for report list rows, as opposed to DocumentChip's compact pill form.
 function ReportRow({ leading, title, subtitle, summary }) {
   const [modal, setModal] = useState(null); // null | "view" | "summary"
+  const openerRef = useRef(null);
+  const open = (kind) => (event) => {
+    openerRef.current = event.currentTarget;
+    setModal(kind);
+  };
   return (
     <>
       <div className="w-full flex items-center gap-3 rounded-2xl px-4 py-3" style={{ background: C.surface, border: `1px solid ${C.borderSoft}` }}>
@@ -3003,7 +3034,7 @@ function ReportRow({ leading, title, subtitle, summary }) {
           {subtitle && <p style={{ fontFamily: FONT_BODY, color: C.textFaint, fontSize: 10.5, marginBottom: 6 }}>{subtitle}</p>}
           {summary && (
             <button
-              onClick={() => setModal("summary")}
+              onClick={open("summary")}
               className="rounded-full px-3 py-1.5"
               style={{ background: C.marigoldDim, color: C.marigold, fontFamily: FONT_BODY, fontSize: 11, fontWeight: 700 }}
             >
@@ -3012,15 +3043,15 @@ function ReportRow({ leading, title, subtitle, summary }) {
           )}
         </div>
         <button
-          onClick={() => setModal("view")}
+          onClick={open("view")}
           className="rounded-full px-3 py-1.5 shrink-0"
           style={{ background: C.tealDim, color: C.teal, fontFamily: FONT_BODY, fontSize: 11, fontWeight: 700 }}
         >
           View
         </button>
       </div>
-      {modal === "view" && <DocumentViewerModal label={title} meta={subtitle} onClose={() => setModal(null)} />}
-      {modal === "summary" && <SummaryModal label={title} summary={summary} onClose={() => setModal(null)} />}
+      {modal === "view" && <DocumentViewerModal label={title} meta={subtitle} returnFocus={openerRef.current} onClose={() => setModal(null)} />}
+      {modal === "summary" && <SummaryModal label={title} summary={summary} returnFocus={openerRef.current} onClose={() => setModal(null)} />}
     </>
   );
 }
