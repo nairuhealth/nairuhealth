@@ -6,6 +6,8 @@ import { quoteVisit } from "./money.js";
 
 const { Pool } = pg;
 
+pg.types.setTypeParser(20, (value) => Number(value));
+
 const SQL = {
   bootstrap: `CREATE TABLE IF NOT EXISTS schema_migrations (
     version integer PRIMARY KEY,
@@ -70,10 +72,23 @@ function authorize(memberId, accessCode) {
   return null;
 }
 
+function getPool() {
+  if (!pool) {
+    pool = new Pool({
+      connectionString: process.env.DATABASE_URL,
+      max: 1,
+      connectionTimeoutMillis: 5000,
+    });
+    pool.on("error", (error) => {
+      console.error("care ledger connection closed", error?.code || "unknown");
+    });
+  }
+  return pool;
+}
+
 async function withClient(fn) {
   if (testClient) return fn(testClient);
-  if (!pool) pool = new Pool({ connectionString: process.env.DATABASE_URL });
-  const client = await pool.connect();
+  const client = await getPool().connect();
   try {
     return await fn(client);
   } finally {
@@ -82,17 +97,17 @@ async function withClient(fn) {
 }
 
 async function ensureSchema(client) {
-  await client.query(SQL.bootstrap);
   await client.query("BEGIN");
   try {
     await client.query(SQL.lock, [214201]);
+    await client.query(SQL.bootstrap);
     const found = await client.query(SQL.migrationVersion, [MIGRATION_VERSION]);
     if (found.rowCount === 0) {
       await client.query(MIGRATION_SQL);
       await client.query(SQL.insertVersion, [MIGRATION_VERSION]);
-      for (const member of MEMBERS) {
-        await client.query(SQL.insertMember, [member.id, member.email]);
-      }
+    }
+    for (const member of MEMBERS) {
+      await client.query(SQL.insertMember, [member.id, member.email]);
     }
     await client.query("COMMIT");
   } catch (error) {
