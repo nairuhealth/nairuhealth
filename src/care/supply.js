@@ -16,28 +16,57 @@ export function refillPlan(medicine) {
   };
 }
 
+const SAVE_REQUESTS_KEY = "care-ledger-pending-saves";
 const pendingSaves = new Map();
+
+function readStoredRequests() {
+  try {
+    if (typeof sessionStorage === "undefined") return;
+    const raw = sessionStorage.getItem(SAVE_REQUESTS_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    for (const [key, id] of Object.entries(parsed)) {
+      if (typeof key === "string" && typeof id === "string" && id) pendingSaves.set(key, id);
+    }
+  } catch {
+    /* ignore unreadable storage */
+  }
+}
+
+function writeStoredRequests() {
+  try {
+    if (typeof sessionStorage === "undefined") return;
+    sessionStorage.setItem(SAVE_REQUESTS_KEY, JSON.stringify(Object.fromEntries(pendingSaves)));
+  } catch {
+    /* ignore private mode or a full store */
+  }
+}
 
 export function resetSaveRequests() {
   pendingSaves.clear();
+  writeStoredRequests();
 }
 
 export function saveOutcome(status, ok) {
+  if (ok && Number.isInteger(status) && status >= 200 && status < 300) return "accepted";
   if (!Number.isInteger(status) || status >= 500 || status === 0) return "unknown";
-  return ok ? "accepted" : "rejected";
+  return "rejected";
 }
 
-export function rememberSaveRequest(quoteKey, outcome) {
+export function rememberSaveRequest(quoteKey, outcome, requestId) {
+  readStoredRequests();
   const current = pendingSaves.get(quoteKey) || "";
-  if (outcome == null || outcome === "unknown") {
+  if (outcome == null || outcome === "unknown" || outcome === "rejected") {
     if (current) return { quoteKey, id: current };
-    if (outcome === "unknown") return { quoteKey, id: "" };
+    if (outcome != null) return { quoteKey, id: "" };
     const id = crypto.randomUUID();
     pendingSaves.set(quoteKey, id);
+    writeStoredRequests();
     return { quoteKey, id };
   }
-  pendingSaves.delete(quoteKey);
-  return { quoteKey, id: "" };
+  if (!requestId || current === requestId) pendingSaves.delete(quoteKey);
+  writeStoredRequests();
+  return { quoteKey, id: pendingSaves.get(quoteKey) || "" };
 }
 
 export function overlappingPairs(events) {
