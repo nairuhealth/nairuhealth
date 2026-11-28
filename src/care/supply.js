@@ -1,23 +1,29 @@
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
 export function refillPlan(medicine) {
-  const days = medicine.quantity / medicine.perDay;
-  const note = medicine.note;
+  const quantity = Number(medicine.quantity);
+  const perDay = Number(medicine.perDay);
+  const noteText = medicine.note ?? "";
+  if (!Number.isFinite(quantity) || quantity < 0 || !Number.isFinite(perDay) || perDay <= 0) {
+    return { sku: medicine.sku, days: null, noteText };
+  }
   return {
     sku: medicine.sku,
-    days,
-    noteText: note,
+    days: quantity / perDay,
+    noteText,
   };
 }
 
 export function overlappingPairs(events) {
+  const ordered = events
+    .map((event) => ({ id: event.id, drawn: Date.parse(event.drawnOn) }))
+    .sort((a, b) => a.drawn - b.drawn);
   const pairs = [];
-  for (let i = 0; i < events.length; i++) {
-    for (let j = 0; j < events.length; j++) {
-      if (i === j) continue;
-      const a = Date.parse(events[i].drawnOn);
-      const b = Date.parse(events[j].drawnOn);
-      if (Math.abs(a - b) < 7 * 24 * 60 * 60 * 1000) {
-        pairs.push([events[i].id, events[j].id]);
-      }
+  let start = 0;
+  for (let end = 0; end < ordered.length; end++) {
+    while (ordered[end].drawn - ordered[start].drawn >= WEEK_MS) start += 1;
+    for (let i = start; i < end; i++) {
+      pairs.push([ordered[i].id, ordered[end].id]);
     }
   }
   return pairs;

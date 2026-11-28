@@ -5,14 +5,14 @@ CREATE TABLE members (
 
 CREATE TABLE invoices (
   id TEXT PRIMARY KEY,
-  member_id TEXT,
+  member_id TEXT NOT NULL REFERENCES members (id),
   balance NUMERIC,
   note TEXT
 );
 
 CREATE TABLE invoice_lines (
   id TEXT PRIMARY KEY,
-  invoice_id TEXT,
+  invoice_id TEXT NOT NULL REFERENCES invoices (id),
   sku TEXT,
   quantity NUMERIC
 );

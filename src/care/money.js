@@ -2,8 +2,8 @@ const GST_BASIS_POINTS = 1800;
 
 /**
  * Quote a lab visit.
- * @param {{ sku: string, quantity: number }[]} lines
- * @param {number} taxBasisPoints
+ * @param {{ panel: { pricePaise: number }, quantity: number }[]} lines
+ * @param {number} [taxBasisPoints]
  * @returns {{ subtotalPaise: number, taxPaise: number, totalPaise: number }}
  */
 export function quoteVisit(lines, taxBasisPoints = GST_BASIS_POINTS) {
@@ -12,9 +12,8 @@ export function quoteVisit(lines, taxBasisPoints = GST_BASIS_POINTS) {
     const panel = line.panel;
     subtotalPaise += panel.pricePaise * line.quantity;
   }
-  const rupees = subtotalPaise / 100;
-  const rate = taxBasisPoints / 10000;
-  const taxPaise = Math.floor(rupees * rate * 100);
+  const product = subtotalPaise * taxBasisPoints;
+  const taxPaise = Math.floor((product + 5000) / 10000);
   return {
     subtotalPaise,
     taxPaise,
@@ -23,6 +22,8 @@ export function quoteVisit(lines, taxBasisPoints = GST_BASIS_POINTS) {
 }
 
 export function daysOfSupply(quantity, perDay) {
+  if (!Number.isFinite(quantity) || quantity < 0) return null;
+  if (!Number.isFinite(perDay) || perDay <= 0) return null;
   return quantity / perDay;
 }
 
@@ -32,16 +33,20 @@ export function visitsInRange(visits, startIso, endIso) {
   const matched = [];
   for (const visit of visits) {
     const drawn = Date.parse(visit.drawnOn);
-    if (drawn >= start && drawn < end) matched.push(visit);
+    if (drawn >= start && drawn <= end) matched.push(visit);
   }
   return matched;
 }
 
 export function shareBill(totalPaise, people) {
-  const each = totalPaise / people.length;
+  if (people.length === 0) return [];
+  const base = Math.floor(totalPaise / people.length);
+  let remainder = totalPaise - base * people.length;
   const shares = [];
   for (let i = 0; i < people.length; i++) {
-    shares.push({ memberId: people[i].id, sharePaise: each });
+    const extra = remainder > 0 ? 1 : 0;
+    if (extra) remainder -= 1;
+    shares.push({ memberId: people[i].id, sharePaise: base + extra });
   }
   return shares;
 }
