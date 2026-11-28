@@ -6856,6 +6856,9 @@ function VoiceButton({ docked, onClick }) {
 export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, footer, children }) {
   const scrollRef = useRef(null);
   const pointerHeld = useRef(false);
+  const pendingReveal = useRef(false);
+  const pendingLayout = useRef(null);
+  const revealOnLayout = useRef(true);
   const [scrollLayout, setScrollLayout] = useState({ docked: false, width: 0, height: 0, focusTick: 0 });
   useLayoutEffect(() => {
     const scroller = scrollRef.current;
@@ -6870,20 +6873,44 @@ export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, 
     const onPointerEnd = () => {
       if (!pointerHeld.current) return;
       pointerHeld.current = false;
-      queueMicrotask(revealFocused);
+      const layout = pendingLayout.current;
+      const reveal = pendingReveal.current;
+      pendingLayout.current = null;
+      pendingReveal.current = false;
+      queueMicrotask(() => {
+        if (layout) {
+          revealOnLayout.current = reveal;
+          setScrollLayout((prev) => {
+            if (!reveal && prev.docked === layout.docked && prev.width === layout.width && prev.height === layout.height) return prev;
+            return {
+              docked: layout.docked,
+              width: layout.width,
+              height: layout.height,
+              focusTick: reveal ? prev.focusTick + 1 : prev.focusTick,
+            };
+          });
+          return;
+        }
+        if (reveal) revealFocused();
+      });
     };
     const update = (event) => {
       const rect = scroller.getBoundingClientRect();
       const focusChanged = event?.type === "focusin" || event?.type === "focusout";
+      const active = document.activeElement;
+      const inside = active instanceof HTMLElement && scroller.contains(active);
+      if (focusChanged && !inside) return;
       const next = {
         docked: voiceCoversScrollport(rect.height, focusedControlHeight(scroller, rect)),
         width: rect.width,
         height: rect.height,
       };
+      if (pointerHeld.current) {
+        pendingLayout.current = next;
+        if (focusChanged && inside) pendingReveal.current = true;
+        return;
+      }
       setScrollLayout((prev) => {
-        const active = document.activeElement;
-        const inside = active instanceof HTMLElement && scroller.contains(active);
-        if (focusChanged && !inside) return prev;
         const focusTick = focusChanged ? prev.focusTick + 1 : prev.focusTick;
         if (!focusChanged && prev.docked === next.docked && prev.width === next.width && prev.height === next.height) return prev;
         return { ...next, focusTick };
@@ -6911,7 +6938,14 @@ export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, 
     };
   }, [scrollKey]);
   useLayoutEffect(() => {
-    if (pointerHeld.current) return;
+    if (!revealOnLayout.current) {
+      revealOnLayout.current = true;
+      return;
+    }
+    if (pointerHeld.current) {
+      pendingReveal.current = true;
+      return;
+    }
     const scroller = scrollRef.current;
     const active = document.activeElement;
     if (!(active instanceof HTMLElement) || !scroller?.contains(active)) return;
