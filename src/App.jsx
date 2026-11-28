@@ -1516,6 +1516,8 @@ function emitSheets() {
 
 function scrollRegionKeyDown(event) {
   const node = event.currentTarget;
+  const target = event.target;
+  if (!(node instanceof HTMLElement) || !(target instanceof Node) || !node.contains(target)) return;
   if (event.key === "ArrowDown" || event.key === "PageDown") {
     node.scrollTop += event.key === "PageDown" ? node.clientHeight : 48;
     event.preventDefault();
