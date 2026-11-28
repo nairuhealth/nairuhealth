@@ -24,13 +24,19 @@ export default function CategoryDemoScreen({ onBack }) {
   return (
     <div className="px-5 pb-6 pt-6">
       <div className="flex items-center gap-3">
-        <button onClick={onBack} className="p-1 -ml-1" type="button" aria-label="Back">
+        <h1
+          ref={headingRef}
+          tabIndex={-1}
+          style={{ order: 3, fontFamily: FONT_DISPLAY, color: TEXT, fontSize: 22, fontWeight: 500 }}
+        >
+          Review categories
+        </h1>
+        <button onClick={onBack} className="p-1 -ml-1" type="button" aria-label="Back" style={{ order: 1 }}>
           <ChevronLeft size={20} color={MUTED} />
         </button>
-        <div className="w-9 h-9 rounded-full flex items-center justify-center" style={{ background: CORAL_DIM }}>
+        <div className="w-9 h-9 rounded-full flex items-center justify-center" style={{ order: 2, background: CORAL_DIM }}>
           <ShieldCheck size={16} color={CORAL} />
         </div>
-        <h1 ref={headingRef} tabIndex={-1} style={{ fontFamily: FONT_DISPLAY, color: TEXT, fontSize: 22, fontWeight: 500 }}>Review categories</h1>
       </div>
       <p style={{ fontFamily: FONT_BODY, color: MUTED, fontSize: 12.5, marginTop: 8, lineHeight: 1.45 }}>
         Dummy findings for a pull-request demo. One example for each OWASP Top 10:2025 category.

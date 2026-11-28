@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from "react";
+import React, { useState, useEffect, useLayoutEffect, useRef, useCallback } from "react";
 import CategoryDemoScreen from "./CategoryDemoScreen.jsx";
 import {
   Home as HomeIcon,
@@ -6312,6 +6312,7 @@ export default function App() {
   const isWide = useIsWideViewport();
   const [showWelcome, setShowWelcome] = useState(true);
   const [tab, setTab] = useState("home");
+  const [scrollGeneration, setScrollGeneration] = useState(0);
   const [member, setMember] = useState(null);
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
@@ -6380,7 +6381,13 @@ export default function App() {
     setRecordsOpen(false);
     setCategoryOpen(false);
     setTab(k);
+    setScrollGeneration((n) => n + 1);
   };
+
+  useLayoutEffect(() => {
+    const scroller = document.querySelector("[data-app-scroll]");
+    if (scroller) scroller.scrollTop = 0;
+  }, [scrollGeneration]);
 
   return (
     <div
