@@ -390,14 +390,21 @@ function useCompactBodyMap() {
       const box = state.target.getBoundingClientRect();
       return x < box.left || x > box.right || y < box.top || y > box.bottom;
     };
-    const paintedLabelMissed = (state) => {
-      if (outsideLabel(state, state.x, state.y)) return true;
+    const boxShift = (state, box = state.target.getBoundingClientRect()) => Math.max(
+      Math.abs(box.left - state.originLeft),
+      Math.abs(box.top - state.originTop),
+      Math.abs(box.width - state.originWidth),
+      Math.abs(box.height - state.originHeight),
+    );
+    const missesPaintedLabel = (state, x, y) => {
+      if (outsideLabel(state, x, y)) return true;
       const doc = state.target.ownerDocument;
       if (typeof doc?.elementFromPoint !== "function") return false;
-      const top = doc.elementFromPoint(state.x, state.y);
+      const top = doc.elementFromPoint(x, y);
       if (!top || typeof top.closest !== "function") return false;
       return top.closest("button[data-system-key], g[data-system-key]") !== state.target;
     };
+    const paintedLabelMissed = (state) => missesPaintedLabel(state, state.x, state.y);
     const releaseMarker = (state) => {
       if (!state?.mark || !state.target) return;
       state.target.removeEventListener("click", state.mark);
@@ -465,21 +472,14 @@ function useCompactBodyMap() {
       target.addEventListener("click", state.mark);
       labelPresses.set(event.pointerId == null ? "pointer" : event.pointerId, state);
     };
-    const labelStill = (state) => {
-      const box = state.target.getBoundingClientRect();
-      return Math.abs(box.left - state.originLeft) <= 1
-        && Math.abs(box.top - state.originTop) <= 1
-        && Math.abs(box.width - state.originWidth) <= 1
-        && Math.abs(box.height - state.originHeight) <= 1;
-    };
     const notePointer = (state, event) => {
       const samples = typeof event.getCoalescedEvents === "function" ? event.getCoalescedEvents() : null;
       const points = samples && samples.length ? [...samples, event] : [event];
-      const stable = labelStill(state);
+      const shift = boxShift(state);
       points.forEach((sample) => {
         if (!Number.isFinite(sample.clientX) || !Number.isFinite(sample.clientY)) return;
-        if (!stable && pointerOffset(state, sample) <= 1) return;
-        if (outsideLabel(state, sample.clientX, sample.clientY)) state.leftLabel = true;
+        if (shift > 0 && pointerOffset(state, sample) <= 1) return;
+        if (missesPaintedLabel(state, sample.clientX, sample.clientY)) state.leftLabel = true;
       });
     };
     const onLabelMove = (event) => {
@@ -518,13 +518,10 @@ function useCompactBodyMap() {
       const view = state.target.ownerDocument?.defaultView;
       const schedule = view?.setTimeout ? view.setTimeout.bind(view) : setTimeout;
       const liveWidth = svg.getBoundingClientRect().width;
-      const boxNow = state.target.getBoundingClientRect();
-      const labelMovedNow = Math.abs(boxNow.left - state.originLeft) > 1
-        || Math.abs(boxNow.top - state.originTop) > 1
-        || Math.abs(boxNow.width - state.originWidth) > 1
-        || Math.abs(boxNow.height - state.originHeight) > 1;
-      if ((liveWidth > 0 && Math.abs(liveWidth - state.svgWidth) > 1) || labelMovedNow) state.resized = true;
-      if (state.hitLabel && state.resized && labelMovedNow && paintedLabelMissed(state)) {
+      const shiftNow = boxShift(state);
+      const lostPress = shiftNow > 0 && paintedLabelMissed(state);
+      if ((liveWidth > 0 && Math.abs(liveWidth - state.svgWidth) > 1) || shiftNow > 1 || lostPress) state.resized = true;
+      if (state.hitLabel && lostPress) {
         const blockOtherClick = (clickEvent) => {
           if (clickEvent.detail === 0) return;
           const node = clickEvent.target;
@@ -544,12 +541,7 @@ function useCompactBodyMap() {
         drop();
         if (!state.hitLabel || state.activated || !state.target.isConnected || !state.resized) return;
         if (controlIsInert(state.target) || releaseCoveredByLayer(state.target.ownerDocument, { clientX: state.x, clientY: state.y })) return;
-        const box = state.target.getBoundingClientRect();
-        const labelMoved = Math.abs(box.left - state.originLeft) > 1
-          || Math.abs(box.top - state.originTop) > 1
-          || Math.abs(box.width - state.originWidth) > 1
-          || Math.abs(box.height - state.originHeight) > 1;
-        if (!labelMoved || !paintedLabelMissed(state)) return;
+        if (!(boxShift(state) > 0 && paintedLabelMissed(state))) return;
         const ClickEvent = view?.MouseEvent;
         if (!ClickEvent) return;
         state.activated = true;
