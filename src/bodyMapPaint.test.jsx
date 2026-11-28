@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { StrictMode, useState } from "react";
+import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { act } from "react-dom/test-utils";
 import { JSDOM } from "jsdom";
@@ -272,6 +272,127 @@ test("a connector scroll that returns, or a release past the map edge, does not 
     vision.dispatchEvent(clickAt(281, 39));
   });
   assert.deepEqual(opened, ["vision"], "a one-pixel move that stays on the visible stroke opens it");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+function MemberPage({ member }) {
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    window.__rerenderMember = () => setTick((value) => value + 1);
+    return () => { delete window.__rerenderMember; };
+  }, []);
+  return (
+    <ScrollAndVoice scrollKey="member" onVoice={() => {}}>
+      <span data-tick={tick} />
+      <MemberDetail member={member} onBack={() => {}} goRecords={() => {}} />
+    </ScrollAndVoice>
+  );
+}
+
+test("a member page re-render keeps a connector scroll from opening the system", async () => {
+  const dom = installDom();
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: 0, top: 0, left: 0, right: 480, bottom: 400, width: 480, height: 400, toJSON() { return this; },
+  });
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div><div id=\"nh-modal-root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  const member = MEMBERS.find((item) => item.id === "appa");
+  await act(async () => {
+    root.render(<MemberPage member={member} />);
+  });
+  const vision = document.querySelector('line[data-connector-key="vision"]');
+  useSvgCoordinates(vision.ownerSVGElement);
+  const scroller = document.querySelector("[data-app-scroll]");
+  scroller.scrollTo = function scrollTo(x, y) {
+    this.scrollLeft = x;
+    this.scrollTop = y;
+  };
+  const at = (type, x, y) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: x, clientY: y, pointerId: 1, isPrimary: true,
+  });
+  await act(async () => {
+    vision.dispatchEvent(at("pointerdown", 280, 39));
+    window.__rerenderMember();
+  });
+  assert.equal(document.querySelector("[data-tick]").getAttribute("data-tick"), "1");
+  await act(async () => {
+    scroller.scrollTop = 48;
+    scroller.scrollTop = 0;
+    scroller.scrollTo(0, 48);
+    scroller.scrollTo(0, 0);
+    dom.window.dispatchEvent(at("pointerup", 280, 39));
+  });
+  assert.equal(document.querySelector("[role='dialog']"), null, "a scroll after the page re-renders does not open the connector");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("a label press and a connector press share the scroll tracker", async () => {
+  const dom = installDom();
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: 0, top: 0, left: 0, right: 480, bottom: 400, width: 480, height: 400, toJSON() { return this; },
+  });
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.hasAttribute("data-app-scroll")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 400, bottom: 400, width: 400, height: 400, toJSON() { return this; } };
+    }
+    if (this.tagName === "BUTTON" && this.getAttribute("data-system-key") === "vision") {
+      return { x: 220, y: 40, top: 40, left: 220, right: 300, bottom: 64, width: 80, height: 24, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="member" onVoice={() => {}}>
+        <BodySystemMap memberId="appa" onSystemClick={(key) => opened.push(key)} />
+      </ScrollAndVoice>,
+    );
+  });
+  const svg = document.querySelector("svg");
+  useSvgCoordinates(svg);
+  const label = document.querySelector('button[data-system-key="vision"]');
+  const liver = document.querySelector('line[data-connector-key="liver"]');
+  const scroller = document.querySelector("[data-app-scroll]");
+  const at = (type, pointerId, x, y) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: x, clientY: y, pointerId, isPrimary: true,
+  });
+  await act(async () => {
+    label.dispatchEvent(at("pointerdown", 1, 250, 50));
+    liver.dispatchEvent(at("pointerdown", 2, 231.72, 147.23));
+    dom.window.dispatchEvent(at("pointerup", 1, 20, 20));
+    scroller.scrollTop = 48;
+    scroller.scrollTop = 0;
+    dom.window.dispatchEvent(at("pointerup", 2, 231.72, 147.23));
+  });
+  assert.deepEqual(opened, [], "ending the label first still cancels the connector after the scroll returns");
+
+  await act(async () => {
+    liver.dispatchEvent(at("pointerdown", 2, 231.72, 147.23));
+    label.dispatchEvent(at("pointerdown", 1, 250, 50));
+    dom.window.dispatchEvent(at("pointerup", 2, 300, 125));
+    scroller.scrollTop = 36;
+    scroller.scrollTop = 0;
+    dom.window.dispatchEvent(at("pointerup", 1, 250, 50));
+    label.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true, detail: 1, clientX: 250, clientY: 50 }));
+  });
+  assert.deepEqual(opened, [], "ending the connector first still cancels the label after the scroll returns");
 
   await act(async () => { root.unmount(); });
   dom.window.close();
