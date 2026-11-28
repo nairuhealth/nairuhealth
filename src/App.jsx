@@ -2845,7 +2845,7 @@ function svgLocalPoint(svg, event) {
   return point.matrixTransform(matrix.inverse());
 }
 
-function BodySystemMap({ memberId, onSystemClick }) {
+export function BodySystemMap({ memberId, onSystemClick }) {
   const statuses = BODY_SYSTEMS[memberId] || {};
   // scoped to this component only \u2014 doesn't touch the global STATUS_* maps used for risk badges elsewhere
   const BODY_STATUS_COLOR = { ...STATUS_COLOR, "no-data": C.textMuted };
