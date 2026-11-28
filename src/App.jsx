@@ -1457,6 +1457,22 @@ function WelcomeScreen({ onGetStarted }) {
    UPLOAD SOURCE SHEET (Camera / Photos / Pick a File)
 ----------------------------------------------------------------*/
 let openSheetCount = 0;
+const sheetWatchers = new Set();
+
+function emitSheets() {
+  sheetWatchers.forEach((fn) => fn(openSheetCount));
+}
+
+function scrollRegionKeyDown(event) {
+  const node = event.currentTarget;
+  if (event.key === "ArrowDown" || event.key === "PageDown") {
+    node.scrollTop += event.key === "PageDown" ? node.clientHeight : 48;
+    event.preventDefault();
+  } else if (event.key === "ArrowUp" || event.key === "PageUp") {
+    node.scrollTop -= event.key === "PageUp" ? node.clientHeight : 48;
+    event.preventDefault();
+  }
+}
 
 function sheetFocusable(node) {
   if (!node) return [];
@@ -1478,6 +1494,7 @@ function FrameLayer({ label, onClose, children }) {
     const background = frame ? [...frame.children].filter((el) => el.id !== "nh-modal-root") : [];
     const previousLayers = modalRoot ? [...modalRoot.children].filter((el) => el !== layerRef.current) : [];
     openSheetCount += 1;
+    emitSheets();
     background.forEach((el) => {
       el.inert = true;
     });
@@ -1518,6 +1535,7 @@ function FrameLayer({ label, onClose, children }) {
     return () => {
       document.removeEventListener("keydown", onKey);
       openSheetCount -= 1;
+      emitSheets();
       previousLayers.forEach((el) => {
         el.inert = false;
       });
@@ -1643,7 +1661,13 @@ function DailyTipModal({ tip, onClose }) {
 
         </div>
 
-        <div className="min-h-0 overflow-y-auto">
+        <div
+          className="min-h-0 overflow-y-auto rounded-2xl"
+          tabIndex={0}
+          role="region"
+          aria-label="Health tip"
+          onKeyDown={scrollRegionKeyDown}
+        >
           <div className="rounded-2xl px-4 py-3" style={{ background: C.tealDim }}>
             <p style={{ fontFamily: FONT_BODY, color: C.text, fontSize: 13, lineHeight: 1.55 }}>{tip}</p>
           </div>
@@ -1707,7 +1731,13 @@ function HighAlertsModal({ onClose }) {
 
         </div>
 
-        <div className="mt-4 flex min-h-0 flex-col gap-2 overflow-y-auto">
+        <div
+          className="mt-4 flex min-h-0 flex-col gap-2 overflow-y-auto"
+          tabIndex={0}
+          role="region"
+          aria-label="Alerts"
+          onKeyDown={scrollRegionKeyDown}
+        >
           {items.map((item, i) => (
             <div key={i} className="rounded-2xl px-4 py-3" style={{ background: C.coralDim }}>
               <span style={{ fontFamily: FONT_BODY, color: C.text, fontSize: 13, fontWeight: 600 }}>{item.label}</span>
@@ -1731,7 +1761,7 @@ function HighAlertsModal({ onClose }) {
   );
 }
 
-function HomeScreen({ goMember, goActivity, goCarePlans, goCommunity, goSurgical, goChat, goShareParents, showHighAlerts, setShowHighAlerts, showDailyTip, setShowDailyTip, setDailyTipSeen, todaysTip }) {
+function HomeScreen({ goMember, goActivity, goCarePlans, goCommunity, goSurgical, goChat, goShareParents, showHighAlerts, setShowHighAlerts, showDailyTip, setShowDailyTip, setDailyTipSeen, setAlertsSeen, todaysTip }) {
   const [tasks, setTasks] = useState(buildInitialTasks);
   const [taskViewOpen, setTaskViewOpen] = useState({ today: true, pending: false });
   const [attentionOpen, setAttentionOpen] = useState({ high: true, medium: false, low: false });
@@ -2210,7 +2240,7 @@ function HomeScreen({ goMember, goActivity, goCarePlans, goCommunity, goSurgical
           }}
         />
       )}
-      {showHighAlerts && <HighAlertsModal onClose={() => setShowHighAlerts(false)} />}
+      {showHighAlerts && <HighAlertsModal onClose={() => { setShowHighAlerts(false); setAlertsSeen(true); }} />}
     </div>
   );
 }
@@ -6261,14 +6291,6 @@ function VoiceModal({ onClose }) {
               </div>
             </div>
             <p style={{ fontFamily: FONT_BODY, color: C.textMuted, fontSize: 13 }}>Listening…</p>
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-xl px-6 py-2.5"
-              style={{ background: C.surface, border: `1px solid ${C.borderSoft}`, fontFamily: FONT_BODY, color: C.text, fontSize: 13.5, fontWeight: 600 }}
-            >
-              Cancel
-            </button>
           </div>
         ) : example === "chart" ? (
           <div className="flex flex-col gap-4">
@@ -6299,13 +6321,6 @@ function VoiceModal({ onClose }) {
                 Trending upward — from 142 to 168 mg/dL since March.
               </p>
             </div>
-            <button
-              onClick={onClose}
-              className="text-center py-2.5 rounded-xl text-sm font-medium"
-              style={{ background: C.marigold, color: C.bg, fontFamily: FONT_BODY }}
-            >
-              Done
-            </button>
           </div>
         ) : example === "chat" ? (
           <div className="flex flex-col gap-4">
@@ -6330,13 +6345,6 @@ function VoiceModal({ onClose }) {
                 <span style={{ fontFamily: FONT_BODY, color: C.marigold, fontSize: 11, fontWeight: 600 }}>Pulled from your chat with Dr. Mishra</span>
               </div>
             </div>
-            <button
-              onClick={onClose}
-              className="text-center py-2.5 rounded-xl text-sm font-medium"
-              style={{ background: C.marigold, color: C.bg, fontFamily: FONT_BODY }}
-            >
-              Done
-            </button>
           </div>
         ) : (
           // example === "reminder"
@@ -6395,16 +6403,16 @@ function VoiceModal({ onClose }) {
                 </div>
               </div>
             )}
-
-            <button
-              onClick={onClose}
-              className="text-center py-2.5 rounded-xl text-sm font-medium"
-              style={{ background: C.marigold, color: C.bg, fontFamily: FONT_BODY }}
-            >
-              Done
-            </button>
           </div>
         )}
+        <button
+          type="button"
+          onClick={onClose}
+          className="mt-4 w-full rounded-xl py-2.5 text-sm font-medium"
+          style={{ background: C.marigold, color: C.bg, fontFamily: FONT_BODY }}
+        >
+          {phase === "listening" ? "Cancel" : "Done"}
+        </button>
       </div>
     </div>
     </FrameLayer>
@@ -6475,20 +6483,33 @@ export default function App() {
   const [showHighAlerts, setShowHighAlerts] = useState(false);
   const [showDailyTip, setShowDailyTip] = useState(false);
   const [dailyTipSeen, setDailyTipSeen] = useState(false);
+  const [alertsSeen, setAlertsSeen] = useState(false);
+  const [sheetCount, setSheetCount] = useState(0);
   const todaysTip = getTodaysTip();
 
   useEffect(() => {
-    if (showWelcome || showHighAlerts || dailyTipSeen) return;
-    const t = setTimeout(() => setShowDailyTip(true), 500);
-    return () => clearTimeout(t);
-  }, [showWelcome, showHighAlerts, dailyTipSeen]);
+    sheetWatchers.add(setSheetCount);
+    setSheetCount(openSheetCount);
+    return () => sheetWatchers.delete(setSheetCount);
+  }, []);
 
   useEffect(() => {
-    if (dailyTipSeen && PENDING_ACTIONS.high.length > 0) {
-      const t = setTimeout(() => setShowHighAlerts(true), 400);
-      return () => clearTimeout(t);
-    }
-  }, [dailyTipSeen]);
+    if (showWelcome || showDailyTip || showHighAlerts || dailyTipSeen || sheetCount > 0) return;
+    const t = setTimeout(() => {
+      if (openSheetCount > 0) return;
+      setShowDailyTip(true);
+    }, 500);
+    return () => clearTimeout(t);
+  }, [showWelcome, showDailyTip, showHighAlerts, dailyTipSeen, sheetCount]);
+
+  useEffect(() => {
+    if (!dailyTipSeen || alertsSeen || showDailyTip || showHighAlerts || sheetCount > 0 || PENDING_ACTIONS.high.length === 0) return;
+    const t = setTimeout(() => {
+      if (openSheetCount > 0) return;
+      setShowHighAlerts(true);
+    }, 400);
+    return () => clearTimeout(t);
+  }, [dailyTipSeen, alertsSeen, showDailyTip, showHighAlerts, sheetCount]);
 
   const goMember = (m) => {
     setActivityOpen(false);
@@ -6629,6 +6650,7 @@ export default function App() {
                   showDailyTip={showDailyTip}
                   setShowDailyTip={setShowDailyTip}
                   setDailyTipSeen={setDailyTipSeen}
+                  setAlertsSeen={setAlertsSeen}
                   todaysTip={todaysTip}
                 />
               ) : tab === "family" ? (
