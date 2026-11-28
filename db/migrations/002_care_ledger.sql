@@ -19,3 +19,11 @@ CREATE TABLE invoice_lines (
   quantity INTEGER NOT NULL,
   price_paise INTEGER NOT NULL
 );
+
+CREATE TABLE invoice_requests (
+  member_id TEXT NOT NULL REFERENCES members (id),
+  client_request_id TEXT NOT NULL,
+  payload_hash TEXT NOT NULL,
+  invoice_id TEXT NOT NULL REFERENCES invoices (id),
+  PRIMARY KEY (member_id, client_request_id)
+);
