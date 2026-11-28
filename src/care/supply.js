@@ -9,17 +9,19 @@ export function fullSupplyDays(quantity, perDay) {
 }
 
 export function refillPlan(medicine) {
-  const quantity = Number(medicine.quantity);
-  const perDay = Number(medicine.perDay);
-  const noteText = medicine.note ?? "";
-  if (!Number.isFinite(quantity) || quantity < 0 || !Number.isFinite(perDay) || perDay <= 0) {
-    return { sku: medicine.sku, days: null, noteText };
-  }
   return {
     sku: medicine.sku,
-    days: quantity / perDay,
-    noteText,
+    days: daysOfSupply(Number(medicine.quantity), Number(medicine.perDay)),
+    noteText: medicine.note ?? "",
   };
+}
+
+export function rememberSaveRequest(state, quoteKey, outcome) {
+  if ((outcome == null || outcome === "unknown") && state?.quoteKey === quoteKey && state.id) return state;
+  if (outcome == null || outcome === "unknown") {
+    return { quoteKey, id: crypto.randomUUID() };
+  }
+  return { quoteKey, id: "" };
 }
 
 export function overlappingPairs(events) {

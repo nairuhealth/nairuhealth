@@ -1,48 +1,62 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import { dirname } from "node:path";
-
-const require = createRequire(import.meta.url);
-const { DatabaseSync } = require(["node", "sqlite"].join(":"));
+import pg from "pg";
 import { MEMBERS, panelBySku } from "./catalog.js";
+import { MIGRATION_SQL, MIGRATION_VERSION } from "./migrationSql.js";
 import { quoteVisit } from "./money.js";
 
-const migrationSql = readFileSync(new URL("../../db/migrations/002_care_ledger.sql", import.meta.url), "utf8");
+const { Pool } = pg;
 
-let db;
+const SQL = {
+  bootstrap: `CREATE TABLE IF NOT EXISTS schema_migrations (
+    version integer PRIMARY KEY,
+    applied_at timestamptz NOT NULL DEFAULT now()
+  )`,
+  lock: "SELECT pg_advisory_xact_lock($1)",
+  migrationVersion: "SELECT version FROM schema_migrations WHERE version = $1",
+  insertVersion: "INSERT INTO schema_migrations (version) VALUES ($1)",
+  insertMember: "INSERT INTO members (id, email) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING",
+  findRequest: `SELECT invoice_id, payload_hash FROM invoice_requests
+    WHERE member_id = $1 AND client_request_id = $2 FOR UPDATE`,
+  insertInvoice: `INSERT INTO invoices (id, member_id, subtotal_paise, tax_paise, total_paise, note)
+    VALUES ($1, $2, $3, $4, $5, $6)`,
+  insertLine: `INSERT INTO invoice_lines (id, invoice_id, sku, quantity, price_paise)
+    VALUES ($1, $2, $3, $4, $5)`,
+  insertRequest: `INSERT INTO invoice_requests (member_id, client_request_id, payload_hash, invoice_id)
+    VALUES ($1, $2, $3, $4)
+    ON CONFLICT (member_id, client_request_id) DO NOTHING
+    RETURNING invoice_id`,
+  readInvoice: `SELECT id, member_id AS "memberId", subtotal_paise AS "subtotalPaise",
+    tax_paise AS "taxPaise", total_paise AS "totalPaise", note
+    FROM invoices WHERE id = $1`,
+  readLines: `SELECT id, sku, quantity, price_paise AS "pricePaise"
+    FROM invoice_lines WHERE invoice_id = $1 ORDER BY id`,
+  listIds: "SELECT id FROM invoices WHERE member_id = $1 ORDER BY id",
+};
+
+let pool;
+let testClient = null;
+
+export function setLedgerClientForTests(client) {
+  testClient = client;
+}
+
+function configError() {
+  if (!process.env.DATABASE_URL) {
+    return { status: 500, body: { message: "DATABASE_URL is not configured" } };
+  }
+  if (!process.env.CARE_MEMBER_ACCESS) {
+    return { status: 500, body: { message: "CARE_MEMBER_ACCESS is not configured" } };
+  }
+  return null;
+}
 
 function configuredAccess() {
-  const raw = process.env.CARE_MEMBER_ACCESS ?? "";
   const codes = new Map();
-  for (const part of raw.split(",")) {
+  for (const part of (process.env.CARE_MEMBER_ACCESS ?? "").split(",")) {
     const splitAt = part.indexOf("=");
-    if (splitAt <= 0) continue;
-    codes.set(part.slice(0, splitAt), part.slice(splitAt + 1));
+    if (splitAt > 0) codes.set(part.slice(0, splitAt), part.slice(splitAt + 1));
   }
   return codes;
-}
-
-function openDatabase() {
-  const location = process.env.CARE_LEDGER_DB || ":memory:";
-  if (location !== ":memory:") mkdirSync(dirname(location), { recursive: true });
-  const next = new DatabaseSync(location);
-  next.exec("PRAGMA foreign_keys = ON");
-  const ready = next.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'invoices'").get();
-  if (!ready) next.exec(migrationSql);
-  const insertMember = next.prepare("INSERT OR IGNORE INTO members (id, email) VALUES (?, ?)");
-  for (const member of MEMBERS) insertMember.run(member.id, member.email);
-  return next;
-}
-
-function database() {
-  if (!db) db = openDatabase();
-  return db;
-}
-
-export function resetInvoices() {
-  if (db) db.close();
-  db = null;
 }
 
 function authorize(memberId, accessCode) {
@@ -56,37 +70,53 @@ function authorize(memberId, accessCode) {
   return null;
 }
 
+async function withClient(fn) {
+  if (testClient) return fn(testClient);
+  if (!pool) pool = new Pool({ connectionString: process.env.DATABASE_URL });
+  const client = await pool.connect();
+  try {
+    return await fn(client);
+  } finally {
+    client.release();
+  }
+}
+
+async function ensureSchema(client) {
+  await client.query(SQL.bootstrap);
+  await client.query("BEGIN");
+  try {
+    await client.query(SQL.lock, [214201]);
+    const found = await client.query(SQL.migrationVersion, [MIGRATION_VERSION]);
+    if (found.rowCount === 0) {
+      await client.query(MIGRATION_SQL);
+      await client.query(SQL.insertVersion, [MIGRATION_VERSION]);
+      for (const member of MEMBERS) {
+        await client.query(SQL.insertMember, [member.id, member.email]);
+      }
+    }
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  }
+}
+
 function payloadHash(memberId, note, lines) {
   const normalized = {
     memberId,
     note,
-    lines: lines
+    lines: [...lines]
       .map((line) => ({ sku: line.sku, quantity: line.quantity }))
       .sort((left, right) => left.sku.localeCompare(right.sku)),
   };
   return createHash("sha256").update(JSON.stringify(normalized)).digest("hex");
 }
 
-function readInvoice(ledger, invoiceId) {
-  const header = ledger.prepare(`
-    SELECT id, member_id AS memberId, subtotal_paise AS subtotalPaise, tax_paise AS taxPaise,
-           total_paise AS totalPaise, note
-    FROM invoices WHERE id = ?
-  `).get(invoiceId);
-  if (!header) return null;
-  const lines = ledger.prepare(`
-    SELECT id, sku, quantity, price_paise AS pricePaise
-    FROM invoice_lines WHERE invoice_id = ? ORDER BY id
-  `).all(invoiceId).map((line) => ({ ...line }));
-  return { ...header, lines };
-}
-
-export function invoicesForMember(memberId) {
-  const ledger = database();
-  const headers = ledger.prepare(`
-    SELECT id FROM invoices WHERE member_id = ? ORDER BY id
-  `).all(memberId);
-  return headers.map((row) => readInvoice(ledger, row.id));
+async function readInvoice(client, invoiceId) {
+  const header = await client.query(SQL.readInvoice, [invoiceId]);
+  if (header.rowCount === 0) return null;
+  const lines = await client.query(SQL.readLines, [invoiceId]);
+  return { ...header.rows[0], lines: lines.rows.map((line) => ({ ...line })) };
 }
 
 function priceLines(lines) {
@@ -107,81 +137,98 @@ function priceLines(lines) {
   return { priced };
 }
 
-/**
- * Record a quote in the SQL ledger. Callers must already be authorized.
- * @param {object} input
- * @returns {{ status: number, body: { id?: string, amount?: number, message?: string } }}
- */
-export function createInvoice(input) {
-  const priced = priceLines(input?.lines);
-  if (priced.error) return priced.error;
-
-  let quote;
-  try {
-    quote = quoteVisit(priced.priced);
-  } catch {
-    return { status: 400, body: { message: "Quote is not a whole number of paise" } };
+async function replayRequest(client, memberId, requestId, hash) {
+  const winner = await client.query(SQL.findRequest, [memberId, requestId]);
+  if (winner.rowCount === 0) {
+    return { status: 500, body: { message: "The invoice could not be stored" } };
   }
-
-  const note = typeof input.note === "string" ? input.note : "";
-  const requestId = typeof input.clientRequestId === "string" ? input.clientRequestId : "";
-  const hash = payloadHash(input.memberId, note, priced.priced);
-  const ledger = database();
-
-  const existing = requestId
-    ? ledger.prepare(`
-        SELECT invoice_id AS invoiceId, payload_hash AS payloadHash
-        FROM invoice_requests WHERE member_id = ? AND client_request_id = ?
-      `).get(input.memberId, requestId)
-    : undefined;
-  if (existing) {
-    if (existing.payloadHash !== hash) {
-      return { status: 409, body: { message: "This request id was already used for a different quote" } };
-    }
-    const invoice = readInvoice(ledger, existing.invoiceId);
-    return { status: 200, body: { id: invoice.id, amount: invoice.totalPaise } };
+  if (winner.rows[0].payload_hash !== hash) {
+    return { status: 409, body: { message: "This request id was already used for a different quote" } };
   }
-
-  const id = randomUUID();
-  ledger.exec("BEGIN");
-  try {
-    ledger.prepare(`
-      INSERT INTO invoices (id, member_id, subtotal_paise, tax_paise, total_paise, note)
-      VALUES (?, ?, ?, ?, ?, ?)
-    `).run(id, input.memberId, quote.subtotalPaise, quote.taxPaise, quote.totalPaise, note);
-    const insertLine = ledger.prepare(`
-      INSERT INTO invoice_lines (id, invoice_id, sku, quantity, price_paise)
-      VALUES (?, ?, ?, ?, ?)
-    `);
-    priced.priced.forEach((line, index) => {
-      insertLine.run(`${id}:${index + 1}`, id, line.sku, line.quantity, line.pricePaise);
-    });
-    if (requestId) {
-      ledger.prepare(`
-        INSERT INTO invoice_requests (member_id, client_request_id, payload_hash, invoice_id)
-        VALUES (?, ?, ?, ?)
-      `).run(input.memberId, requestId, hash, id);
-    }
-    ledger.exec("COMMIT");
-  } catch (error) {
-    ledger.exec("ROLLBACK");
-    throw error;
-  }
-
-  return { status: 201, body: { id, amount: quote.totalPaise } };
+  const invoice = await readInvoice(client, winner.rows[0].invoice_id);
+  return { status: 200, body: { id: invoice.id, amount: Number(invoice.totalPaise) } };
 }
 
-export function handleInvoiceRequest({ method, memberId, accessCode, body }) {
-  if (method === "GET") {
-    const denied = authorize(memberId ?? "", accessCode ?? "");
-    if (denied) return denied;
-    return { status: 200, body: { invoices: invoicesForMember(memberId) } };
+async function storeInvoice(client, input, quote, priced, hash) {
+  const requestId = typeof input.clientRequestId === "string" ? input.clientRequestId : "";
+  const note = typeof input.note === "string" ? input.note : "";
+  await client.query("BEGIN");
+  try {
+    if (requestId) {
+      const existing = await client.query(SQL.findRequest, [input.memberId, requestId]);
+      if (existing.rowCount > 0) {
+        await client.query("COMMIT");
+        if (existing.rows[0].payload_hash !== hash) {
+          return { status: 409, body: { message: "This request id was already used for a different quote" } };
+        }
+        const invoice = await readInvoice(client, existing.rows[0].invoice_id);
+        return { status: 200, body: { id: invoice.id, amount: Number(invoice.totalPaise) } };
+      }
+    }
+
+    const id = randomUUID();
+    await client.query(SQL.insertInvoice, [
+      id, input.memberId, quote.subtotalPaise, quote.taxPaise, quote.totalPaise, note,
+    ]);
+    for (let index = 0; index < priced.length; index += 1) {
+      const line = priced[index];
+      await client.query(SQL.insertLine, [`${id}:${index + 1}`, id, line.sku, line.quantity, line.pricePaise]);
+    }
+    if (requestId) {
+      const inserted = await client.query(SQL.insertRequest, [input.memberId, requestId, hash, id]);
+      if (inserted.rowCount === 0) {
+        await client.query("ROLLBACK");
+        return replayRequest(client, input.memberId, requestId, hash);
+      }
+    }
+    await client.query("COMMIT");
+    return { status: 201, body: { id, amount: quote.totalPaise } };
+  } catch (error) {
+    try { await client.query("ROLLBACK"); } catch { /* the transaction is already closed */ }
+    if (error?.code === "23505" && requestId) {
+      return replayRequest(client, input.memberId, requestId, hash);
+    }
+    return { status: 500, body: { message: "The invoice could not be stored" } };
   }
-  if (method === "POST") {
-    const payload = body ?? {};
-    const denied = authorize(payload.memberId, accessCode ?? payload.accessCode ?? "");
-    if (denied) return denied;
-    return createInvoice(payload);
+}
+
+export async function handleInvoiceRequest({ method, memberId, accessCode, body }) {
+  const missing = configError();
+  if (missing) return missing;
+  if (method === "POST" && (body == null || typeof body !== "object" || Array.isArray(body))) {
+    return { status: 400, body: { message: "Invoice request was not valid JSON" } };
   }
-  return { status: 405, body: { message: "Method not allowed" } };
+  try {
+    if (method === "GET") {
+      const denied = authorize(memberId ?? "", accessCode ?? "");
+      if (denied) return denied;
+      return await withClient(async (client) => {
+        await ensureSchema(client);
+        const ids = await client.query(SQL.listIds, [memberId]);
+        const invoices = [];
+        for (const row of ids.rows) invoices.push(await readInvoice(client, row.id));
+        return { status: 200, body: { invoices } };
+      });
+    }
+    if (method === "POST") {
+      const denied = authorize(body.memberId, accessCode ?? body.accessCode ?? "");
+      if (denied) return denied;
+      const priced = priceLines(body.lines);
+      if (priced.error) return priced.error;
+      let quote;
+      try {
+        quote = quoteVisit(priced.priced);
+      } catch {
+        return { status: 400, body: { message: "Quote is not a whole number of paise" } };
+      }
+      const hash = payloadHash(body.memberId, typeof body.note === "string" ? body.note : "", priced.priced);
+      return await withClient(async (client) => {
+        await ensureSchema(client);
+        return storeInvoice(client, body, quote, priced.priced, hash);
+      });
+    }
+    return { status: 405, body: { message: "Method not allowed" } };
+  } catch {
+    return { status: 500, body: { message: "The invoice could not be stored" } };
+  }
 }
