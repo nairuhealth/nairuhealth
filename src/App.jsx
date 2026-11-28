@@ -6854,6 +6854,12 @@ export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, 
     observer.observe(scroller);
     return () => observer.disconnect();
   }, [scrollKey]);
+  useLayoutEffect(() => {
+    const scroller = scrollRef.current;
+    const active = document.activeElement;
+    if (!(active instanceof HTMLElement) || !scroller?.contains(active)) return;
+    revealControl(active);
+  }, [docked]);
   return (
     <>
       <div className="relative flex-1 min-h-0">
@@ -6874,7 +6880,10 @@ export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, 
           {children}
         </div>
       </div>
-      <div className="relative shrink-0 flex items-center">
+      <div
+        className="relative flex w-full shrink-0 items-center"
+        style={{ background: C.surface, borderTop: `1px solid ${C.borderSoft}` }}
+      >
         <VoiceButton docked={docked} onClick={onVoice} />
         {footer}
       </div>
@@ -6884,10 +6893,7 @@ export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, 
 
 function BottomNav({ tab, setTab }) {
   return (
-    <div
-      className="shrink-0 flex items-center px-1 pb-2 pt-2"
-      style={{ background: C.surface, borderTop: `1px solid ${C.borderSoft}` }}
-    >
+    <div className="flex min-w-0 flex-1 items-center px-1 pb-2 pt-2">
       {TABS.map((t) => (
         <NavBtn key={t.key} t={t} active={tab === t.key} onClick={() => setTab(t.key)} />
       ))}

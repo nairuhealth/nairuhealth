@@ -300,9 +300,14 @@ test("closing a system after the map layout changes focuses the matching button"
   dom.window.close();
 });
 
+function overlaps(first, second) {
+  return first.top < second.bottom && first.bottom > second.top && first.left < second.right && first.right > second.left;
+}
+
 test("resizing the map moves focus to the same system without opening it", async () => {
   const dom = installDom();
   let width = 480;
+  let scrollHeight = 200;
   dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
     x: 0,
     y: 0,
@@ -329,19 +334,19 @@ test("resizing the map moves focus to the same system without opening it", async
   globalThis.ResizeObserver = dom.window.ResizeObserver;
   dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
     if (this.hasAttribute("data-app-scroll")) {
-      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: 100, width: 320, height: 100, toJSON() { return this; } };
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: scrollHeight, width: 320, height: scrollHeight, toJSON() { return this; } };
     }
     if (this.getAttribute("aria-label") === "Voice assistant") {
-      const top = this.getAttribute("data-voice-docked") === "true" ? 100 : 30;
+      const top = this.getAttribute("data-voice-docked") === "true" ? scrollHeight : scrollHeight - 70;
       return { x: 250, y: top, top, left: 250, right: 304, bottom: top + 54, width: 54, height: 54, toJSON() { return this; } };
     }
     if (this.tagName === "BUTTON" && this.getAttribute("data-system-key") && this.closest("svg")) {
-      return { x: 10, y: 40, top: 40, left: 10, right: 100, bottom: 64, width: 90, height: 24, toJSON() { return this; } };
+      return { x: 220, y: 40, top: 40, left: 220, right: 300, bottom: 64, width: 80, height: 24, toJSON() { return this; } };
     }
     if (this.tagName === "BUTTON" && this.getAttribute("data-system-key")) {
       const scroller = this.closest("[data-app-scroll]");
-      const top = 420 - (scroller?.scrollTop || 0);
-      return { x: 10, y: top, top, left: 10, right: 150, bottom: top + 32, width: 140, height: 32, toJSON() { return this; } };
+      const top = 500 - (scroller?.scrollTop || 0);
+      return { x: 220, y: top, top, left: 220, right: 300, bottom: top + 40, width: 80, height: 40, toJSON() { return this; } };
     }
     return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
   };
@@ -372,30 +377,45 @@ test("resizing the map moves focus to the same system without opening it", async
     });
   };
 
+  const clearOfVoice = () => {
+    const button = document.activeElement;
+    const scroller = document.querySelector("[data-app-scroll]");
+    const voice = document.querySelector('button[aria-label="Voice assistant"]');
+    const box = button.getBoundingClientRect();
+    const view = scroller.getBoundingClientRect();
+    const voiceBox = voice.getBoundingClientRect();
+    assert.equal(document.querySelector("[role='dialog']"), null);
+    assert.deepEqual(opened, []);
+    assert.equal(button?.getAttribute("data-system-key"), "vision");
+    assert.ok(box.left < voiceBox.right && box.right > voiceBox.left, "the control shares the voice button's horizontal band");
+    assert.ok(box.top >= view.top && box.bottom <= view.bottom, "the focused button stays inside the scrollport");
+    assert.equal(overlaps(box, voiceBox), false);
+    return { button, voice };
+  };
+
   width = 320;
   await resize();
-  const listButton = document.activeElement;
-  const scroller = document.querySelector("[data-app-scroll]");
-  const voice = document.querySelector('button[aria-label="Voice assistant"]');
-  assert.equal(document.querySelector("[role='dialog']"), null);
-  assert.deepEqual(opened, []);
-  assert.equal(listButton?.getAttribute("data-system-key"), "vision");
-  assert.equal(svg.contains(listButton), false);
-  const box = listButton.getBoundingClientRect();
-  const view = scroller.getBoundingClientRect();
-  const voiceBox = voice.getBoundingClientRect();
-  assert.equal(voice.getAttribute("data-voice-docked"), "true");
-  assert.ok(scroller.scrollTop > 0, "the replacement button is scrolled into view");
-  assert.ok(box.top >= view.top && box.bottom <= view.bottom, "the focused button stays inside the scrollport");
-  assert.ok(voiceBox.top >= view.bottom, "the voice button sits outside the scrollport");
-  assert.ok(box.bottom <= voiceBox.top && (box.right <= voiceBox.left || box.left >= voiceBox.right || box.bottom <= voiceBox.top), "the focused button is clear of the voice button");
+  let placed = clearOfVoice();
+  assert.equal(svg.contains(placed.button), false);
+  assert.equal(placed.voice.getAttribute("data-voice-docked"), "false");
+
+  scrollHeight = 100;
+  await resize();
+  placed = clearOfVoice();
+  assert.equal(placed.voice.getAttribute("data-voice-docked"), "true");
+  assert.ok(placed.voice.getBoundingClientRect().top >= document.querySelector("[data-app-scroll]").getBoundingClientRect().bottom);
+
+  scrollHeight = 200;
+  await resize();
+  placed = clearOfVoice();
+  assert.equal(placed.voice.getAttribute("data-voice-docked"), "false");
+  assert.equal(placed.button, document.activeElement);
 
   width = 480;
   await resize();
-  assert.equal(document.querySelector("[role='dialog']"), null);
-  assert.deepEqual(opened, []);
-  assert.equal(document.activeElement?.getAttribute("data-system-key"), "vision");
-  assert.equal(svg.contains(document.activeElement), true);
+  placed = clearOfVoice();
+  assert.equal(svg.contains(placed.button), true);
+  assert.equal(placed.voice.getAttribute("data-voice-docked"), "false");
 
   await act(async () => {
     root.unmount();
