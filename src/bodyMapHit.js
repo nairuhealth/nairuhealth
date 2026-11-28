@@ -52,11 +52,21 @@ export function distanceToSegment(point, segment) {
   return closestOnSegment(point, segment).dist;
 }
 
+function onDash(closest) {
+  const [dash, gap] = STROKE_DASH;
+  return closest.along % (dash + gap) < dash;
+}
+
 export function onPaintedStroke(point, segment) {
   const closest = closestOnSegment(point, segment);
   if (closest.dist > CONNECTOR_HIT_RADIUS) return false;
-  const [dash, gap] = STROKE_DASH;
-  return closest.along % (dash + gap) < dash;
+  return onDash(closest);
+}
+
+function onVisibleStroke(point, segment) {
+  const closest = closestOnSegment(point, segment);
+  if (closest.dist > VISIBLE_STROKE_WIDTH / 2 + 1e-6) return false;
+  return onDash(closest);
 }
 
 export function nearestBodySystem(point) {
@@ -88,22 +98,27 @@ export function nearestConnector(point) {
 export function bodyMapHit(point) {
   const visibleMarkers = [];
   const candidates = [];
-  let topPainted = null;
+  let topVisible = null;
+  let nearestExpanded = null;
   for (const system of SYSTEM_DEFS) {
     const markerDist = Math.hypot(point.x - system.ax, point.y - system.ay);
     const segment = connectorSegment(system);
-    const connectorDist = distanceToSegment(point, segment);
+    const closestPoint = closestOnSegment(point, segment);
     if (markerDist <= VISIBLE_MARKER_RADIUS) visibleMarkers.push({ kind: "marker", system, dist: markerDist });
-    if (onPaintedStroke(point, segment)) topPainted = system;
+    if (onVisibleStroke(point, segment)) topVisible = system;
+    if (onPaintedStroke(point, segment) && (!nearestExpanded || closestPoint.dist < nearestExpanded.dist)) {
+      nearestExpanded = { system, dist: closestPoint.dist };
+    }
     if (markerDist <= MARKER_HIT_RADIUS) candidates.push({ kind: "marker", system, dist: markerDist });
-    if (connectorDist <= CONNECTOR_HIT_RADIUS) candidates.push({ kind: "connector", system, dist: connectorDist });
+    if (closestPoint.dist <= CONNECTOR_HIT_RADIUS) candidates.push({ kind: "connector", system, dist: closestPoint.dist });
   }
   const closest = (items) => items.slice().sort((a, b) => a.dist - b.dist)[0];
   if (visibleMarkers.length > 0) {
     const marker = closest(visibleMarkers);
     return { kind: "marker", system: marker.system };
   }
-  if (topPainted) return { kind: "connector", system: topPainted };
+  if (topVisible) return { kind: "connector", system: topVisible };
+  if (nearestExpanded) return { kind: "connector", system: nearestExpanded.system };
   if (candidates.length === 0) return null;
   const hit = closest(candidates);
   return { kind: hit.kind, system: hit.system };

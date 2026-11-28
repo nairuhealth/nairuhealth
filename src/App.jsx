@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import CategoryDemoScreen from "./CategoryDemoScreen.jsx";
-import { BODY_MAP_LAYOUT, STROKE_DASH, SYSTEM_DEFS, VISIBLE_MARKER_RADIUS, VISIBLE_STROKE_WIDTH, bodyMapHit, connectorSegment } from "./bodyMapHit.js";
+import { BODY_MAP_LAYOUT, CONNECTOR_HIT_RADIUS, MARKER_HIT_RADIUS, STROKE_DASH, SYSTEM_DEFS, VISIBLE_MARKER_RADIUS, VISIBLE_STROKE_WIDTH, bodyMapHit, connectorSegment } from "./bodyMapHit.js";
 import {
   Home as HomeIcon,
   Users,
@@ -2953,7 +2953,8 @@ function BodySystemMap({ memberId, onSystemClick }) {
               x2={segment.x2}
               y2={segment.y2}
               stroke="transparent"
-              strokeWidth="14"
+              strokeWidth={CONNECTOR_HIT_RADIUS * 2}
+              strokeLinecap="round"
               style={{ cursor: "pointer" }}
               onClick={openAtPoint}
             />
@@ -2964,7 +2965,7 @@ function BodySystemMap({ memberId, onSystemClick }) {
             key={`marker-${s.key}`}
             cx={s.ax}
             cy={s.ay}
-            r="12"
+            r={MARKER_HIT_RADIUS}
             fill="transparent"
             style={{ cursor: "pointer" }}
             onClick={openAtPoint}

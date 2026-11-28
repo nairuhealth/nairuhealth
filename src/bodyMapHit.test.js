@@ -4,8 +4,10 @@ import {
   CONNECTOR_HIT_RADIUS,
   MARKER_HIT_RADIUS,
   VISIBLE_MARKER_RADIUS,
+  VISIBLE_STROKE_WIDTH,
   SYSTEM_DEFS,
   bodyMapHit,
+  closestOnSegment,
   connectorSegment,
   distanceToSegment,
   onPaintedStroke,
@@ -33,6 +35,8 @@ test("where the Cardio and Respiration dashes overlap, the later stroke opens Re
   const point = { x: 218.35, y: 97.98 };
   const cardio = SYSTEM_DEFS.find((system) => system.key === "cardio");
   const respiration = SYSTEM_DEFS.find((system) => system.key === "respiration");
+  assert.ok(distanceToSegment(point, connectorSegment(cardio)) <= VISIBLE_STROKE_WIDTH / 2);
+  assert.ok(distanceToSegment(point, connectorSegment(respiration)) <= VISIBLE_STROKE_WIDTH / 2);
   assert.equal(onPaintedStroke(point, connectorSegment(cardio)), true);
   assert.equal(onPaintedStroke(point, connectorSegment(respiration)), true);
   assert.equal(bodyMapHit(point).system.key, "respiration");
@@ -75,6 +79,27 @@ test("a painted Liver dash opens Liver where the Digestion stroke is only a gap"
 test("the Hearing dot opens Hearing", () => {
   const hearing = SYSTEM_DEFS.find((system) => system.key === "hearing");
   assert.equal(bodyMapHit({ x: hearing.ax, y: hearing.ay }).system.key, "hearing");
+});
+
+test("a visible Digestion dash opens Digestion when Liver is only inside the wider target", () => {
+  const point = { x: 213.96, y: 138.71 };
+  const digestion = SYSTEM_DEFS.find((system) => system.key === "digestion");
+  const liver = SYSTEM_DEFS.find((system) => system.key === "liver");
+  assert.ok(distanceToSegment(point, connectorSegment(digestion)) <= VISIBLE_STROKE_WIDTH / 2);
+  assert.ok(distanceToSegment(point, connectorSegment(liver)) > VISIBLE_STROKE_WIDTH / 2);
+  assert.equal(onPaintedStroke(point, connectorSegment(liver)), true);
+  assert.equal(bodyMapHit(point).system.key, "digestion");
+});
+
+test("a point in the Liver round cap, past the square end, opens Liver", () => {
+  const point = { x: 298, y: 207.5 };
+  const liver = SYSTEM_DEFS.find((system) => system.key === "liver");
+  const closest = closestOnSegment(point, connectorSegment(liver));
+  const segment = connectorSegment(liver);
+  const atEnd = Math.hypot(closest.x - segment.x2, closest.y - segment.y2) < 1e-6;
+  assert.equal(atEnd, true);
+  assert.ok(closest.dist <= CONNECTOR_HIT_RADIUS);
+  assert.equal(bodyMapHit(point).system.key, "liver");
 });
 
 test("a point inside the drawn Hearing dot opens Hearing, not the nearby Mind line", () => {
