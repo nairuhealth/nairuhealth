@@ -1,9 +1,9 @@
-CREATE TABLE members (
+CREATE TABLE IF NOT EXISTS members (
   id TEXT PRIMARY KEY,
   email TEXT
 );
 
-CREATE TABLE invoices (
+CREATE TABLE IF NOT EXISTS invoices (
   id TEXT PRIMARY KEY,
   member_id TEXT NOT NULL REFERENCES members (id),
   subtotal_paise INTEGER NOT NULL,
@@ -12,7 +12,7 @@ CREATE TABLE invoices (
   note TEXT
 );
 
-CREATE TABLE invoice_lines (
+CREATE TABLE IF NOT EXISTS invoice_lines (
   id TEXT PRIMARY KEY,
   invoice_id TEXT NOT NULL REFERENCES invoices (id),
   sku TEXT NOT NULL,
@@ -20,7 +20,7 @@ CREATE TABLE invoice_lines (
   price_paise INTEGER NOT NULL
 );
 
-CREATE TABLE invoice_requests (
+CREATE TABLE IF NOT EXISTS invoice_requests (
   member_id TEXT NOT NULL REFERENCES members (id),
   client_request_id TEXT NOT NULL,
   payload_hash TEXT NOT NULL,
