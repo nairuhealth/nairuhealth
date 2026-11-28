@@ -254,6 +254,14 @@ function useCompactBodyMap() {
       if (!Number.isFinite(event.clientX) || !Number.isFinite(event.clientY)) return 0;
       return Math.hypot(event.clientX - state.x, event.clientY - state.y);
     };
+    const labelAt = (x, y) => {
+      const labels = map.querySelectorAll("button[data-system-key], g[data-system-key]");
+      for (const label of labels) {
+        const box = label.getBoundingClientRect();
+        if (x >= box.left && x <= box.right && y >= box.top && y <= box.bottom) return label;
+      }
+      return null;
+    };
     const outsideLabel = (state, x, y) => {
       const box = state.target.getBoundingClientRect();
       return x < box.left || x > box.right || y < box.top || y > box.bottom;
@@ -261,7 +269,8 @@ function useCompactBodyMap() {
     const onLabelDown = (event) => {
       if (event.button !== 0 || event.isPrimary === false) return;
       if (!Number.isFinite(event.clientX) || !Number.isFinite(event.clientY)) return;
-      const target = activationTarget(event);
+      const direct = activationTarget(event);
+      const target = direct || labelAt(event.clientX, event.clientY);
       if (!target) return;
       const box = target.getBoundingClientRect();
       const scroller = target.closest("[data-app-scroll]");
@@ -281,6 +290,8 @@ function useCompactBodyMap() {
         leftLabel: false,
         activated: false,
       };
+      const rawSource = direct || event.target;
+      state.clickSource = rawSource && typeof rawSource.addEventListener === "function" ? rawSource : target;
       state.mark = () => { state.activated = true; };
       target.addEventListener("click", state.mark);
       labelPresses.set(event.pointerId == null ? "pointer" : event.pointerId, state);
@@ -302,21 +313,22 @@ function useCompactBodyMap() {
       const drop = () => state.target.removeEventListener("click", state.mark);
       const scrolled = !!state.scroller && (state.scroller.scrollTop !== state.scrollTop || state.scroller.scrollLeft !== state.scrollLeft);
       const cancelled = event.type === "pointercancel" || event.button !== 0 || event.isPrimary === false || state.leftLabel;
-      if (cancelled) {
-        if (state.leftLabel) {
+      if (cancelled || scrolled) {
+        if (state.leftLabel || scrolled) {
           const suppressPointerClick = (clickEvent) => {
             if (clickEvent.detail === 0) return;
             clickEvent.preventDefault();
             clickEvent.stopPropagation();
           };
-          state.target.addEventListener("click", suppressPointerClick, true);
-          setTimeout(() => state.target.removeEventListener("click", suppressPointerClick, true), 0);
+          const source = state.clickSource || state.target;
+          source.addEventListener("click", suppressPointerClick, true);
+          setTimeout(() => source.removeEventListener("click", suppressPointerClick, true), 0);
         }
         drop();
         return;
       }
       drop();
-      if (state.activated || !state.target.isConnected || !state.resized || scrolled) return;
+      if (state.activated || !state.target.isConnected || !state.resized) return;
       const box = state.target.getBoundingClientRect();
       const labelMoved = Math.abs(box.left - state.originLeft) > 1
         || Math.abs(box.top - state.originTop) > 1
@@ -3181,6 +3193,27 @@ export function BodySystemMap({ memberId, onSystemClick }) {
           const color = BODY_STATUS_COLOR[status];
           return <circle key={`dot-${s.key}`} cx={s.ax} cy={s.ay} r={VISIBLE_MARKER_RADIUS} fill={color} />;
         })}
+        {interactive && SYSTEM_DEFS.map((s) => {
+          const segment = connectorSegment(s);
+          const dx = segment.x2 - segment.x1;
+          const dy = segment.y2 - segment.y1;
+          const len = Math.hypot(dx, dy);
+          const keep = len > CONNECTOR_HIT_RADIUS ? (len - CONNECTOR_HIT_RADIUS) / len : 1;
+          return (
+            <line
+              key={`connector-${s.key}`}
+              x1={segment.x1}
+              y1={segment.y1}
+              x2={segment.x1 + dx * keep}
+              y2={segment.y1 + dy * keep}
+              stroke="transparent"
+              strokeWidth={CONNECTOR_HIT_RADIUS * 2}
+              strokeLinecap="round"
+              style={{ cursor: "pointer" }}
+              onClick={openAtPoint}
+            />
+          );
+        })}
         {SYSTEM_DEFS.map((s) => {
           const status = statuses[s.key] || "no-data";
           const color = BODY_STATUS_COLOR[status];
@@ -3249,23 +3282,6 @@ export function BodySystemMap({ memberId, onSystemClick }) {
                 </g>
               )}
             </g>
-          );
-        })}
-        {interactive && SYSTEM_DEFS.map((s) => {
-          const segment = connectorSegment(s);
-          return (
-            <line
-              key={`connector-${s.key}`}
-              x1={segment.x1}
-              y1={segment.y1}
-              x2={segment.x2}
-              y2={segment.y2}
-              stroke="transparent"
-              strokeWidth={CONNECTOR_HIT_RADIUS * 2}
-              strokeLinecap="round"
-              style={{ cursor: "pointer" }}
-              onClick={openAtPoint}
-            />
           );
         })}
         {interactive && SYSTEM_DEFS.map((s) => (
