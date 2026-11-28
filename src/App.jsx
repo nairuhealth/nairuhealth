@@ -411,7 +411,7 @@ function useCompactBodyMap() {
       const drop = () => state.target.removeEventListener("click", state.mark);
       const offsetsMoved = !!state.scroller && (state.scroller.scrollTop !== state.scrollTop || state.scroller.scrollLeft !== state.scrollLeft);
       const scrolled = offsetsMoved || state.scrollNoted || state.scrollMoved;
-      const covered = releaseCoveredByChrome(state.target.ownerDocument, event);
+      const covered = controlIsInert(state.target) || releaseCoveredByLayer(state.target.ownerDocument, event);
       const cancelled = event.type === "pointercancel" || event.button !== 0 || event.isPrimary === false || state.leftLabel;
       if (state.cancelled || cancelled || scrolled || covered) {
         if (state.cancelled) armLabelSuppress(state.clickSource || state.target);
@@ -433,7 +433,7 @@ function useCompactBodyMap() {
       schedule(() => {
         drop();
         if (state.activated || !state.target.isConnected || !state.resized) return;
-        if (releaseCoveredByChrome(state.target.ownerDocument, { clientX: state.x, clientY: state.y })) return;
+        if (controlIsInert(state.target) || releaseCoveredByLayer(state.target.ownerDocument, { clientX: state.x, clientY: state.y })) return;
         const box = state.target.getBoundingClientRect();
         const labelMoved = Math.abs(box.left - state.originLeft) > 1
           || Math.abs(box.top - state.originTop) > 1
@@ -1934,7 +1934,7 @@ function sheetFocusable(node) {
   );
 }
 
-function FrameLayer({ label, onClose, returnFocus, returnSystemKey, restoreFocusRef, children }) {
+export function FrameLayer({ label, onClose, returnFocus, returnSystemKey, restoreFocusRef, children }) {
   const root = typeof document !== "undefined" ? document.getElementById("nh-modal-root") : null;
   const layerRef = useRef(null);
   const onCloseRef = useRef(onClose);
@@ -3275,6 +3275,25 @@ function releaseCoveredByChrome(doc, event) {
   return !!top.closest("[data-app-footer]");
 }
 
+function controlIsInert(target) {
+  let node = target;
+  while (node && node.nodeType === 1) {
+    if (node.inert) return true;
+    node = node.parentElement;
+  }
+  return false;
+}
+
+function releaseCoveredByLayer(doc, event) {
+  if (releaseCoveredByChrome(doc, event)) return true;
+  const x = event.clientX;
+  const y = event.clientY;
+  if (!doc || !Number.isFinite(x) || !Number.isFinite(y)) return false;
+  const top = typeof doc.elementFromPoint === "function" ? doc.elementFromPoint(x, y) : null;
+  if (!top || typeof top.closest !== "function") return false;
+  return !!top.closest("#nh-modal-root, [role='dialog']");
+}
+
 function releaseOnVisibleSvg(svg, event) {
   const x = event.clientX;
   const y = event.clientY;
@@ -3339,13 +3358,26 @@ export function BodySystemMap({ memberId, onSystemClick }) {
     const armInterruptedClick = () => {
       clearInterruptedClick();
       const block = (clickEvent) => {
-        if (clickEvent.detail === 0) return;
+        const target = clickEvent.target;
+        const hit = target && typeof target.closest === "function"
+          ? target.closest("line[data-connector-key], circle[data-marker-key]")
+          : null;
+        const onMap = !!(hit && svg.contains(hit));
+        clearInterruptedClick();
+        if (clickEvent.detail === 0 || !onMap) return;
         clickEvent.preventDefault();
         clickEvent.stopPropagation();
-        clearInterruptedClick();
       };
+      const disarm = () => clearInterruptedClick();
       window.addEventListener("click", block, true);
-      dropInterruptedClick = () => window.removeEventListener("click", block, true);
+      document.addEventListener("pointerdown", disarm, true);
+      const timer = setTimeout(disarm, 0);
+      dropInterruptedClick = () => {
+        window.removeEventListener("click", block, true);
+        document.removeEventListener("pointerdown", disarm, true);
+        clearTimeout(timer);
+        dropInterruptedClick = () => {};
+      };
     };
     const onDown = (event) => {
       clearInterruptedClick();

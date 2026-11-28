@@ -4,7 +4,7 @@ import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { act } from "react-dom/test-utils";
 import { JSDOM } from "jsdom";
-import App, { BodySystemMap, MEMBERS, MemberDetail, ScrollAndVoice } from "./App.jsx";
+import App, { BodySystemMap, FrameLayer, MEMBERS, MemberDetail, ScrollAndVoice } from "./App.jsx";
 import { BODY_MAP_LAYOUT, SYSTEM_DEFS, VISIBLE_MARKER_RADIUS, closestOnSegment, connectorSegment } from "./bodyMapHit.js";
 
 const CROSSING = { x: 176.8, y: 43.8 };
@@ -470,15 +470,26 @@ test("a stationary connector release covered after a resize does not open it", a
     dom.window.dispatchEvent(new dom.window.Event("blur"));
   });
   assert.equal(Object.prototype.hasOwnProperty.call(scroller, "scrollTop"), false, "blurring releases the scroll watch");
+  const voiceClicks = [];
+  voice.addEventListener("click", () => voiceClicks.push("voice"));
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     dom.window.dispatchEvent(at("pointerup"));
-    await new Promise((resolve) => setTimeout(resolve, 0));
     vision.dispatchEvent(new dom.window.MouseEvent("click", {
       bubbles: true, cancelable: true, detail: 1, clientX: 280, clientY: 39,
     }));
   });
   assert.deepEqual(opened, [], "a delayed release after the window blurs does not open the connector");
+
+  await act(async () => {
+    vision.dispatchEvent(at("pointerdown"));
+    dom.window.dispatchEvent(new dom.window.Event("blur"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    dom.window.dispatchEvent(at("pointerup"));
+    voice.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+  });
+  assert.deepEqual(voiceClicks, ["voice"], "a click outside the diagram still lands after an interrupted press with no click");
+  assert.deepEqual(opened, []);
 
   await act(async () => {
     vision.dispatchEvent(at("pointerdown"));
@@ -497,8 +508,10 @@ test("a stationary connector release covered after a resize does not open it", a
     vision.dispatchEvent(new dom.window.MouseEvent("click", {
       bubbles: true, cancelable: true, detail: 0, clientX: 280, clientY: 39,
     }));
+    voice.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
   });
   assert.deepEqual(opened, ["vision"], "a keyboard activation still opens the connector after an interrupted press");
+  assert.deepEqual(voiceClicks, ["voice", "voice"], "the keyboard activation does not swallow the next click");
 
   await act(async () => { root.unmount(); });
   dom.window.close();
@@ -565,6 +578,81 @@ test("a stationary label release covered after a resize does not open it", async
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
   assert.deepEqual(opened, [], "a covered label does not open through the resize fallback");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("a label resize under another dialog does not open the system", async () => {
+  const dom = installDom();
+  let width = 480;
+  let shifted = false;
+  let notify = () => {};
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: 0, top: 0, left: 0, right: width, bottom: 300, width, height: 300, toJSON() { return this; },
+  });
+  dom.window.ResizeObserver = class {
+    constructor(callback) { notify = () => callback([]); }
+    observe() { notify(); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.hasAttribute("data-app-scroll")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: 300, width: 320, height: 300, toJSON() { return this; } };
+    }
+    if (this.tagName === "BUTTON" && this.getAttribute("data-system-key") === "vision") {
+      const left = shifted ? 40 : 220;
+      return { x: left, y: 40, top: 40, left, right: left + 80, bottom: 64, width: 80, height: 24, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  document.body.innerHTML = "<div id=\"root\"></div><div id=\"nh-modal-root\"></div>";
+  const opened = [];
+  function MapWithDialog() {
+    const [open, setOpen] = useState(false);
+    useEffect(() => {
+      window.__openOtherDialog = () => setOpen(true);
+      return () => { delete window.__openOtherDialog; };
+    }, []);
+    return (
+      <>
+        <ScrollAndVoice scrollKey="member" onVoice={() => {}}>
+          <BodySystemMap memberId="appa" onSystemClick={(key) => opened.push(key)} />
+        </ScrollAndVoice>
+        {open ? (
+          <FrameLayer label="Records">
+            <button type="button">Close</button>
+          </FrameLayer>
+        ) : null}
+      </>
+    );
+  }
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(<MapWithDialog />);
+  });
+  const label = document.querySelector('button[data-system-key="vision"]');
+  const at = (type, x, y) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: x, clientY: y, pointerId: 1, isPrimary: true,
+  });
+  await act(async () => {
+    label.dispatchEvent(at("pointerdown", 250, 50));
+    width = 360;
+    shifted = true;
+    notify();
+    window.__openOtherDialog();
+  });
+  assert.ok(document.querySelector("[role='dialog'][aria-label='Records']"), "the other dialog is open");
+  assert.equal(document.getElementById("root").inert, true, "the map sits in an inert layer");
+  await act(async () => {
+    dom.window.dispatchEvent(at("pointerup", 250, 50));
+    label.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, clientX: 250, clientY: 50,
+    }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.deepEqual(opened, [], "releasing the resized label over another dialog does not open the system");
 
   await act(async () => { root.unmount(); });
   dom.window.close();
