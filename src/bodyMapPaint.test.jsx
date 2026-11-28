@@ -307,7 +307,7 @@ function overlaps(first, second) {
 test("resizing the map moves focus to the same system without opening it", async () => {
   const dom = installDom();
   let width = 480;
-  let scrollHeight = 200;
+  let scrollHeight = 300;
   dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
     x: 0,
     y: 0,
@@ -396,21 +396,46 @@ test("resizing the map moves focus to the same system without opening it", async
   width = 320;
   await resize();
   let placed = clearOfVoice();
-  assert.equal(svg.contains(placed.button), false);
+  const focused = placed.button;
+  assert.equal(svg.contains(focused), false);
   assert.equal(placed.voice.getAttribute("data-voice-docked"), "false");
+
+  const scroller = document.querySelector("[data-app-scroll]");
+  scrollHeight = 220;
+  const coveredWhileFloating = focused.getBoundingClientRect();
+  const raisedMic = placed.voice.getBoundingClientRect();
+  assert.equal(overlaps(coveredWhileFloating, raisedMic), true, "shrinking the floating layout moves the mic over the focused control");
+  const floatingScroll = scroller.scrollTop;
+  await resize();
+  placed = clearOfVoice();
+  assert.equal(placed.button, focused);
+  assert.equal(placed.voice.getAttribute("data-voice-docked"), "false");
+  assert.ok(scroller.scrollTop > floatingScroll, "the focused control is scrolled clear of the floating mic");
 
   scrollHeight = 100;
   await resize();
   placed = clearOfVoice();
+  assert.equal(placed.button, focused);
   assert.equal(placed.voice.getAttribute("data-voice-docked"), "true");
-  assert.ok(placed.voice.getBoundingClientRect().top >= document.querySelector("[data-app-scroll]").getBoundingClientRect().bottom);
+  assert.ok(placed.voice.getBoundingClientRect().top >= scroller.getBoundingClientRect().bottom);
 
-  scrollHeight = 200;
+  scrollHeight = 130;
+  const coveredOnUndock = {
+    top: focused.getBoundingClientRect().top,
+    bottom: focused.getBoundingClientRect().bottom,
+    left: focused.getBoundingClientRect().left,
+    right: focused.getBoundingClientRect().right,
+  };
+  const floatingOnUndock = { top: scrollHeight - 70, bottom: scrollHeight - 16, left: 250, right: 304 };
+  assert.equal(overlaps(coveredOnUndock, floatingOnUndock), true, "undocking just above the threshold puts the mic over the focused control");
+  const dockedScroll = scroller.scrollTop;
   await resize();
   placed = clearOfVoice();
+  assert.equal(placed.button, focused);
   assert.equal(placed.voice.getAttribute("data-voice-docked"), "false");
-  assert.equal(placed.button, document.activeElement);
+  assert.ok(scroller.scrollTop > dockedScroll, "undocking scrolls the focused control clear of the mic");
 
+  scrollHeight = 180;
   width = 480;
   await resize();
   placed = clearOfVoice();

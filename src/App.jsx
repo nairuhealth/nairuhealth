@@ -6844,11 +6844,21 @@ function VoiceButton({ docked, onClick }) {
 
 export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, footer, children }) {
   const scrollRef = useRef(null);
-  const [docked, setDocked] = useState(false);
+  const [scrollLayout, setScrollLayout] = useState({ docked: false, width: 0, height: 0 });
   useLayoutEffect(() => {
     const scroller = scrollRef.current;
     if (!scroller || typeof ResizeObserver === "undefined") return undefined;
-    const update = () => setDocked(voiceCoversScrollport(scroller.getBoundingClientRect().height));
+    const update = () => {
+      const rect = scroller.getBoundingClientRect();
+      const next = {
+        docked: voiceCoversScrollport(rect.height),
+        width: rect.width,
+        height: rect.height,
+      };
+      setScrollLayout((prev) => (
+        prev.docked === next.docked && prev.width === next.width && prev.height === next.height ? prev : next
+      ));
+    };
     update();
     const observer = new ResizeObserver(update);
     observer.observe(scroller);
@@ -6859,7 +6869,8 @@ export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, 
     const active = document.activeElement;
     if (!(active instanceof HTMLElement) || !scroller?.contains(active)) return;
     revealControl(active);
-  }, [docked]);
+  }, [scrollLayout]);
+  const docked = scrollLayout.docked;
   return (
     <>
       <div className="relative flex-1 min-h-0">
