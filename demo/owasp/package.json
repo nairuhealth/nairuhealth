@@ -1,8 +1,0 @@
-{
-  "name": "owasp-category-demo",
-  "private": true,
-  "description": "Dummy manifest for the supply-chain category. Not installed by the app.",
-  "dependencies": {
-    "minimist": "1.2.5"
-  }
-}

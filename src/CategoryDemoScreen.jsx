@@ -1,10 +1,9 @@
 import React, { useEffect } from "react";
 import { ChevronLeft, ShieldCheck } from "lucide-react";
-import { REVIEW_CATEGORIES } from "../demo/owasp/index.js";
+import { REVIEW_CATEGORIES } from "../demo/owasp/categories.js";
 
 const TEXT = "#1C2333";
 const MUTED = "#6B7280";
-const FAINT = "#9B9689";
 const SURFACE = "#FFFFFF";
 const BORDER = "#ECEAE1";
 const CORAL = "#E3492F";
@@ -39,13 +38,13 @@ export default function CategoryDemoScreen({ onBack }) {
             <div className="flex items-center justify-between gap-2">
               <span
                 className="px-2 py-0.5 rounded-full"
-                style={{ background: CORAL_DIM, color: CORAL, fontFamily: FONT_MONO, fontSize: 10, fontWeight: 500 }}
+                style={{ background: CORAL_DIM, color: TEXT, fontFamily: FONT_MONO, fontSize: 10, fontWeight: 500 }}
               >
                 {item.id}
               </span>
             </div>
             <p style={{ fontFamily: FONT_BODY, color: TEXT, fontSize: 13.5, fontWeight: 600, marginTop: 8 }}>{item.name}</p>
-            <p style={{ fontFamily: FONT_BODY, color: FAINT, fontSize: 12, lineHeight: 1.45, marginTop: 4 }}>{item.impact}</p>
+            <p style={{ fontFamily: FONT_BODY, color: MUTED, fontSize: 12, lineHeight: 1.45, marginTop: 4 }}>{item.impact}</p>
           </article>
         ))}
       </div>
