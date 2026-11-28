@@ -3,7 +3,7 @@ import test from "node:test";
 import { createRoot } from "react-dom/client";
 import { act } from "react-dom/test-utils";
 import { JSDOM } from "jsdom";
-import { BodySystemMap } from "./App.jsx";
+import { BodySystemMap, MEMBERS, MemberDetail } from "./App.jsx";
 import { SYSTEM_DEFS, VISIBLE_MARKER_RADIUS, closestOnSegment, connectorSegment } from "./bodyMapHit.js";
 
 const CROSSING = { x: 176.8, y: 43.8 };
@@ -15,6 +15,7 @@ function installDom() {
   globalThis.HTMLElement = dom.window.HTMLElement;
   globalThis.SVGElement = dom.window.SVGElement;
   globalThis.Node = dom.window.Node;
+  globalThis.getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   return dom;
 }
@@ -170,6 +171,101 @@ test("a map narrower than 400 pixels keeps diagram hits and the list opens Visio
     vision.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
   });
   assert.equal(opened[1]?.key, "vision");
+  for (const button of listButtons) {
+    const accent = button.querySelector("[aria-hidden='true']");
+    assert.ok(accent, "each system keeps its status color as an accent");
+    assert.ok(contrast(button.style.color, button.style.backgroundColor) >= 4.5);
+    assert.notEqual(button.style.color, accent.style.backgroundColor);
+  }
+
+  await act(async () => {
+    root.unmount();
+  });
+  dom.window.close();
+});
+
+function channels(color) {
+  const hex = color.trim().match(/^#([0-9a-f]{6})$/i);
+  if (hex) {
+    return [0, 2, 4].map((start) => parseInt(hex[1].slice(start, start + 2), 16));
+  }
+  const rgb = color.match(/rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/i);
+  if (!rgb) throw new Error(`unparsed color ${color}`);
+  return [1, 2, 3].map((index) => Number(rgb[index]));
+}
+
+function contrast(foreground, background) {
+  const luminance = (color) => {
+    const [red, green, blue] = channels(color).map((value) => {
+      const channel = value / 255;
+      return channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+    });
+    return (0.2126 * red) + (0.7152 * green) + (0.0722 * blue);
+  };
+  const lighter = Math.max(luminance(foreground), luminance(background));
+  const darker = Math.min(luminance(foreground), luminance(background));
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+test("closing a system after the map layout changes focuses the matching button", async () => {
+  const dom = installDom();
+  let width = 480;
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0,
+    y: 0,
+    top: 0,
+    left: 0,
+    right: width,
+    bottom: 300,
+    width,
+    height: 300,
+    toJSON() { return this; },
+  });
+  const observers = [];
+  dom.window.ResizeObserver = class {
+    constructor(callback) {
+      this.callback = callback;
+      observers.push(this);
+    }
+    observe(target) {
+      this.target = target;
+      this.callback([{ target, contentRect: target.getBoundingClientRect() }]);
+    }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div><div data-app-scroll><div id=\"root\"></div></div><div id=\"nh-modal-root\"></div></div>";
+  const rootElement = document.getElementById("root");
+  const root = createRoot(rootElement);
+  const member = MEMBERS.find((item) => item.id === "appa");
+  await act(async () => {
+    root.render(<MemberDetail member={member} onBack={() => {}} goRecords={() => {}} />);
+  });
+
+  const svg = [...rootElement.querySelectorAll("svg")].find((el) => el.getAttribute("viewBox") === "0 0 400 340");
+  const vision = [...svg.querySelectorAll("button")].find((button) => button.getAttribute("data-system-key") === "vision");
+  assert.ok(vision, "expected the Vision label on the wide map");
+  await act(async () => {
+    vision.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  assert.ok(document.querySelector("[role='dialog']"), "the system detail opens");
+
+  width = 320;
+  await act(async () => {
+    observers.forEach((observer) => {
+      const target = observer.target;
+      observer.callback([{ target, contentRect: target?.getBoundingClientRect?.() || { width, height: 300 } }]);
+    });
+  });
+  assert.equal(vision.isConnected, false);
+
+  await act(async () => {
+    document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  });
+  const active = document.activeElement;
+  assert.equal(active?.getAttribute("data-system-key"), "vision");
+  assert.equal(active?.getAttribute("aria-label"), "Vision");
+  assert.equal(svg.contains(active), false);
 
   await act(async () => {
     root.unmount();

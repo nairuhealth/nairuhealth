@@ -187,7 +187,7 @@ function useCompactBodyMap() {
 /* ---------------------------------------------------------------
    MOCK DATA
 ----------------------------------------------------------------*/
-const MEMBERS = [
+export const MEMBERS = [
   {
     id: "appa",
     name: "Appa",
@@ -1517,6 +1517,16 @@ function focusReturnTarget(target) {
     el.focus({ preventScroll: true });
     revealControl(el);
   };
+  const systemKey = target instanceof HTMLElement ? target.getAttribute("data-system-key") : "";
+  if (systemKey) {
+    const current = [...document.querySelectorAll(`[data-system-key="${systemKey}"]`)].find(
+      (el) => el instanceof HTMLElement && !el.closest("[role='dialog']"),
+    );
+    if (current) {
+      place(current);
+      return;
+    }
+  }
   if (target instanceof HTMLElement && target.isConnected) {
     place(target);
     return;
@@ -2940,6 +2950,7 @@ export function BodySystemMap({ memberId, onSystemClick }) {
                     type="button"
                     className="body-system-label"
                     aria-label={s.label}
+                    data-system-key={s.key}
                     onClick={(event) => onSystemClick(s.key, event.currentTarget)}
                     style={{
                       width: "100%",
@@ -2949,7 +2960,7 @@ export function BodySystemMap({ memberId, onSystemClick }) {
                       borderRadius: 8,
                       border: `1px solid ${color}`,
                       background: BODY_STATUS_DIM[status],
-                      color,
+                      color: C.text,
                       fontSize: 10.5,
                       fontWeight: 600,
                       fontFamily: FONT_BODY,
@@ -2957,6 +2968,7 @@ export function BodySystemMap({ memberId, onSystemClick }) {
                       cursor: "pointer",
                     }}
                   >
+                    <span aria-hidden="true" style={{ display: "inline-block", width: 6, height: 6, marginRight: 4, borderRadius: 999, background: color, verticalAlign: "middle" }} />
                     {s.label}
                   </button>
                 </foreignObject>
@@ -3022,6 +3034,7 @@ export function BodySystemMap({ memberId, onSystemClick }) {
                 type="button"
                 className="body-system-label"
                 aria-label={s.label}
+                data-system-key={s.key}
                 onClick={(event) => onSystemClick(s.key, event.currentTarget)}
                 style={{
                   minWidth: 24,
@@ -3031,13 +3044,14 @@ export function BodySystemMap({ memberId, onSystemClick }) {
                   borderRadius: 8,
                   border: `1px solid ${color}`,
                   background: BODY_STATUS_DIM[status],
-                  color,
+                  color: C.text,
                   fontSize: 12,
                   fontWeight: 600,
                   fontFamily: FONT_BODY,
                   cursor: "pointer",
                 }}
               >
+                <span aria-hidden="true" style={{ display: "inline-block", width: 8, height: 8, marginRight: 6, borderRadius: 999, background: color, verticalAlign: "middle" }} />
                 {s.label}
               </button>
             );
@@ -3997,7 +4011,7 @@ function InfoNoteDialog({ label, body, icon: Icon, onClose, returnFocus }) {
   );
 }
 
-function MemberDetail({ member, onBack, goRecords }) {
+export function MemberDetail({ member, onBack, goRecords }) {
   const isChild = member.id === "aadyaa" || member.id === "niyathi";
   const memberMetrics = isChild ? CHILD_METRICS : METRICS;
   const [metric, setMetric] = useState(isChild ? "height" : "bp");
