@@ -545,3 +545,84 @@ test("a focused row taller than 48 pixels docks the voice button when it cannot 
   });
   dom.window.close();
 });
+
+test("a press on a visible row near the floating mic stays on that row until release", async () => {
+  const dom = installDom();
+  const scrollHeight = 200;
+  dom.window.ResizeObserver = class {
+    constructor(callback) {
+      this.callback = callback;
+    }
+    observe(target) {
+      this.callback([{ target, contentRect: target.getBoundingClientRect() }]);
+    }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.hasAttribute("data-app-scroll")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: scrollHeight, width: 320, height: scrollHeight, toJSON() { return this; } };
+    }
+    if (this.getAttribute("aria-label") === "Voice assistant") {
+      const top = scrollHeight - 70;
+      return { x: 250, y: top, top, left: 250, right: 304, bottom: top + 54, width: 54, height: 54, toJSON() { return this; } };
+    }
+    if (this.getAttribute("aria-label") === "Medical Expenses") {
+      const scroller = this.closest("[data-app-scroll]");
+      const top = 150 - (scroller?.scrollTop || 0);
+      return { x: 220, y: top, top, left: 220, right: 300, bottom: top + 40, width: 80, height: 40, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  const rootElement = document.getElementById("root");
+  const root = createRoot(rootElement);
+  const clicks = [];
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="more" onVoice={() => {}}>
+        <button type="button" aria-label="Medical Expenses" onClick={() => clicks.push("expenses")}>Medical Expenses</button>
+      </ScrollAndVoice>,
+    );
+  });
+  const row = document.querySelector('button[aria-label="Medical Expenses"]');
+  const scroller = document.querySelector("[data-app-scroll]");
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  const resting = row.getBoundingClientRect();
+  const mic = voice.getBoundingClientRect();
+  const view = scroller.getBoundingClientRect();
+  assert.equal(voice.getAttribute("data-voice-docked"), "false");
+  assert.ok(resting.top >= view.top && resting.bottom <= view.bottom, "the row starts fully visible");
+  assert.equal(overlaps(resting, mic), true, "the row sits in the floating mic's band");
+
+  await act(async () => {
+    row.focus();
+  });
+  assert.ok(scroller.scrollTop > 0, "keyboard focus reveals the row immediately");
+  assert.equal(overlaps(row.getBoundingClientRect(), voice.getBoundingClientRect()), false);
+
+  scroller.scrollTop = 0;
+  await act(async () => {
+    document.querySelector("body").blur?.();
+    row.blur();
+  });
+  const pointerDown = new dom.window.Event("pointerdown", { bubbles: true });
+  const pointerUp = new dom.window.Event("pointerup", { bubbles: true });
+  await act(async () => {
+    row.dispatchEvent(pointerDown);
+    row.focus();
+  });
+  assert.equal(scroller.scrollTop, 0, "the row stays put while the pointer is down");
+  assert.equal(row.getBoundingClientRect().top, resting.top);
+  await act(async () => {
+    row.dispatchEvent(pointerUp);
+    row.click();
+  });
+  assert.deepEqual(clicks, ["expenses"]);
+  assert.ok(scroller.scrollTop > 0, "the row reveals after the press is released");
+  assert.equal(document.querySelector("[role='dialog']"), null);
+
+  await act(async () => {
+    root.unmount();
+  });
+  dom.window.close();
+});

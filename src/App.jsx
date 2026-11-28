@@ -6855,10 +6855,23 @@ function VoiceButton({ docked, onClick }) {
 
 export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, footer, children }) {
   const scrollRef = useRef(null);
+  const pointerHeld = useRef(false);
   const [scrollLayout, setScrollLayout] = useState({ docked: false, width: 0, height: 0, focusTick: 0 });
   useLayoutEffect(() => {
     const scroller = scrollRef.current;
     if (!scroller || typeof ResizeObserver === "undefined") return undefined;
+    const revealFocused = () => {
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && scroller.contains(active)) revealControl(active);
+    };
+    const onPointerDown = () => {
+      pointerHeld.current = true;
+    };
+    const onPointerEnd = () => {
+      if (!pointerHeld.current) return;
+      pointerHeld.current = false;
+      queueMicrotask(revealFocused);
+    };
     const update = (event) => {
       const rect = scroller.getBoundingClientRect();
       const focusChanged = event?.type === "focusin" || event?.type === "focusout";
@@ -6881,13 +6894,24 @@ export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, 
     observer.observe(scroller);
     scroller.addEventListener("focusin", update);
     scroller.addEventListener("focusout", update);
+    scroller.addEventListener("pointerdown", onPointerDown);
+    scroller.addEventListener("pointerup", onPointerEnd);
+    scroller.addEventListener("pointercancel", onPointerEnd);
+    window.addEventListener("pointerup", onPointerEnd);
+    window.addEventListener("pointercancel", onPointerEnd);
     return () => {
       observer.disconnect();
       scroller.removeEventListener("focusin", update);
       scroller.removeEventListener("focusout", update);
+      scroller.removeEventListener("pointerdown", onPointerDown);
+      scroller.removeEventListener("pointerup", onPointerEnd);
+      scroller.removeEventListener("pointercancel", onPointerEnd);
+      window.removeEventListener("pointerup", onPointerEnd);
+      window.removeEventListener("pointercancel", onPointerEnd);
     };
   }, [scrollKey]);
   useLayoutEffect(() => {
+    if (pointerHeld.current) return;
     const scroller = scrollRef.current;
     const active = document.activeElement;
     if (!(active instanceof HTMLElement) || !scroller?.contains(active)) return;
