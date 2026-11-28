@@ -1640,6 +1640,17 @@ test("a coalesced scroll notification still cancels a held label", async () => {
   });
   assert.deepEqual(opened, [], "a scroll notice that arrives after the page returns does not open the label");
 
+  await act(async () => {
+    vision.dispatchEvent(at("pointerdown", 250, 50));
+    scroller.scrollTop = 40;
+    scroller.scrollTop = 0;
+    dom.window.dispatchEvent(at("pointerup", 250, 50));
+    vision.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true, detail: 1, clientX: 250, clientY: 50 }));
+    scroller.dispatchEvent(new dom.window.Event("scroll"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.deepEqual(opened, [], "pointerup and click before the coalesced scroll notice do not open the label");
+
   await act(async () => { root.unmount(); });
   dom.window.close();
 });
@@ -1985,6 +1996,37 @@ test("a daily tip waits until a More or Voice press finishes", async () => {
   assert.equal(document.querySelector("[aria-label=\"Today's Health Tip\"]"), null, "the tip does not replace Voice");
   await act(async () => { voiceRoot.unmount(); });
   voiceDom.window.close();
+});
+
+test("a daily tip waits for a footer press when ResizeObserver is missing", async () => {
+  const dom = installDom();
+  delete dom.window.ResizeObserver;
+  delete globalThis.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => { root.render(<App />); });
+  const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+  await act(async () => {
+    start.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const more = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("More"));
+  assert.ok(more, "More is on the home screen");
+  const at = (type) => new dom.window.PointerEvent(type, { bubbles: true, button: 0, pointerId: 6, isPrimary: true });
+  await act(async () => {
+    more.dispatchEvent(at("pointerdown"));
+    await new Promise((resolve) => setTimeout(resolve, 700));
+  });
+  assert.equal(document.querySelector("[aria-label=\"Today's Health Tip\"]"), null, "the tip stays closed while More is held");
+  await act(async () => {
+    dom.window.dispatchEvent(at("pointerup"));
+    more.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  const moreHeading = [...document.querySelectorAll("h1")].find((heading) => heading.textContent === "More");
+  assert.ok(moreHeading, "the More press opens More without ResizeObserver");
+  assert.equal(document.querySelector("[aria-label=\"Today's Health Tip\"]"), null, "the tip does not replace More");
+  await act(async () => { root.unmount(); });
+  dom.window.close();
 });
 
 test("the body map stays operable without ResizeObserver", async () => {

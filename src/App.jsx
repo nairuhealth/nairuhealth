@@ -383,7 +383,7 @@ function useCompactBodyMap() {
       notePointer(state, event);
       const drop = () => state.target.removeEventListener("click", state.mark);
       const offsetsMoved = !!state.scroller && (state.scroller.scrollTop !== state.scrollTop || state.scroller.scrollLeft !== state.scrollLeft);
-      const scrolled = offsetsMoved || state.scrollNoted;
+      const scrolled = offsetsMoved || state.scrollNoted || state.scrollMoved;
       const cancelled = event.type === "pointercancel" || event.button !== 0 || event.isPrimary === false || state.leftLabel;
       if (cancelled || scrolled) {
         if (state.leftLabel || scrolled) {
@@ -7160,7 +7160,7 @@ export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, 
   const [scrollLayout, setScrollLayout] = useState({ docked: false, width: 0, height: 0, focusTick: 0, reveal: true });
   useLayoutEffect(() => {
     const scroller = scrollRef.current;
-    if (!scroller || typeof ResizeObserver === "undefined") return undefined;
+    if (!scroller) return undefined;
     const revealFocused = () => {
       const active = document.activeElement;
       if (active instanceof HTMLElement && scroller.contains(active)) revealControl(active);
@@ -7223,11 +7223,14 @@ export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, 
         return { ...next, focusTick, reveal: true };
       });
     };
-    update();
-    const observer = new ResizeObserver(update);
-    observer.observe(scroller);
-    scroller.addEventListener("focusin", update);
-    scroller.addEventListener("focusout", update);
+    let observer;
+    if (typeof ResizeObserver !== "undefined") {
+      update();
+      observer = new ResizeObserver(update);
+      observer.observe(scroller);
+      scroller.addEventListener("focusin", update);
+      scroller.addEventListener("focusout", update);
+    }
     const onSheetPointerDown = (event) => {
       const target = eventElement(event);
       if (!target || !target.closest("#nh-modal-root, [role='dialog']")) return;
@@ -7243,7 +7246,7 @@ export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, 
     return () => {
       scrollerPresses.clear();
       pointerHeld.current = false;
-      observer.disconnect();
+      observer?.disconnect();
       scroller.removeEventListener("focusin", update);
       scroller.removeEventListener("focusout", update);
       scroller.removeEventListener("pointerdown", onPointerDown);
