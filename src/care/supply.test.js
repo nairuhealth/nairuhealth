@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { interpretSaveResult } from "./client.js";
-import { fullSupplyDays, overlappingPairs, refillPlan, rememberSaveRequest } from "./supply.js";
+import { fullSupplyDays, overlappingPairs, refillPlan, rememberSaveRequest, resetSaveRequests, saveOutcome } from "./supply.js";
 
 describe("refill planning", () => {
   it("counts each close draw once", () => {
@@ -30,12 +30,12 @@ describe("refill planning", () => {
   });
 
   it("reuses one request id until the save outcome is known", () => {
-    const first = rememberSaveRequest(null, "m_yathi|vitd", null);
-    const retry = rememberSaveRequest(first, "m_yathi|vitd", "unknown");
-    expect(retry.id).toBe(first.id);
-    const done = rememberSaveRequest(retry, "m_yathi|vitd", "accepted");
-    const again = rememberSaveRequest(done, "m_yathi|vitd", null);
-    expect(again.id).not.toBe(first.id);
+    resetSaveRequests();
+    const first = rememberSaveRequest("m_yathi|vitd", null);
+    expect(rememberSaveRequest("m_yathi|vitd", saveOutcome(504, false)).id).toBe(first.id);
+    expect(rememberSaveRequest("m_yathi|vitd", saveOutcome(500, false)).id).toBe(first.id);
+    rememberSaveRequest("m_yathi|vitd", saveOutcome(201, true));
+    expect(rememberSaveRequest("m_yathi|vitd", null).id).not.toBe(first.id);
   });
 });
 
