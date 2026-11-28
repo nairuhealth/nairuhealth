@@ -603,6 +603,21 @@ test("a cancelled connector release does not swallow the next activation", async
   });
   assert.deepEqual(opened, [], "two cancelled releases both stay closed when their clicks arrive together");
 
+  await act(async () => {
+    vision.dispatchEvent(at("pointerdown", 280, 39, 1));
+    vision.dispatchEvent(at("pointerdown", 280, 39, 2));
+    dom.window.dispatchEvent(new dom.window.Event("blur"));
+    dom.window.dispatchEvent(at("pointerup", 280, 39, 1));
+    dom.window.dispatchEvent(at("pointerup", 280, 39, 2));
+    vision.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, clientX: 280, clientY: 39,
+    }));
+    vision.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, clientX: 280, clientY: 39,
+    }));
+  });
+  assert.deepEqual(opened, [], "two cancelled releases on one connector stay closed when the clicks have no pointer id");
+
   await act(async () => { root.unmount(); });
   dom.window.close();
 });
@@ -679,6 +694,38 @@ test("a cancelled label press does not swallow another pointer", async () => {
     }));
   });
   assert.deepEqual(opened, [], "two cancelled label releases both stay closed when their clicks arrive together");
+
+  await act(async () => {
+    label.dispatchEvent(atLabel("pointerdown", 1, 50));
+    label.dispatchEvent(atLabel("pointerdown", 2, 50));
+    dom.window.dispatchEvent(new dom.window.Event("blur"));
+    dom.window.dispatchEvent(atLabel("pointerup", 1, 50));
+    dom.window.dispatchEvent(atLabel("pointerup", 2, 50));
+    label.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, clientX: 250, clientY: 50,
+    }));
+    label.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, clientX: 250, clientY: 50,
+    }));
+  });
+  assert.deepEqual(opened, [], "two cancelled releases on one label stay closed when the clicks have no pointer id");
+
+  await act(async () => {
+    label.dispatchEvent(atLabel("pointerdown", 1, 50));
+    dom.window.dispatchEvent(new dom.window.Event("blur"));
+    label.dispatchEvent(atLabel("pointerdown", 1, 50));
+    label.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, clientX: 250, clientY: 50,
+    }));
+  });
+  assert.deepEqual(opened, [], "a reused pointer does not open the label from the interrupted press");
+  await act(async () => {
+    dom.window.dispatchEvent(atLabel("pointerup", 1, 50));
+    label.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, clientX: 250, clientY: 50,
+    }));
+  });
+  assert.deepEqual(opened, ["vision"], "the new press on that pointer still opens the label");
 
   await act(async () => { root.unmount(); });
   dom.window.close();

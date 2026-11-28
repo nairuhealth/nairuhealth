@@ -343,8 +343,22 @@ function useCompactBodyMap() {
       const box = state.target.getBoundingClientRect();
       return x < box.left || x > box.right || y < box.top || y > box.bottom;
     };
+    const releaseMarker = (state) => {
+      if (!state?.mark || !state.target) return;
+      state.target.removeEventListener("click", state.mark);
+      state.mark = null;
+    };
     const onLabelDown = (event) => {
-      if (event.pointerId == null) labelGuards.forEach((drop) => drop());
+      const pressKey = event.pointerId == null ? "pointer" : event.pointerId;
+      const previous = labelPresses.get(pressKey);
+      if (previous) {
+        previous.unlistenScroll?.();
+        previous.unlistenScroll = () => {};
+        const source = previous.clickSource || previous.target;
+        releaseMarker(previous);
+        labelPresses.delete(pressKey);
+        armLabelSuppress(source, previous.pointerId);
+      } else if (event.pointerId == null) labelGuards.forEach((drop) => drop());
       else dropLabelGuard(event.pointerId);
       if (event.button !== 0 || event.isPrimary === false) return;
       if (!Number.isFinite(event.clientX) || !Number.isFinite(event.clientY)) return;
@@ -410,7 +424,7 @@ function useCompactBodyMap() {
       labelPresses.delete(event.pointerId == null ? "pointer" : event.pointerId);
       state.unlistenScroll();
       notePointer(state, event);
-      const drop = () => state.target.removeEventListener("click", state.mark);
+      const drop = () => releaseMarker(state);
       const offsetsMoved = !!state.scroller && (state.scroller.scrollTop !== state.scrollTop || state.scroller.scrollLeft !== state.scrollLeft);
       const scrolled = offsetsMoved || state.scrollNoted || state.scrollMoved;
       const covered = controlIsInert(state.target) || releaseCoveredByLayer(state.target.ownerDocument, event);
@@ -451,36 +465,56 @@ function useCompactBodyMap() {
       }, 0);
     };
     const labelGuards = new Map();
+    const labelGuardSources = new Set();
+    const guardPointer = (event) => {
+      const id = event.pointerId;
+      return id == null || id === 0 ? null : id;
+    };
+    const chooseLabelGuard = (source, clickEvent) => {
+      const clickPointer = guardPointer(clickEvent);
+      let anonymous = null;
+      for (const [key, guard] of labelGuards) {
+        if (guard.source !== source) continue;
+        if (clickPointer != null && guard.pointerId === clickPointer) return key;
+        if (clickPointer == null && anonymous == null) anonymous = key;
+      }
+      return anonymous;
+    };
+    const onLabelGuardClick = (clickEvent) => {
+      if (clickEvent.detail === 0) return;
+      const key = chooseLabelGuard(clickEvent.currentTarget, clickEvent);
+      if (key == null) return;
+      clickEvent.preventDefault();
+      clickEvent.stopPropagation();
+      dropLabelGuard(key);
+    };
     const dropLabelGuard = (key) => {
-      const drop = labelGuards.get(key);
-      if (!drop) return;
-      drop();
+      const guard = labelGuards.get(key);
+      if (!guard) return;
+      clearTimeout(guard.timer);
+      labelGuards.delete(key);
+      const still = [...labelGuards.values()].some((item) => item.source === guard.source);
+      if (still) return;
+      guard.source.removeEventListener("click", onLabelGuardClick, true);
+      labelGuardSources.delete(guard.source);
     };
     const armLabelSuppress = (source, pointerId) => {
       const key = pointerId == null ? "pointer" : pointerId;
       dropLabelGuard(key);
       if (!source || typeof source.addEventListener !== "function") return;
-      const suppressPointerClick = (clickEvent) => {
-        if (clickEvent.detail === 0) return;
-        const clickPointer = clickEvent.pointerId;
-        if (clickPointer != null && clickPointer !== 0 && pointerId != null && clickPointer !== pointerId) return;
-        clickEvent.preventDefault();
-        clickEvent.stopPropagation();
-        dropLabelGuard(key);
-      };
-      source.addEventListener("click", suppressPointerClick, true);
+      if (!labelGuardSources.has(source)) {
+        source.addEventListener("click", onLabelGuardClick, true);
+        labelGuardSources.add(source);
+      }
       const timer = setTimeout(() => dropLabelGuard(key), 0);
-      labelGuards.set(key, () => {
-        clearTimeout(timer);
-        source.removeEventListener("click", suppressPointerClick, true);
-        labelGuards.delete(key);
-      });
+      labelGuards.set(key, { source, pointerId, timer });
     };
     const interruptLabels = () => {
       labelPresses.forEach((state) => {
         state.cancelled = true;
         state.unlistenScroll?.();
         state.unlistenScroll = () => {};
+        releaseMarker(state);
       });
     };
     pressInterrupts.add(interruptLabels);
@@ -500,9 +534,15 @@ function useCompactBodyMap() {
     window.addEventListener("pointercancel", finishLabel, true);
     return () => {
       observer?.disconnect();
-      labelPresses.forEach((state) => state.unlistenScroll?.());
+      labelPresses.forEach((state) => {
+        state.unlistenScroll?.();
+        const source = state.clickSource || state.target;
+        const cancelled = state.cancelled;
+        const pointerId = state.pointerId;
+        releaseMarker(state);
+        if (cancelled && source?.isConnected) armLabelSuppress(source, pointerId);
+      });
       labelPresses.clear();
-      labelGuards.forEach((drop) => drop());
       pressInterrupts.delete(interruptLabels);
       map.removeEventListener("pointerdown", onLabelDown);
       window.removeEventListener("pointermove", onLabelMove, true);
@@ -3383,34 +3423,52 @@ export function BodySystemMap({ memberId, onSystemClick }) {
       const targetKey = state.hit?.getAttribute?.("data-connector-key") || state.hit?.getAttribute?.("data-marker-key") || "";
       return `${pointerKey}:${targetKey}`;
     };
+    const guardPointer = (event) => {
+      const id = event.pointerId;
+      return id == null || id === 0 ? null : id;
+    };
+    const chooseInterrupted = (clickEvent) => {
+      const node = clickEvent.target;
+      const hit = node && typeof node.closest === "function"
+        ? node.closest("line[data-connector-key], circle[data-marker-key]")
+        : null;
+      if (!hit || !svg.contains(hit)) return null;
+      const clickPointer = guardPointer(clickEvent);
+      let anonymous = null;
+      for (const [key, guard] of interruptedClicks) {
+        if (guard.state.hit !== hit) continue;
+        if (clickPointer != null && guard.state.pointerId === clickPointer) return key;
+        if (clickPointer == null && anonymous == null) anonymous = key;
+      }
+      return anonymous;
+    };
+    const onInterruptedClick = (clickEvent) => {
+      if (clickEvent.detail === 0) return;
+      const key = chooseInterrupted(clickEvent);
+      if (key == null) return;
+      clickEvent.preventDefault();
+      clickEvent.stopPropagation();
+      dropInterruptedClick(key);
+    };
+    let interruptedListening = false;
     const dropInterruptedClick = (key) => {
-      const drop = interruptedClicks.get(key);
-      if (!drop) return;
-      drop();
+      const guard = interruptedClicks.get(key);
+      if (!guard) return;
+      clearTimeout(guard.timer);
+      interruptedClicks.delete(key);
+      if (interruptedClicks.size > 0 || !interruptedListening) return;
+      window.removeEventListener("click", onInterruptedClick, true);
+      interruptedListening = false;
     };
     const armInterruptedClick = (state) => {
       const key = interruptedKey(state);
       dropInterruptedClick(key);
-      const block = (clickEvent) => {
-        if (clickEvent.detail === 0) return;
-        const clickPointer = clickEvent.pointerId;
-        if (clickPointer != null && clickPointer !== 0 && state.pointerId != null && clickPointer !== state.pointerId) return;
-        const node = clickEvent.target;
-        const hit = node && typeof node.closest === "function"
-          ? node.closest("line[data-connector-key], circle[data-marker-key]")
-          : null;
-        if (hit !== state.hit) return;
-        clickEvent.preventDefault();
-        clickEvent.stopPropagation();
-        dropInterruptedClick(key);
-      };
-      window.addEventListener("click", block, true);
+      if (!interruptedListening) {
+        window.addEventListener("click", onInterruptedClick, true);
+        interruptedListening = true;
+      }
       const timer = setTimeout(() => dropInterruptedClick(key), 0);
-      interruptedClicks.set(key, () => {
-        window.removeEventListener("click", block, true);
-        clearTimeout(timer);
-        interruptedClicks.delete(key);
-      });
+      interruptedClicks.set(key, { state, timer });
     };
     const onDown = (event) => {
       const pointerKey = event.pointerId == null ? null : String(event.pointerId);
@@ -3508,7 +3566,7 @@ export function BodySystemMap({ memberId, onSystemClick }) {
         state.unwatch = () => {};
       });
       presses.clear();
-      interruptedClicks.forEach((drop) => drop());
+      [...interruptedClicks.keys()].forEach((key) => dropInterruptedClick(key));
       pressInterrupts.delete(interruptDiagram);
       svg.removeEventListener("pointerdown", onDown);
       window.removeEventListener("pointerup", onUp, true);
