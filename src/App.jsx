@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
+import CareLedgerScreen from "./CareLedgerScreen.jsx";
 import {
   Home as HomeIcon,
   Users,
@@ -42,6 +43,7 @@ import {
   Archive,
   Droplet,
   CreditCard,
+  FlaskConical,
   HeartHandshake,
   Landmark,
   Eye,
@@ -4458,7 +4460,7 @@ function BookServiceScreen({ onBack }) {
   );
 }
 
-function GeneralScreen({ goExpenses, goDiscover, goEmergency, goInsurance, goFamily, goDictionary }) {
+function GeneralScreen({ goExpenses, goDiscover, goEmergency, goInsurance, goFamily, goDictionary, goLedger }) {
   const items = [
     {
       key: "family",
@@ -4483,6 +4485,14 @@ function GeneralScreen({ goExpenses, goDiscover, goEmergency, goInsurance, goFam
       icon: Wallet,
       color: "marigold",
       onClick: goExpenses,
+    },
+    {
+      key: "ledger",
+      title: "Care ledger",
+      subtitle: "Lab quotes, refills, and a shared bill",
+      icon: FlaskConical,
+      color: "teal",
+      onClick: goLedger,
     },
     {
       key: "discover",
@@ -6310,6 +6320,7 @@ export default function App() {
   const [activeChat, setActiveChat] = useState(null);
   const [shareParentsOpen, setShareParentsOpen] = useState(false);
   const [recordsOpen, setRecordsOpen] = useState(false);
+  const [ledgerOpen, setLedgerOpen] = useState(false);
   const [showHighAlerts, setShowHighAlerts] = useState(false);
   const [showDailyTip, setShowDailyTip] = useState(false);
   const [dailyTipSeen, setDailyTipSeen] = useState(false);
@@ -6342,6 +6353,7 @@ export default function App() {
     setActiveChat(null);
     setShareParentsOpen(false);
     setRecordsOpen(false);
+    setLedgerOpen(false);
     setMember(m);
   };
   const goTab = (k) => {
@@ -6358,6 +6370,7 @@ export default function App() {
     setActiveChat(null);
     setShareParentsOpen(false);
     setRecordsOpen(false);
+    setLedgerOpen(false);
     setTab(k);
   };
 
@@ -6433,6 +6446,8 @@ export default function App() {
                 <ShareParentsCareScreen onBack={() => setShareParentsOpen(false)} />
               ) : recordsOpen ? (
                 <RecordsScreen onBack={() => setRecordsOpen(false)} />
+              ) : ledgerOpen ? (
+                <CareLedgerScreen onBack={() => setLedgerOpen(false)} />
               ) : tab === "home" ? (
                 <HomeScreen
                   goMember={goMember}
@@ -6463,6 +6478,7 @@ export default function App() {
                   goInsurance={() => setInsuranceOpen(true)}
                   goFamily={() => goTab("family")}
                   goDictionary={() => goTab("dictionary")}
+                  goLedger={() => setLedgerOpen(true)}
                 />
               ) : tab === "dictionary" ? (
                 <DictionaryScreen />
