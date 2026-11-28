@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { interpretSaveResult } from "./client.js";
 import { fullSupplyDays, overlappingPairs, refillPlan, rememberSaveRequest, resetSaveRequests, saveOutcome } from "./supply.js";
 
@@ -29,13 +29,24 @@ describe("refill planning", () => {
     expect(fullSupplyDays(8, 1e-308)).toBeNull();
   });
 
-  it("reuses one request id until the save outcome is known", () => {
+  it("reuses one request id until the save is confirmed", () => {
+    const store = new Map();
+    vi.stubGlobal("sessionStorage", {
+      getItem: (key) => store.get(key) ?? null,
+      setItem: (key, value) => store.set(key, value),
+      removeItem: (key) => store.delete(key),
+    });
     resetSaveRequests();
     const first = rememberSaveRequest("m_yathi|vitd", null);
-    expect(rememberSaveRequest("m_yathi|vitd", saveOutcome(504, false)).id).toBe(first.id);
-    expect(rememberSaveRequest("m_yathi|vitd", saveOutcome(500, false)).id).toBe(first.id);
-    rememberSaveRequest("m_yathi|vitd", saveOutcome(201, true));
-    expect(rememberSaveRequest("m_yathi|vitd", null).id).not.toBe(first.id);
+    expect(rememberSaveRequest("m_yathi|vitd", saveOutcome(503, false)).id).toBe(first.id);
+    expect(rememberSaveRequest("m_yathi|vitd", saveOutcome(401, false)).id).toBe(first.id);
+    rememberSaveRequest("m_yathi|vitd", saveOutcome(201, true), "stale-id");
+    expect(rememberSaveRequest("m_yathi|vitd", null).id).toBe(first.id);
+    rememberSaveRequest("m_yathi|vitd", saveOutcome(201, true), first.id);
+    const again = rememberSaveRequest("m_yathi|vitd", null);
+    expect(again.id).not.toBe(first.id);
+    expect(store.get("care-ledger-pending-saves")).toContain(again.id);
+    vi.unstubAllGlobals();
   });
 });
 
