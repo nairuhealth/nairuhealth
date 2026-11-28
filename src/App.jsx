@@ -168,9 +168,29 @@ function useIsWideViewport() {
 
 const scrollerPresses = new Set();
 const scrollerPressEnded = new Set();
+let deferredReveal = null;
+let afterClickTasks = [];
+let afterClickTimer = 0;
 
 function pressKeyOf(event) {
   return event.pointerId == null ? "pointer" : event.pointerId;
+}
+
+function afterActivation(task) {
+  afterClickTasks.push(task);
+  if (afterClickTimer) return;
+  afterClickTimer = setTimeout(() => {
+    afterClickTimer = 0;
+    const tasks = afterClickTasks;
+    afterClickTasks = [];
+    tasks.forEach((run) => run());
+  }, 0);
+}
+
+function modalOwnsFocus() {
+  if (typeof openSheetCount !== "undefined" && openSheetCount > 0) return true;
+  const modalRoot = typeof document !== "undefined" ? document.getElementById("nh-modal-root") : null;
+  return !!modalRoot && modalRoot.childElementCount > 0;
 }
 
 function scrollerPressHeld() {
@@ -193,11 +213,13 @@ function useCompactBodyMap() {
         pendingCompact.current = next;
         return;
       }
-      if (next !== compactRef.current) {
+      if (next !== compactRef.current && !modalOwnsFocus()) {
         const active = document.activeElement;
         pendingFocusKey.current = active instanceof HTMLElement && map.contains(active)
           ? active.getAttribute("data-system-key") || ""
           : "";
+      } else {
+        pendingFocusKey.current = "";
       }
       compactRef.current = next;
       setCompact(next);
@@ -217,7 +239,7 @@ function useCompactBodyMap() {
       const next = pendingCompact.current;
       pendingCompact.current = null;
       if (next == null || next === compactRef.current) return;
-      queueMicrotask(() => applyCompact(next));
+      afterActivation(() => applyCompact(next));
     };
     scrollerPressEnded.add(onPressesEnded);
     update();
@@ -229,7 +251,10 @@ function useCompactBodyMap() {
     };
   }, []);
   useLayoutEffect(() => {
-    if (scrollerPressHeld()) return;
+    if (scrollerPressHeld() || modalOwnsFocus()) {
+      pendingFocusKey.current = "";
+      return;
+    }
     const key = pendingFocusKey.current;
     pendingFocusKey.current = "";
     if (!key || !svgRef.current?.parentElement) return;
@@ -1558,7 +1583,7 @@ function controlInView(el) {
   return box.top >= view.top + edge - 1 && box.bottom <= view.bottom - bottomClearance + 1;
 }
 
-function revealControl(el) {
+function revealControlNow(el) {
   const scroller = el.closest("[data-app-scroll]");
   if (!scroller) {
     el.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -1568,6 +1593,22 @@ function revealControl(el) {
   const { view, edge, bottomClearance } = scrollClearance(scroller, box);
   if (box.top < view.top + edge) scroller.scrollTop -= view.top + edge - box.top;
   else if (box.bottom > view.bottom - bottomClearance) scroller.scrollTop += box.bottom - (view.bottom - bottomClearance);
+}
+
+function revealControl(el) {
+  if (!(el instanceof HTMLElement)) return;
+  if (el.closest("[data-app-scroll]") && scrollerPressHeld()) {
+    deferredReveal = el;
+    return;
+  }
+  revealControlNow(el);
+}
+
+function flushDeferredReveal() {
+  const el = deferredReveal;
+  deferredReveal = null;
+  if (!(el instanceof HTMLElement) || !el.isConnected || scrollerPressHeld()) return;
+  revealControlNow(el);
 }
 
 function currentSystemButton(systemKey) {
@@ -6916,7 +6957,8 @@ export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, 
       const reveal = pendingReveal.current;
       pendingLayout.current = null;
       pendingReveal.current = false;
-      queueMicrotask(() => {
+      afterActivation(() => {
+        flushDeferredReveal();
         if (layout) {
           setScrollLayout((prev) => {
             const unchanged = prev.docked === layout.docked && prev.width === layout.width && prev.height === layout.height;
