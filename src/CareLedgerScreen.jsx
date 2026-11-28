@@ -80,7 +80,7 @@ export default function CareLedgerScreen({ onBack }) {
         accessCode,
       });
       const outcome = interpretSaveResult(result);
-      rememberSaveRequest(quoteKey, saveOutcome(result.status, outcome.ok));
+      rememberSaveRequest(quoteKey, saveOutcome(result.status, outcome.ok), request.id);
       if (memberIdRef.current !== requestedMemberId) return;
       if (outcome.ok) {
         setSaved({ body: { id: outcome.id } });
