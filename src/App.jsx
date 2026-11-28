@@ -166,6 +166,24 @@ function useIsWideViewport() {
   return isWide;
 }
 
+function useCompactBodyMap() {
+  const svgRef = useRef(null);
+  const [compact, setCompact] = useState(() => typeof window !== "undefined" && window.innerWidth <= 480);
+  useLayoutEffect(() => {
+    const svg = svgRef.current;
+    if (!svg || typeof ResizeObserver === "undefined") return undefined;
+    const update = () => {
+      const width = svg.getBoundingClientRect().width;
+      if (width > 0) setCompact(width < 400);
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(svg);
+    return () => observer.disconnect();
+  }, []);
+  return [svgRef, compact];
+}
+
 /* ---------------------------------------------------------------
    MOCK DATA
 ----------------------------------------------------------------*/
@@ -2847,6 +2865,8 @@ function svgLocalPoint(svg, event) {
 
 export function BodySystemMap({ memberId, onSystemClick }) {
   const statuses = BODY_SYSTEMS[memberId] || {};
+  const [svgRef, compact] = useCompactBodyMap();
+  const interactive = Boolean(onSystemClick) && !compact;
   // scoped to this component only \u2014 doesn't touch the global STATUS_* maps used for risk badges elsewhere
   const BODY_STATUS_COLOR = { ...STATUS_COLOR, "no-data": C.textMuted };
   const BODY_STATUS_DIM = { ...STATUS_DIM, "no-data": "#E2E4E8" };
@@ -2867,7 +2887,7 @@ export function BodySystemMap({ memberId, onSystemClick }) {
 
   return (
     <div className="rounded-2xl p-3 pt-4" style={{ background: C.surface, border: `1px solid ${C.borderSoft}` }}>
-      <svg viewBox={`0 0 ${W} ${H}`} width="100%" style={{ display: "block" }}>
+      <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} width="100%" style={{ display: "block" }}>
 
         {/* silhouette \u2014 rounded, brand-style figure with clearly separated limbs */}
         <g fill={C.bodyFill} stroke={C.bodyStroke} strokeWidth="1.6">
@@ -2910,7 +2930,7 @@ export function BodySystemMap({ memberId, onSystemClick }) {
           const boxW = s.side === "right" ? rightBoxW : leftBoxW;
           return (
             <g key={s.key}>
-              {onSystemClick ? (
+              {interactive ? (
                 <foreignObject x={boxX} y={s.ly} width={boxW} height={boxH}>
                   <button
                     type="button"
@@ -2955,7 +2975,7 @@ export function BodySystemMap({ memberId, onSystemClick }) {
             </g>
           );
         })}
-        {onSystemClick && SYSTEM_DEFS.map((s) => {
+        {interactive && SYSTEM_DEFS.map((s) => {
           const segment = connectorSegment(s);
           return (
             <line
@@ -2972,7 +2992,7 @@ export function BodySystemMap({ memberId, onSystemClick }) {
             />
           );
         })}
-        {onSystemClick && SYSTEM_DEFS.map((s) => (
+        {interactive && SYSTEM_DEFS.map((s) => (
           <circle
             key={`marker-${s.key}`}
             cx={s.ax}
@@ -2985,8 +3005,41 @@ export function BodySystemMap({ memberId, onSystemClick }) {
         ))}
       </svg>
       <p style={{ fontFamily: FONT_BODY, color: C.textFaint, fontSize: 10, textAlign: "center", marginTop: -2, marginBottom: 6, fontStyle: "italic" }}>
-        Tap any body system to see what's behind its status
+        {compact ? "Choose a body system" : "Tap any body system to see what's behind its status"}
       </p>
+      {compact && onSystemClick && (
+        <div className="grid grid-cols-2 gap-2 mb-2">
+          {SYSTEM_DEFS.map((s) => {
+            const status = statuses[s.key] || "no-data";
+            const color = BODY_STATUS_COLOR[status];
+            return (
+              <button
+                key={s.key}
+                type="button"
+                className="body-system-label"
+                aria-label={s.label}
+                onClick={(event) => onSystemClick(s.key, event.currentTarget)}
+                style={{
+                  minWidth: 24,
+                  minHeight: 24,
+                  margin: 0,
+                  padding: "6px 8px",
+                  borderRadius: 8,
+                  border: `1px solid ${color}`,
+                  background: BODY_STATUS_DIM[status],
+                  color,
+                  fontSize: 12,
+                  fontWeight: 600,
+                  fontFamily: FONT_BODY,
+                  cursor: "pointer",
+                }}
+              >
+                {s.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
       <div className="flex items-center justify-center gap-3 mt-1 pt-2 flex-wrap" style={{ borderTop: `1px solid ${C.borderSoft}` }}>
         {["good", "attention", "risk", "no-data"].map((s) => (
           <div key={s} className="flex items-center gap-1.5">
