@@ -16,11 +16,27 @@ export function refillPlan(medicine) {
   };
 }
 
-export function rememberSaveRequest(state, quoteKey, outcome) {
-  if ((outcome == null || outcome === "unknown") && state?.quoteKey === quoteKey && state.id) return state;
+const pendingSaves = new Map();
+
+export function resetSaveRequests() {
+  pendingSaves.clear();
+}
+
+export function saveOutcome(status, ok) {
+  if (!Number.isInteger(status) || status >= 500 || status === 0) return "unknown";
+  return ok ? "accepted" : "rejected";
+}
+
+export function rememberSaveRequest(quoteKey, outcome) {
+  const current = pendingSaves.get(quoteKey) || "";
   if (outcome == null || outcome === "unknown") {
-    return { quoteKey, id: crypto.randomUUID() };
+    if (current) return { quoteKey, id: current };
+    if (outcome === "unknown") return { quoteKey, id: "" };
+    const id = crypto.randomUUID();
+    pendingSaves.set(quoteKey, id);
+    return { quoteKey, id };
   }
+  pendingSaves.delete(quoteKey);
   return { quoteKey, id: "" };
 }
 
