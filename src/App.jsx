@@ -1464,16 +1464,41 @@ function focusedControl() {
   return el instanceof HTMLElement && el !== document.body && el !== document.documentElement ? el : null;
 }
 
-function focusReturnTarget(target) {
-  if (target instanceof HTMLElement && target.isConnected) {
-    target.focus();
+function controlInView(el) {
+  const scroller = el.closest("[data-app-scroll]");
+  if (!scroller) return true;
+  const box = el.getBoundingClientRect();
+  const view = scroller.getBoundingClientRect();
+  return box.width > 0 && box.height > 0 && box.bottom > view.top + 1 && box.top < view.bottom - 1;
+}
+
+function revealControl(el) {
+  const scroller = el.closest("[data-app-scroll]");
+  if (!scroller) {
+    el.scrollIntoView({ block: "nearest", inline: "nearest" });
     return;
   }
-  const fallback = document.querySelector("[data-app-scroll] h1, [data-app-scroll] button");
-  if (fallback instanceof HTMLElement) {
-    if (fallback.tabIndex < 0) fallback.tabIndex = -1;
-    fallback.focus({ preventScroll: true });
+  const pad = 8;
+  const box = el.getBoundingClientRect();
+  const view = scroller.getBoundingClientRect();
+  if (box.top < view.top + pad) scroller.scrollTop -= view.top + pad - box.top;
+  else if (box.bottom > view.bottom - pad) scroller.scrollTop += box.bottom - (view.bottom - pad);
+}
+
+function focusReturnTarget(target) {
+  const place = (el) => {
+    if (el.tabIndex < 0) el.tabIndex = -1;
+    el.focus({ preventScroll: true });
+    revealControl(el);
+  };
+  if (target instanceof HTMLElement && target.isConnected) {
+    place(target);
+    return;
   }
+  const candidates = [...document.querySelectorAll("[data-app-scroll] button, [data-app-scroll] a, [data-app-scroll] input")];
+  const visible = candidates.find((el) => !el.disabled && controlInView(el));
+  const fallback = visible || document.querySelector("[data-app-scroll] h1, [data-app-scroll] button");
+  if (fallback instanceof HTMLElement) place(fallback);
 }
 
 function emitSheets() {
@@ -2830,7 +2855,7 @@ function BodySystemMap({ memberId, onSystemClick }) {
           const boxW = s.side === "right" ? rightBoxW : leftBoxW;
           const lineEndX = s.side === "right" ? boxX : boxX + boxW;
           return (
-            <g key={s.key} onClick={() => onSystemClick && onSystemClick(s.key)} style={{ cursor: onSystemClick ? "pointer" : "default" }}>
+            <g key={s.key}>
               <line
                 x1={s.ax}
                 y1={s.ay}
@@ -2842,18 +2867,47 @@ function BodySystemMap({ memberId, onSystemClick }) {
                 opacity="0.85"
               />
               <circle cx={s.ax} cy={s.ay} r="2.6" fill={color} />
-              <rect x={boxX} y={s.ly} width={boxW} height={boxH} rx="8" fill={BODY_STATUS_DIM[status]} stroke={color} strokeWidth="1" strokeOpacity="0.3" />
-              <text
-                x={boxX + boxW / 2}
-                y={s.ly + boxH / 2 + 4}
-                textAnchor="middle"
-                fontSize="10.5"
-                fontWeight="600"
-                fontFamily={FONT_BODY}
-                fill={color}
-              >
-                {s.label}
-              </text>
+              {onSystemClick ? (
+                <foreignObject x={boxX} y={s.ly} width={boxW} height={boxH}>
+                  <button
+                    type="button"
+                    aria-label={s.label}
+                    onClick={(event) => onSystemClick(s.key, event.currentTarget)}
+                    style={{
+                      width: "100%",
+                      height: "100%",
+                      margin: 0,
+                      padding: 0,
+                      borderRadius: 8,
+                      border: `1px solid ${color}`,
+                      background: BODY_STATUS_DIM[status],
+                      color,
+                      fontSize: 10.5,
+                      fontWeight: 600,
+                      fontFamily: FONT_BODY,
+                      lineHeight: `${boxH}px`,
+                      cursor: "pointer",
+                    }}
+                  >
+                    {s.label}
+                  </button>
+                </foreignObject>
+              ) : (
+                <>
+                  <rect x={boxX} y={s.ly} width={boxW} height={boxH} rx="8" fill={BODY_STATUS_DIM[status]} stroke={color} strokeWidth="1" strokeOpacity="0.3" />
+                  <text
+                    x={boxX + boxW / 2}
+                    y={s.ly + boxH / 2 + 4}
+                    textAnchor="middle"
+                    fontSize="10.5"
+                    fontWeight="600"
+                    fontFamily={FONT_BODY}
+                    fill={color}
+                  >
+                    {s.label}
+                  </text>
+                </>
+              )}
             </g>
           );
         })}
@@ -3086,7 +3140,7 @@ function VisitLogList({ entries }) {
   );
 }
 
-function BodySystemDetail({ member, systemKey, onClose }) {
+function BodySystemDetail({ member, systemKey, onClose, returnFocus }) {
   const def = SYSTEM_DEFS.find((s) => s.key === systemKey);
   const status = (BODY_SYSTEMS[member.id] || {})[systemKey] || "no-data";
   const label = { good: "Good", attention: "Needs attention", risk: "At risk", "no-data": "No data" }[status];
@@ -3094,7 +3148,7 @@ function BodySystemDetail({ member, systemKey, onClose }) {
   const entries = (SYSTEM_VISIT_LOG[member.id] || {})[systemKey];
 
   return (
-    <FrameLayer label={`${def?.label || "Body system"} for ${member.name}`} onClose={onClose}>
+    <FrameLayer label={`${def?.label || "Body system"} for ${member.name}`} onClose={onClose} returnFocus={returnFocus}>
     <div
       className="nh-modal-backdrop absolute inset-0 z-40 flex flex-col justify-end overflow-hidden"
       style={{ background: "rgba(6,9,20,0.6)" }}
@@ -3778,6 +3832,7 @@ function MemberDetail({ member, onBack, goRecords }) {
   const [showMetricInfo, setShowMetricInfo] = useState(false);
   const [dietExpanded, setDietExpanded] = useState(false);
   const [selectedSystem, setSelectedSystem] = useState(null);
+  const systemOpenerRef = useRef(null);
   const [expandedProcs, setExpandedProcs] = useState({});
   const [showTestInfo, setShowTestInfo] = useState(null);
   const [showMedInfo, setShowMedInfo] = useState(null);
@@ -3842,7 +3897,13 @@ function MemberDetail({ member, onBack, goRecords }) {
         >
           Body Health Map
         </SectionLabel>
-        <BodySystemMap memberId={member.id} onSystemClick={(k) => setSelectedSystem(k)} />
+        <BodySystemMap
+          memberId={member.id}
+          onSystemClick={(key, opener) => {
+            systemOpenerRef.current = opener instanceof HTMLElement ? opener : null;
+            setSelectedSystem(key);
+          }}
+        />
 
         <SectionLabel>Trends</SectionLabel>
 
@@ -4547,7 +4608,7 @@ function MemberDetail({ member, onBack, goRecords }) {
       )}
 
       {selectedSystem && (
-        <BodySystemDetail member={member} systemKey={selectedSystem} onClose={() => setSelectedSystem(null)} />
+        <BodySystemDetail member={member} systemKey={selectedSystem} returnFocus={systemOpenerRef.current} onClose={() => setSelectedSystem(null)} />
       )}
 
       {showTestInfo && (
