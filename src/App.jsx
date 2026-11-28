@@ -622,12 +622,14 @@ function useCompactBodyMap() {
     if (releaseSettling.current && live != null && live !== compactRef.current) {
       pendingCompact.current = null;
       const map = svgRef.current?.parentElement;
-      if (!modalOwnsFocus()) {
-        const active = document.activeElement;
-        pendingFocusKey.current = active instanceof HTMLElement && map?.contains(active)
-          ? active.getAttribute("data-system-key") || ""
-          : "";
-      } else {
+      const active = document.activeElement;
+      const stillInside = active instanceof HTMLElement && map?.contains(active);
+      if (modalOwnsFocus()) {
+        pendingFocusKey.current = "";
+      } else if (stillInside) {
+        const key = active.getAttribute("data-system-key") || "";
+        if (key) pendingFocusKey.current = key;
+      } else if (active instanceof HTMLElement && active !== document.body && active !== document.documentElement) {
         pendingFocusKey.current = "";
       }
       compactRef.current = live;
@@ -7653,10 +7655,12 @@ export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, 
     const onPointerEnd = (event) => {
       const key = pressKeyOf(event);
       if (!scrollerPresses.has(key)) return;
+      const lastPointer = scrollerPresses.size === 1;
+      const offsetsMoved = lastPointer && (scroller.scrollTop !== pressOriginTop || scroller.scrollLeft !== pressOriginLeft);
+      const scrolledAway = pressScrolled || offsetsMoved;
       scrollerPresses.delete(key);
       pointerHeld.current = scrollerPresses.size > 0;
       if (pointerHeld.current) return;
-      const scrolledAway = pressScrolled;
       if (scrolledAway) scrollKeep.current = true;
       scrollSettling.current = true;
       clearPressScroll();
@@ -7684,7 +7688,11 @@ export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, 
       setScrollLayout((prev) => {
         const same = prev.docked === live.docked && prev.width === live.width && prev.height === live.height;
         const shouldReveal = !keep && (reveal || (!same && focusedInside));
-        if (same && !shouldReveal && prev.reveal === false) return prev;
+        if (same && !shouldReveal && prev.reveal === false) {
+          scrollSettling.current = false;
+          scrollKeep.current = false;
+          return prev;
+        }
         if (same && shouldReveal) {
           return { ...prev, focusTick: prev.focusTick + 1, reveal: true };
         }
@@ -7751,7 +7759,8 @@ export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, 
       onPointerDown(event);
     };
     const releaseInterruptedPress = () => {
-      const scrolledAway = pressScrolled;
+      const offsetsMoved = scroller.scrollTop !== pressOriginTop || scroller.scrollLeft !== pressOriginLeft;
+      const scrolledAway = pressScrolled || offsetsMoved;
       if (scrolledAway) scrollKeep.current = true;
       scrollSettling.current = true;
       pointerHeld.current = false;
