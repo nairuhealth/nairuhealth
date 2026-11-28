@@ -280,15 +280,13 @@ function useCompactBodyMap() {
   const pendingFocusKey = useRef("");
   const pendingFocusScroll = useRef(false);
   const pendingCompact = useRef(null);
+  const releaseSettling = useRef(false);
   useLayoutEffect(() => {
     const svg = svgRef.current;
     const map = svg?.parentElement;
     if (!svg || !map) return undefined;
-    const applyCompact = (next) => {
-      if (scrollerPressHeld()) {
-        pendingCompact.current = next;
-        return;
-      }
+    const layoutBlocked = () => scrollerPressHeld() || releaseSettling.current;
+    const commitCompact = (next) => {
       if (next !== compactRef.current && !modalOwnsFocus()) {
         const active = document.activeElement;
         pendingFocusKey.current = active instanceof HTMLElement && map.contains(active)
@@ -299,6 +297,14 @@ function useCompactBodyMap() {
       }
       compactRef.current = next;
       setCompact(next);
+    };
+    const applyCompact = (next) => {
+      if (layoutBlocked()) {
+        pendingCompact.current = next;
+        return;
+      }
+      pendingCompact.current = null;
+      commitCompact(next);
     };
     const update = () => {
       const width = svg.getBoundingClientRect().width;
@@ -314,25 +320,34 @@ function useCompactBodyMap() {
         }
       });
       const next = width < 400;
-      if (scrollerPressHeld()) {
+      if (layoutBlocked()) {
         pendingCompact.current = next;
         return;
       }
       pendingCompact.current = null;
-      applyCompact(next);
+      commitCompact(next);
     };
     let pressScrolledAway = false;
     const onPressesEnded = (scrolled) => {
       if (scrolled) pressScrolledAway = true;
+      releaseSettling.current = true;
       afterActivation(() => {
-        if (scrollerPressHeld()) return;
-        const next = pendingCompact.current;
+        if (scrollerPresses.size > 0) {
+          releaseSettling.current = false;
+          return;
+        }
+        const width = svg.getBoundingClientRect().width;
+        const next = width > 0 ? width < 400 : pendingCompact.current;
         pendingCompact.current = null;
         const scrolledAway = pressScrolledAway;
         pressScrolledAway = false;
-        if (next == null || next === compactRef.current) return;
+        if (next == null || next === compactRef.current) {
+          releaseSettling.current = false;
+          pendingFocusScroll.current = false;
+          return;
+        }
         pendingFocusScroll.current = scrolledAway;
-        applyCompact(next);
+        commitCompact(next);
       });
     };
     const labelPresses = new Map();
@@ -588,25 +603,34 @@ function useCompactBodyMap() {
     };
   }, []);
   useLayoutEffect(() => {
+    const finishSettle = () => { releaseSettling.current = false; };
     if (scrollerPressHeld() || modalOwnsFocus()) {
       pendingFocusKey.current = "";
       pendingFocusScroll.current = false;
+      finishSettle();
       return;
     }
     const key = pendingFocusKey.current;
     const keepScroll = pendingFocusScroll.current;
     pendingFocusKey.current = "";
     pendingFocusScroll.current = false;
-    if (!key || !svgRef.current?.parentElement) return;
+    if (!key || !svgRef.current?.parentElement) {
+      finishSettle();
+      return;
+    }
     const button = [...svgRef.current.parentElement.querySelectorAll("button[data-system-key]")].find(
       (el) => el.getAttribute("data-system-key") === key,
     );
-    if (!(button instanceof HTMLElement)) return;
+    if (!(button instanceof HTMLElement)) {
+      finishSettle();
+      return;
+    }
     if (document.activeElement !== button) {
       if (keepScroll) focusWithoutScrolling(button);
       else button.focus({ preventScroll: true });
     }
     if (!keepScroll) revealControl(button);
+    finishSettle();
   }, [compact]);
   return [svgRef, compact];
 }
