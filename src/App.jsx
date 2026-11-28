@@ -478,7 +478,7 @@ function useCompactBodyMap() {
       const shift = boxShift(state);
       points.forEach((sample) => {
         if (!Number.isFinite(sample.clientX) || !Number.isFinite(sample.clientY)) return;
-        if (shift > 0 && pointerOffset(state, sample) <= 1) return;
+        if (shift > 0 && pointerOffset(state, sample) === 0) return;
         if (missesPaintedLabel(state, sample.clientX, sample.clientY)) state.leftLabel = true;
       });
     };
