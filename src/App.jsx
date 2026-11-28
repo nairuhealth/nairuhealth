@@ -6287,7 +6287,13 @@ function VoiceModal({ onClose }) {
           gridTemplateRows: "minmax(0, 1fr) auto",
         }}
       >
-        <div className="min-h-0 overflow-y-auto px-5 pt-4">
+        <div
+          className="min-h-0 overflow-y-auto px-5 pt-4"
+          tabIndex={0}
+          role="region"
+          aria-label="Voice result"
+          onKeyDown={scrollRegionKeyDown}
+        >
         <div className="w-9 h-1 rounded-full mx-auto mb-4" style={{ background: C.borderSoft }} />
         {phase === "listening" ? (
           <div className="flex flex-col items-center gap-4 py-6">
