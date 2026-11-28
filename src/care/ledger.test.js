@@ -1,17 +1,89 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { interpretSaveResult, releaseBalance, reserveBalance, resetReservedBalance, serviceMessage, submitQuote } from "./client.js";
-import { handleInvoiceRequest, resetInvoices } from "./invoices.js";
+import { handleInvoiceRequest, setLedgerClientForTests } from "./invoices.js";
+import { MIGRATION_SQL } from "./migrationSql.js";
 import { daysOfSupply, quoteVisit, shareBill, visitsInRange } from "./money.js";
 import { loadVisitDetail } from "./store.js";
 
 const lines = [{ sku: "vitd", quantity: 1 }];
 const accessCode = "placeholder-yathi";
 
+function createMemoryLedger() {
+  const state = { version: null, requests: [], invoices: [], lines: [] };
+  let snapshot = null;
+  const copy = () => JSON.parse(JSON.stringify(state));
+  return {
+    async query(sql, params = []) {
+      const text = sql.replace(/\s+/g, " ").trim();
+      if (text === "BEGIN") {
+        snapshot = copy();
+        return { rows: [], rowCount: 0 };
+      }
+      if (text === "COMMIT") {
+        snapshot = null;
+        return { rows: [], rowCount: 0 };
+      }
+      if (text === "ROLLBACK") {
+        if (snapshot) Object.assign(state, snapshot);
+        snapshot = null;
+        return { rows: [], rowCount: 0 };
+      }
+      if (text.startsWith("CREATE TABLE IF NOT EXISTS schema_migrations")) return { rows: [], rowCount: 0 };
+      if (text.startsWith("SELECT pg_advisory_xact_lock")) return { rows: [{ pg_advisory_xact_lock: "" }], rowCount: 1 };
+      if (text.startsWith("SELECT version FROM schema_migrations")) {
+        const rows = state.version === params[0] ? [{ version: state.version }] : [];
+        return { rows, rowCount: rows.length };
+      }
+      if (text === MIGRATION_SQL.trim() || text.startsWith("CREATE TABLE IF NOT EXISTS members")) return { rows: [], rowCount: 0 };
+      if (text.startsWith("INSERT INTO schema_migrations")) {
+        state.version = params[0];
+        return { rows: [], rowCount: 1 };
+      }
+      if (text.startsWith("INSERT INTO members")) return { rows: [], rowCount: 1 };
+      if (text.startsWith("SELECT invoice_id, payload_hash")) {
+        const row = state.requests.find((item) => item.member_id === params[0] && item.client_request_id === params[1]);
+        const rows = row ? [row] : [];
+        return { rows, rowCount: rows.length };
+      }
+      if (text.startsWith("INSERT INTO invoices")) {
+        state.invoices.push({
+          id: params[0], memberId: params[1], subtotalPaise: params[2], taxPaise: params[3], totalPaise: params[4], note: params[5],
+        });
+        return { rows: [], rowCount: 1 };
+      }
+      if (text.startsWith("INSERT INTO invoice_lines")) {
+        state.lines.push({ id: params[0], invoice_id: params[1], sku: params[2], quantity: params[3], pricePaise: params[4] });
+        return { rows: [], rowCount: 1 };
+      }
+      if (text.includes("ON CONFLICT (member_id, client_request_id)")) {
+        const existing = state.requests.find((item) => item.member_id === params[0] && item.client_request_id === params[1]);
+        if (existing) return { rows: [], rowCount: 0 };
+        state.requests.push({ member_id: params[0], client_request_id: params[1], payload_hash: params[2], invoice_id: params[3] });
+        return { rows: [{ invoice_id: params[3] }], rowCount: 1 };
+      }
+      if (text.startsWith("SELECT id, member_id")) {
+        const row = state.invoices.find((item) => item.id === params[0]);
+        return { rows: row ? [row] : [], rowCount: row ? 1 : 0 };
+      }
+      if (text.startsWith("SELECT id, sku")) {
+        const rows = state.lines.filter((item) => item.invoice_id === params[0]);
+        return { rows, rowCount: rows.length };
+      }
+      if (text.startsWith("SELECT id FROM invoices")) {
+        const rows = state.invoices.filter((item) => item.memberId === params[0]).map((item) => ({ id: item.id }));
+        return { rows, rowCount: rows.length };
+      }
+      if (text === MIGRATION_SQL) return { rows: [], rowCount: 0 };
+      throw new Error(`unexpected sql: ${text.slice(0, 80)}`);
+    },
+  };
+}
+
 beforeEach(() => {
-  process.env.CARE_LEDGER_DB = ":memory:";
+  process.env.DATABASE_URL = "postgres://placeholder:placeholder@127.0.0.1:5432/care_ledger";
   process.env.CARE_MEMBER_ACCESS = "m_yathi=placeholder-yathi,m_parent=placeholder-parent";
+  setLedgerClientForTests(createMemoryLedger());
   resetReservedBalance();
-  resetInvoices();
 });
 
 afterEach(() => {
@@ -74,8 +146,8 @@ describe("care ledger", () => {
     expect(loadVisitDetail("m_yathi")[0].lines[0].quantity).toBe(1);
   });
 
-  it("stores a quote and reads the same total back", () => {
-    const created = handleInvoiceRequest({
+  it("stores a quote and reads the same total back", async () => {
+    const created = await handleInvoiceRequest({
       method: "POST",
       accessCode,
       body: { memberId: "m_yathi", note: "ok", lines, clientRequestId: "req-1" },
@@ -84,30 +156,30 @@ describe("care ledger", () => {
     expect(created.body.amount).toBe(141600);
     expect(created.body.id).toEqual(expect.any(String));
 
-    const retry = handleInvoiceRequest({
+    const retry = await handleInvoiceRequest({
       method: "POST",
       accessCode,
       body: { memberId: "m_yathi", note: "ok", lines, clientRequestId: "req-1" },
     });
     expect(retry).toEqual({ status: 200, body: { id: created.body.id, amount: 141600 } });
 
-    const conflict = handleInvoiceRequest({
+    const conflict = await handleInvoiceRequest({
       method: "POST",
       accessCode,
       body: { memberId: "m_yathi", note: "changed", lines, clientRequestId: "req-1" },
     });
     expect(conflict.status).toBe(409);
 
-    const read = handleInvoiceRequest({ method: "GET", memberId: "m_yathi", accessCode });
+    const read = await handleInvoiceRequest({ method: "GET", memberId: "m_yathi", accessCode });
     expect(read.body.invoices).toHaveLength(1);
     expect(read.body.invoices[0].totalPaise).toBe(141600);
     expect(read.body.invoices[0].lines[0]).toMatchObject({ sku: "vitd", quantity: 1, pricePaise: 120000 });
     read.body.invoices[0].totalPaise = 1;
-    expect(handleInvoiceRequest({ method: "GET", memberId: "m_yathi", accessCode }).body.invoices[0].totalPaise).toBe(141600);
+    expect((await handleInvoiceRequest({ method: "GET", memberId: "m_yathi", accessCode })).body.invoices[0].totalPaise).toBe(141600);
   });
 
-  it("does not store a quote that is outside the safe integer range", () => {
-    const created = handleInvoiceRequest({
+  it("does not store a quote that is outside the safe integer range", async () => {
+    const created = await handleInvoiceRequest({
       method: "POST",
       accessCode,
       body: {
@@ -117,19 +189,48 @@ describe("care ledger", () => {
       },
     });
     expect(created.status).toBe(400);
-    const read = handleInvoiceRequest({ method: "GET", memberId: "m_yathi", accessCode });
+    const read = await handleInvoiceRequest({ method: "GET", memberId: "m_yathi", accessCode });
     expect(read.body.invoices).toEqual([]);
   });
 
-  it("refuses a quote without the member access code", () => {
-    const created = handleInvoiceRequest({
+  it("refuses a quote without the member access code", async () => {
+    const created = await handleInvoiceRequest({
       method: "POST",
       accessCode: "wrong",
       body: { memberId: "m_yathi", note: "ok", lines, clientRequestId: "req-denied" },
     });
     expect(created.status).toBe(401);
-    const read = handleInvoiceRequest({ method: "GET", memberId: "m_yathi", accessCode });
+    const read = await handleInvoiceRequest({ method: "GET", memberId: "m_yathi", accessCode });
     expect(read.body.invoices).toEqual([]);
+  });
+
+  it("reports missing configuration separately from a wrong code", async () => {
+    delete process.env.DATABASE_URL;
+    const missingDb = await handleInvoiceRequest({ method: "GET", memberId: "m_yathi", accessCode });
+    expect(missingDb.status).toBe(500);
+    expect(missingDb.body.message).toBe("DATABASE_URL is not configured");
+
+    process.env.DATABASE_URL = "postgres://placeholder:placeholder@127.0.0.1:5432/care_ledger";
+    delete process.env.CARE_MEMBER_ACCESS;
+    const missingCodes = await handleInvoiceRequest({ method: "GET", memberId: "m_yathi", accessCode });
+    expect(missingCodes.status).toBe(500);
+    expect(missingCodes.body.message).toBe("CARE_MEMBER_ACCESS is not configured");
+  });
+
+  it("returns 400 for a null invoice body", async () => {
+    const result = await handleInvoiceRequest({ method: "POST", accessCode, body: null });
+    expect(result.status).toBe(400);
+  });
+
+  it("returns 500 when the database fails", async () => {
+    setLedgerClientForTests({
+      async query() {
+        throw new Error("db down");
+      },
+    });
+    const result = await handleInvoiceRequest({ method: "GET", memberId: "m_yathi", accessCode });
+    expect(result.status).toBe(500);
+    expect(result.body.message).toBe("The invoice could not be stored");
   });
 
   it("saves a quote after the invoice service accepts it", async () => {
