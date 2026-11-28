@@ -618,6 +618,24 @@ test("a cancelled connector release does not swallow the next activation", async
   });
   assert.deepEqual(opened, [], "two cancelled releases on one connector stay closed when the clicks have no pointer id");
 
+  await act(async () => {
+    vision.dispatchEvent(at("pointerdown", 280, 39, 1));
+    vision.dispatchEvent(at("pointerdown", 280, 39, 2));
+    dom.window.dispatchEvent(new dom.window.Event("blur"));
+    dom.window.dispatchEvent(at("pointerup", 280, 39, 1));
+    dom.window.dispatchEvent(at("pointerup", 280, 39, 2));
+    vision.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, clientX: 280, clientY: 39,
+    }));
+    vision.dispatchEvent(new dom.window.PointerEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, pointerId: 1, clientX: 280, clientY: 39,
+    }));
+    vision.dispatchEvent(new dom.window.PointerEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, pointerId: 2, clientX: 280, clientY: 39,
+    }));
+  });
+  assert.deepEqual(opened, [], "an anonymous click leaves the other pointer's cancelled connector closed");
+
   await act(async () => { root.unmount(); });
   dom.window.close();
 });
@@ -709,6 +727,28 @@ test("a cancelled label press does not swallow another pointer", async () => {
     }));
   });
   assert.deepEqual(opened, [], "two cancelled releases on one label stay closed when the clicks have no pointer id");
+
+  await act(async () => {
+    label.dispatchEvent(atLabel("pointerdown", 1, 50));
+    label.dispatchEvent(atLabel("pointerdown", 2, 50));
+    dom.window.dispatchEvent(new dom.window.Event("blur"));
+    dom.window.dispatchEvent(atLabel("pointerup", 1, 50));
+    dom.window.dispatchEvent(atLabel("pointerup", 2, 50));
+    const unnamedDown = new dom.window.MouseEvent("pointerdown", {
+      bubbles: true, button: 0, clientX: 250, clientY: 50,
+    });
+    label.dispatchEvent(unnamedDown);
+    label.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, clientX: 250, clientY: 50,
+    }));
+    label.dispatchEvent(new dom.window.PointerEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, pointerId: 1, clientX: 250, clientY: 50,
+    }));
+    label.dispatchEvent(new dom.window.PointerEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, pointerId: 2, clientX: 250, clientY: 50,
+    }));
+  });
+  assert.deepEqual(opened, [], "an anonymous click leaves both cancelled label presses closed");
 
   await act(async () => {
     label.dispatchEvent(atLabel("pointerdown", 1, 50));
