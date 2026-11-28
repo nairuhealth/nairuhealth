@@ -169,18 +169,40 @@ function useIsWideViewport() {
 function useCompactBodyMap() {
   const svgRef = useRef(null);
   const [compact, setCompact] = useState(() => typeof window !== "undefined" && window.innerWidth <= 480);
+  const compactRef = useRef(compact);
+  compactRef.current = compact;
+  const pendingFocusKey = useRef("");
   useLayoutEffect(() => {
     const svg = svgRef.current;
     if (!svg || typeof ResizeObserver === "undefined") return undefined;
     const update = () => {
       const width = svg.getBoundingClientRect().width;
-      if (width > 0) setCompact(width < 400);
+      if (width <= 0) return;
+      const next = width < 400;
+      if (next !== compactRef.current) {
+        const active = document.activeElement;
+        const map = svg.parentElement;
+        pendingFocusKey.current = active instanceof HTMLElement && map?.contains(active)
+          ? active.getAttribute("data-system-key") || ""
+          : "";
+      }
+      compactRef.current = next;
+      setCompact(next);
     };
     update();
     const observer = new ResizeObserver(update);
     observer.observe(svg);
     return () => observer.disconnect();
   }, []);
+  useLayoutEffect(() => {
+    const key = pendingFocusKey.current;
+    pendingFocusKey.current = "";
+    if (!key || !svgRef.current?.parentElement) return;
+    const button = [...svgRef.current.parentElement.querySelectorAll("button[data-system-key]")].find(
+      (el) => el.getAttribute("data-system-key") === key,
+    );
+    if (button instanceof HTMLElement && document.activeElement !== button) button.focus({ preventScroll: true });
+  }, [compact]);
   return [svgRef, compact];
 }
 
@@ -1525,9 +1547,9 @@ function focusReturnTarget(target, systemKey) {
     revealControl(el);
   };
   const key = systemKey || (target instanceof HTMLElement ? target.getAttribute("data-system-key") : "");
-  const current = currentSystemButton(key);
-  if (current) {
-    place(current);
+  if (key) {
+    const current = currentSystemButton(key);
+    if (current) place(current);
     return;
   }
   if (target instanceof HTMLElement && target.isConnected) {
@@ -4069,7 +4091,6 @@ export function MemberDetail({ member, onBack, goRecords }) {
   const [showMetricInfo, setShowMetricInfo] = useState(false);
   const [dietExpanded, setDietExpanded] = useState(false);
   const [selectedSystem, setSelectedSystem] = useState(null);
-  const systemOpenerRef = useRef(null);
   const [expandedProcs, setExpandedProcs] = useState({});
   const [showTestInfo, setShowTestInfo] = useState(null);
   const [showMedInfo, setShowMedInfo] = useState(null);
@@ -4149,10 +4170,7 @@ export function MemberDetail({ member, onBack, goRecords }) {
         </SectionLabel>
         <BodySystemMap
           memberId={member.id}
-          onSystemClick={(key, opener) => {
-            systemOpenerRef.current = opener instanceof HTMLElement ? opener : null;
-            setSelectedSystem(key);
-          }}
+          onSystemClick={(key) => setSelectedSystem(key)}
         />
 
         <SectionLabel>Trends</SectionLabel>
@@ -4844,7 +4862,7 @@ export function MemberDetail({ member, onBack, goRecords }) {
       )}
 
       {selectedSystem && (
-        <BodySystemDetail member={member} systemKey={selectedSystem} returnFocus={systemOpenerRef.current} onClose={() => setSelectedSystem(null)} />
+        <BodySystemDetail member={member} systemKey={selectedSystem} onClose={() => setSelectedSystem(null)} />
       )}
 
       {showTestInfo && (

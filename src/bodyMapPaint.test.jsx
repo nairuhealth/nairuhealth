@@ -299,3 +299,73 @@ test("closing a system after the map layout changes focuses the matching button"
   });
   dom.window.close();
 });
+
+test("resizing the map moves focus to the same system without opening it", async () => {
+  const dom = installDom();
+  let width = 480;
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0,
+    y: 0,
+    top: 0,
+    left: 0,
+    right: width,
+    bottom: 300,
+    width,
+    height: 300,
+    toJSON() { return this; },
+  });
+  const observers = [];
+  dom.window.ResizeObserver = class {
+    constructor(callback) {
+      this.callback = callback;
+      observers.push(this);
+    }
+    observe(target) {
+      this.target = target;
+      this.callback([{ target, contentRect: target.getBoundingClientRect() }]);
+    }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  const rootElement = document.getElementById("root");
+  const opened = [];
+  const root = createRoot(rootElement);
+  await act(async () => {
+    root.render(<BodySystemMap memberId="appa" onSystemClick={(key) => opened.push(key)} />);
+  });
+
+  const svg = rootElement.querySelector("svg");
+  const vision = [...svg.querySelectorAll("button")].find((button) => button.getAttribute("data-system-key") === "vision");
+  assert.ok(vision, "expected the Vision label on the wide map");
+  await act(async () => {
+    vision.focus();
+  });
+
+  const resize = async () => {
+    await act(async () => {
+      observers.forEach((observer) => {
+        const target = observer.target;
+        observer.callback([{ target, contentRect: target?.getBoundingClientRect?.() || { width, height: 300 } }]);
+      });
+    });
+  };
+
+  width = 320;
+  await resize();
+  assert.equal(document.querySelector("[role='dialog']"), null);
+  assert.deepEqual(opened, []);
+  assert.equal(document.activeElement?.getAttribute("data-system-key"), "vision");
+  assert.equal(svg.contains(document.activeElement), false);
+
+  width = 480;
+  await resize();
+  assert.equal(document.querySelector("[role='dialog']"), null);
+  assert.deepEqual(opened, []);
+  assert.equal(document.activeElement?.getAttribute("data-system-key"), "vision");
+  assert.equal(svg.contains(document.activeElement), true);
+
+  await act(async () => {
+    root.unmount();
+  });
+  dom.window.close();
+});
