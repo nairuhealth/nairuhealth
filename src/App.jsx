@@ -1464,12 +1464,22 @@ function focusedControl() {
   return el instanceof HTMLElement && el !== document.body && el !== document.documentElement ? el : null;
 }
 
+function scrollClearance(scroller, boxHeight) {
+  const edge = 8;
+  const scrollPadBottom = parseFloat(getComputedStyle(scroller).scrollPaddingBottom) || 0;
+  const view = scroller.getBoundingClientRect();
+  const available = view.height - boxHeight - edge;
+  const bottomClearance = Math.max(edge, Math.min(scrollPadBottom || edge, Math.max(edge, available)));
+  return { view, edge, bottomClearance };
+}
+
 function controlInView(el) {
   const scroller = el.closest("[data-app-scroll]");
   if (!scroller) return true;
   const box = el.getBoundingClientRect();
-  const view = scroller.getBoundingClientRect();
-  return box.width > 0 && box.height > 0 && box.bottom > view.top + 1 && box.top < view.bottom - 1;
+  if (box.width <= 0 || box.height <= 0) return false;
+  const { view, edge, bottomClearance } = scrollClearance(scroller, box.height);
+  return box.top >= view.top + edge - 1 && box.bottom <= view.bottom - bottomClearance + 1;
 }
 
 function revealControl(el) {
@@ -1478,11 +1488,10 @@ function revealControl(el) {
     el.scrollIntoView({ block: "nearest", inline: "nearest" });
     return;
   }
-  const pad = 8;
   const box = el.getBoundingClientRect();
-  const view = scroller.getBoundingClientRect();
-  if (box.top < view.top + pad) scroller.scrollTop -= view.top + pad - box.top;
-  else if (box.bottom > view.bottom - pad) scroller.scrollTop += box.bottom - (view.bottom - pad);
+  const { view, edge, bottomClearance } = scrollClearance(scroller, box.height);
+  if (box.top < view.top + edge) scroller.scrollTop -= view.top + edge - box.top;
+  else if (box.bottom > view.bottom - bottomClearance) scroller.scrollTop += box.bottom - (view.bottom - bottomClearance);
 }
 
 function focusReturnTarget(target) {
@@ -3159,7 +3168,14 @@ function BodySystemDetail({ member, systemKey, onClose, returnFocus }) {
         className="nh-modal-card flex min-h-0 w-full max-h-full flex-col rounded-t-3xl"
         style={{ background: C.surfaceAlt, borderTop: `1px solid ${C.border}`, maxHeight: "100%", overflow: "hidden" }}
       >
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-4" data-modal-scroll>
+        <div
+          className="min-h-0 flex-1 overflow-y-auto px-5 pt-4"
+          data-modal-scroll
+          tabIndex={0}
+          role="region"
+          aria-label="Visit history"
+          onKeyDown={scrollRegionKeyDown}
+        >
         <div className="w-9 h-1 rounded-full mx-auto mb-4" style={{ background: C.borderSoft }} />
         <div className="flex items-center gap-3 mb-4">
           <div className="w-11 h-11 rounded-full flex items-center justify-center shrink-0" style={{ background: `${color}22` }}>
@@ -3836,6 +3852,19 @@ function MemberDetail({ member, onBack, goRecords }) {
   const [expandedProcs, setExpandedProcs] = useState({});
   const [showTestInfo, setShowTestInfo] = useState(null);
   const [showMedInfo, setShowMedInfo] = useState(null);
+  const infoOpenerRef = useRef(null);
+  const openMetricInfo = (event) => {
+    infoOpenerRef.current = event.currentTarget;
+    setShowMetricInfo(true);
+  };
+  const openTestInfo = (label) => (event) => {
+    infoOpenerRef.current = event.currentTarget;
+    setShowTestInfo(label);
+  };
+  const openMedInfo = (name) => (event) => {
+    infoOpenerRef.current = event.currentTarget;
+    setShowMedInfo(name);
+  };
   const chartData = member.vitals;
 
   const recordGameResult = (category, score) => {
@@ -4029,7 +4058,9 @@ function MemberDetail({ member, onBack, goRecords }) {
                   <div className="flex items-center gap-1.5">
                     <span style={{ fontFamily: FONT_BODY, color: C.text, fontSize: 13, fontWeight: 600 }}>{label}</span>
                     <button
-                      onClick={() => setShowMetricInfo(true)}
+                      type="button"
+                      onClick={openMetricInfo}
+                      aria-label={`About ${label}`}
                       className="w-4 h-4 rounded-full flex items-center justify-center shrink-0"
                       style={{ background: C.surfaceAlt }}
                     >
@@ -4316,7 +4347,9 @@ function MemberDetail({ member, onBack, goRecords }) {
                           <div className="flex items-center gap-1.5">
                             <p style={{ fontFamily: FONT_BODY, color: C.text, fontSize: 13, fontWeight: 500 }}>{t.label}</p>
                             <button
-                              onClick={() => setShowTestInfo(t.label)}
+                              type="button"
+                              onClick={openTestInfo(t.label)}
+                              aria-label={`About ${t.label}`}
                               className="w-4 h-4 rounded-full flex items-center justify-center shrink-0"
                               style={{ background: C.surfaceAlt }}
                             >
@@ -4401,7 +4434,9 @@ function MemberDetail({ member, onBack, goRecords }) {
                           <div className="flex items-center gap-1.5">
                             <p style={{ fontFamily: FONT_BODY, color: C.text, fontSize: 12.5, fontWeight: 600 }}>{med.name}</p>
                             <button
-                              onClick={() => setShowMedInfo(med.name)}
+                              type="button"
+                              onClick={openMedInfo(med.name)}
+                              aria-label={`About ${med.name}`}
                               className="w-4 h-4 rounded-full flex items-center justify-center shrink-0"
                               style={{ background: C.surfaceAlt }}
                             >
@@ -4573,7 +4608,7 @@ function MemberDetail({ member, onBack, goRecords }) {
       )}
 
       {showMetricInfo && (
-        <FrameLayer label={memberMetrics.find((m) => m.k === metric)?.l || "Metric"} onClose={() => setShowMetricInfo(false)}>
+        <FrameLayer label={memberMetrics.find((m) => m.k === metric)?.l || "Metric"} onClose={() => setShowMetricInfo(false)} returnFocus={infoOpenerRef.current}>
         <div
           className="nh-modal-backdrop absolute inset-0 z-40 flex items-center justify-center px-6"
           style={{ background: "rgba(6,9,20,0.6)" }}
@@ -4612,7 +4647,7 @@ function MemberDetail({ member, onBack, goRecords }) {
       )}
 
       {showTestInfo && (
-        <FrameLayer label={showTestInfo || "Test"} onClose={() => setShowTestInfo(null)}>
+        <FrameLayer label={showTestInfo || "Test"} onClose={() => setShowTestInfo(null)} returnFocus={infoOpenerRef.current}>
         <div
           className="nh-modal-backdrop absolute inset-0 z-40 flex items-center justify-center px-6"
           style={{ background: "rgba(6,9,20,0.6)" }}
@@ -4645,7 +4680,7 @@ function MemberDetail({ member, onBack, goRecords }) {
       )}
 
       {showMedInfo && (
-        <FrameLayer label={showMedInfo || "Medication"} onClose={() => setShowMedInfo(null)}>
+        <FrameLayer label={showMedInfo || "Medication"} onClose={() => setShowMedInfo(null)} returnFocus={infoOpenerRef.current}>
         <div
           className="nh-modal-backdrop absolute inset-0 z-40 flex items-center justify-center px-6"
           style={{ background: "rgba(6,9,20,0.6)" }}
