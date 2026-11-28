@@ -446,6 +446,21 @@ test("a stationary connector release covered after a resize does not open it", a
   assert.deepEqual(opened, [], "a stationary release covered by Voice does not open the connector");
 
   const scroller = document.querySelector("[data-app-scroll]");
+  const section = document.createElement("button");
+  section.type = "button";
+  section.textContent = "Visit log";
+  scroller.appendChild(section);
+  document.elementFromPoint = () => section;
+  await act(async () => {
+    vision.dispatchEvent(at("pointerdown"));
+    dom.window.dispatchEvent(at("pointerup"));
+    vision.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, clientX: 280, clientY: 39,
+    }));
+  });
+  assert.ok(scroller.contains(section) && !vision.ownerSVGElement.contains(section));
+  assert.deepEqual(opened, [], "a stationary release on another section of the page does not open the connector");
+
   document.elementFromPoint = () => vision;
   await act(async () => {
     vision.dispatchEvent(at("pointerdown"));
@@ -453,13 +468,103 @@ test("a stationary connector release covered after a resize does not open it", a
   assert.equal(Object.prototype.hasOwnProperty.call(scroller, "scrollTop"), true, "the press watches the scroller");
   await act(async () => {
     dom.window.dispatchEvent(new dom.window.Event("blur"));
+  });
+  assert.equal(Object.prototype.hasOwnProperty.call(scroller, "scrollTop"), false, "blurring releases the scroll watch");
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    dom.window.dispatchEvent(at("pointerup"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    vision.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, clientX: 280, clientY: 39,
+    }));
+  });
+  assert.deepEqual(opened, [], "a delayed release after the window blurs does not open the connector");
+
+  await act(async () => {
+    vision.dispatchEvent(at("pointerdown"));
     dom.window.dispatchEvent(at("pointerup"));
     vision.dispatchEvent(new dom.window.MouseEvent("click", {
       bubbles: true, cancelable: true, detail: 1, clientX: 280, clientY: 39,
     }));
   });
-  assert.equal(Object.prototype.hasOwnProperty.call(scroller, "scrollTop"), false, "blurring releases the scroll watch");
-  assert.deepEqual(opened, [], "a release after the window blurs does not open the connector");
+  assert.deepEqual(opened, ["vision"], "a fresh press after the interrupted gesture still opens the connector");
+  opened.length = 0;
+  await act(async () => {
+    vision.dispatchEvent(at("pointerdown"));
+    dom.window.dispatchEvent(new dom.window.Event("blur"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    dom.window.dispatchEvent(at("pointerup"));
+    vision.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 0, clientX: 280, clientY: 39,
+    }));
+  });
+  assert.deepEqual(opened, ["vision"], "a keyboard activation still opens the connector after an interrupted press");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("a stationary label release covered after a resize does not open it", async () => {
+  const dom = installDom();
+  let width = 480;
+  let shifted = false;
+  let notify = () => {};
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: 0, top: 0, left: 0, right: width, bottom: 300, width, height: 300, toJSON() { return this; },
+  });
+  dom.window.ResizeObserver = class {
+    constructor(callback) { notify = () => callback([]); }
+    observe() { notify(); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.hasAttribute("data-app-scroll")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: 300, width: 320, height: 300, toJSON() { return this; } };
+    }
+    if (this.tagName === "BUTTON" && this.getAttribute("data-system-key") === "vision") {
+      const left = shifted ? 40 : 220;
+      return { x: left, y: 40, top: 40, left, right: left + 80, bottom: 64, width: 80, height: 24, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="member" onVoice={() => {}}>
+        <BodySystemMap memberId="appa" onSystemClick={(key) => opened.push(key)} />
+      </ScrollAndVoice>,
+    );
+  });
+  const label = document.querySelector('button[data-system-key="vision"]');
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  const at = (type, x, y) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: x, clientY: y, pointerId: 1, isPrimary: true,
+  });
+  const click = new dom.window.MouseEvent("click", {
+    bubbles: true, cancelable: true, detail: 1, clientX: 250, clientY: 50,
+  });
+  document.elementFromPoint = () => voice;
+  await act(async () => {
+    label.dispatchEvent(at("pointerdown", 250, 50));
+    dom.window.dispatchEvent(at("pointerup", 250, 50));
+    label.dispatchEvent(click);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.deepEqual(opened, [], "a stationary label release covered by Voice does not open it");
+
+  await act(async () => {
+    label.dispatchEvent(at("pointerdown", 250, 50));
+    width = 360;
+    shifted = true;
+    notify();
+    document.elementFromPoint = () => voice;
+    dom.window.dispatchEvent(at("pointerup", 250, 50));
+    label.dispatchEvent(click);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.deepEqual(opened, [], "a covered label does not open through the resize fallback");
 
   await act(async () => { root.unmount(); });
   dom.window.close();

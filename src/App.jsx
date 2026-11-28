@@ -344,6 +344,7 @@ function useCompactBodyMap() {
       return x < box.left || x > box.right || y < box.top || y > box.bottom;
     };
     const onLabelDown = (event) => {
+      dropLabelSuppress();
       if (event.button !== 0 || event.isPrimary === false) return;
       if (!Number.isFinite(event.clientX) || !Number.isFinite(event.clientY)) return;
       const direct = activationTarget(event);
@@ -410,9 +411,11 @@ function useCompactBodyMap() {
       const drop = () => state.target.removeEventListener("click", state.mark);
       const offsetsMoved = !!state.scroller && (state.scroller.scrollTop !== state.scrollTop || state.scroller.scrollLeft !== state.scrollLeft);
       const scrolled = offsetsMoved || state.scrollNoted || state.scrollMoved;
+      const covered = releaseCoveredByChrome(state.target.ownerDocument, event);
       const cancelled = event.type === "pointercancel" || event.button !== 0 || event.isPrimary === false || state.leftLabel;
-      if (cancelled || scrolled) {
-        if (state.leftLabel || scrolled) {
+      if (state.cancelled || cancelled || scrolled || covered) {
+        if (state.cancelled) armLabelSuppress(state.clickSource || state.target);
+        else if (state.leftLabel || scrolled || covered) {
           const suppressPointerClick = (clickEvent) => {
             if (clickEvent.detail === 0) return;
             clickEvent.preventDefault();
@@ -430,6 +433,7 @@ function useCompactBodyMap() {
       schedule(() => {
         drop();
         if (state.activated || !state.target.isConnected || !state.resized) return;
+        if (releaseCoveredByChrome(state.target.ownerDocument, { clientX: state.x, clientY: state.y })) return;
         const box = state.target.getBoundingClientRect();
         const labelMoved = Math.abs(box.left - state.originLeft) > 1
           || Math.abs(box.top - state.originTop) > 1
@@ -442,21 +446,28 @@ function useCompactBodyMap() {
         state.target.dispatchEvent(new ClickEvent("click", { bubbles: true, cancelable: true }));
       }, 0);
     };
+    let dropLabelSuppress = () => {};
+    const armLabelSuppress = (source) => {
+      dropLabelSuppress();
+      if (!source || typeof source.addEventListener !== "function") return;
+      const suppressPointerClick = (clickEvent) => {
+        if (clickEvent.detail === 0) return;
+        clickEvent.preventDefault();
+        clickEvent.stopPropagation();
+        dropLabelSuppress();
+      };
+      source.addEventListener("click", suppressPointerClick, true);
+      dropLabelSuppress = () => {
+        source.removeEventListener("click", suppressPointerClick, true);
+        dropLabelSuppress = () => {};
+      };
+    };
     const interruptLabels = () => {
       labelPresses.forEach((state) => {
+        state.cancelled = true;
         state.unlistenScroll?.();
         state.unlistenScroll = () => {};
-        const suppressPointerClick = (clickEvent) => {
-          if (clickEvent.detail === 0) return;
-          clickEvent.preventDefault();
-          clickEvent.stopPropagation();
-        };
-        const source = state.clickSource || state.target;
-        source.addEventListener("click", suppressPointerClick, true);
-        setTimeout(() => source.removeEventListener("click", suppressPointerClick, true), 0);
-        state.target.removeEventListener("click", state.mark);
       });
-      labelPresses.clear();
     };
     pressInterrupts.add(interruptLabels);
     scrollerPressEnded.add(onPressesEnded);
@@ -475,7 +486,9 @@ function useCompactBodyMap() {
     window.addEventListener("pointercancel", finishLabel, true);
     return () => {
       observer?.disconnect();
-      interruptLabels();
+      labelPresses.forEach((state) => state.unlistenScroll?.());
+      labelPresses.clear();
+      dropLabelSuppress();
       pressInterrupts.delete(interruptLabels);
       map.removeEventListener("pointerdown", onLabelDown);
       window.removeEventListener("pointermove", onLabelMove, true);
@@ -3253,6 +3266,31 @@ function svgLocalPoint(svg, event) {
   return point.matrixTransform(matrix.inverse());
 }
 
+function releaseCoveredByChrome(doc, event) {
+  const x = event.clientX;
+  const y = event.clientY;
+  if (!doc || !Number.isFinite(x) || !Number.isFinite(y)) return false;
+  const top = typeof doc.elementFromPoint === "function" ? doc.elementFromPoint(x, y) : null;
+  if (!top || typeof top.closest !== "function") return false;
+  return !!top.closest("[data-app-footer]");
+}
+
+function releaseOnVisibleSvg(svg, event) {
+  const x = event.clientX;
+  const y = event.clientY;
+  if (!svg || !Number.isFinite(x) || !Number.isFinite(y)) return true;
+  const scroller = svg.closest("[data-app-scroll]");
+  const svgBox = svg.getBoundingClientRect();
+  const view = scroller ? scroller.getBoundingClientRect() : svgBox;
+  const outside = (box) => (box.width > 0 || box.height > 0)
+    && (x < box.left || x > box.right || y < box.top || y > box.bottom);
+  if (outside(view) || outside(svgBox)) return false;
+  const doc = svg.ownerDocument;
+  const top = typeof doc?.elementFromPoint === "function" ? doc.elementFromPoint(x, y) : null;
+  if (!top || typeof top.closest !== "function") return true;
+  return top === svg || svg.contains(top);
+}
+
 export function BodySystemMap({ memberId, onSystemClick }) {
   const statuses = BODY_SYSTEMS[memberId] || {};
   const [svgRef, compact] = useCompactBodyMap();
@@ -3293,17 +3331,24 @@ export function BodySystemMap({ memberId, onSystemClick }) {
     const svg = svgRef.current;
     if (!svg || !interactive) return undefined;
     const presses = diagramPresses.current;
-    const releaseStaysInView = (event) => {
-      const scroller = svg.closest("[data-app-scroll]");
-      const view = (scroller || svg).getBoundingClientRect();
-      const x = event.clientX;
-      const y = event.clientY;
-      if (x < view.left || x > view.right || y < view.top || y > view.bottom) return false;
-      const top = typeof document.elementFromPoint === "function" ? document.elementFromPoint(x, y) : null;
-      if (!top || typeof top.closest !== "function") return true;
-      return (scroller || svg).contains(top);
+    let dropInterruptedClick = () => {};
+    const clearInterruptedClick = () => {
+      dropInterruptedClick();
+      dropInterruptedClick = () => {};
+    };
+    const armInterruptedClick = () => {
+      clearInterruptedClick();
+      const block = (clickEvent) => {
+        if (clickEvent.detail === 0) return;
+        clickEvent.preventDefault();
+        clickEvent.stopPropagation();
+        clearInterruptedClick();
+      };
+      window.addEventListener("click", block, true);
+      dropInterruptedClick = () => window.removeEventListener("click", block, true);
     };
     const onDown = (event) => {
+      clearInterruptedClick();
       if (event.button !== 0 || event.isPrimary === false) return;
       const node = event.target;
       if (!node || typeof node.closest !== "function") return;
@@ -3350,11 +3395,15 @@ export function BodySystemMap({ memberId, onSystemClick }) {
       presses.delete(pressKeyOf(event));
       state.unwatch();
       state.unwatch = () => {};
+      if (state.cancelled) {
+        armInterruptedClick();
+        return;
+      }
       const hasPoint = Number.isFinite(event.clientX) && Number.isFinite(event.clientY);
       const stationary = !hasPoint || (event.clientX === state.x && event.clientY === state.y);
       const releasePoint = svgLocalPoint(svg, event);
       const stillOnShape = stationary || selectionContainsPoint(state, releasePoint);
-      const inView = !hasPoint || releaseStaysInView(event);
+      const inView = !hasPoint || releaseOnVisibleSvg(svg, event);
       const selector = state.kind === "marker"
         ? `circle[data-marker-key="${state.key}"]`
         : `line[data-connector-key="${state.key}"]`;
@@ -3365,19 +3414,23 @@ export function BodySystemMap({ memberId, onSystemClick }) {
       openResolved(state.key);
     };
     const interruptDiagram = () => {
-      if (presses.size > 0) suppressClick();
       presses.forEach((state) => {
+        state.cancelled = true;
         state.unwatch();
         state.unwatch = () => {};
       });
-      presses.clear();
     };
     pressInterrupts.add(interruptDiagram);
     svg.addEventListener("pointerdown", onDown);
     window.addEventListener("pointerup", onUp, true);
     window.addEventListener("pointercancel", onUp, true);
     return () => {
-      interruptDiagram();
+      presses.forEach((state) => {
+        state.unwatch();
+        state.unwatch = () => {};
+      });
+      presses.clear();
+      clearInterruptedClick();
       pressInterrupts.delete(interruptDiagram);
       svg.removeEventListener("pointerdown", onDown);
       window.removeEventListener("pointerup", onUp, true);
@@ -7494,6 +7547,7 @@ export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, 
       </div>
       <div
         ref={footerRef}
+        data-app-footer
         className="relative flex w-full shrink-0 items-center"
         style={{ background: C.surface, borderTop: `1px solid ${C.borderSoft}` }}
       >
