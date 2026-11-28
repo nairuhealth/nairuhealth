@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from "react";
+import React, { useLayoutEffect, useRef } from "react";
 import { ChevronLeft, ShieldCheck } from "lucide-react";
 import { REVIEW_CATEGORIES } from "../demo/owasp/categories.js";
 
@@ -15,14 +15,14 @@ const FONT_MONO = "'IBM Plex Mono', ui-monospace, monospace";
 export default function CategoryDemoScreen({ onBack }) {
   const headingRef = useRef(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const scroller = document.querySelector("[data-app-scroll]");
     if (scroller) scroller.scrollTop = 0;
     headingRef.current?.focus();
   }, []);
 
   return (
-    <div className="px-5 pb-6 pt-6">
+    <div className="px-5 pb-24 pt-6">
       <div className="flex items-center gap-3">
         <h1
           ref={headingRef}

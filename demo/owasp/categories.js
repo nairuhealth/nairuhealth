@@ -8,7 +8,7 @@ export const REVIEW_CATEGORIES = [
   {
     id: "A02:2025",
     name: "Security Misconfiguration",
-    impact: "Debug details and a wildcard cross-origin policy are left on, so a browser error page can leak internals to any site.",
+    impact: "A server error response includes a stack trace and Access-Control-Allow-Origin: *, so any site can read that debug body without credentials.",
   },
   {
     id: "A03:2025",

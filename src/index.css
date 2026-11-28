@@ -23,3 +23,15 @@ html, body, #root {
   height: 100dvh;
   overflow: hidden;
 }
+
+/* Desktop frame: stay inside the window so the page itself does not scroll. */
+.nh-wide-shell {
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  box-sizing: border-box;
+  padding: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}

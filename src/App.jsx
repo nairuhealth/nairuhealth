@@ -5932,7 +5932,7 @@ function DoctorChatScreen({ onBack, onOpenChat }) {
 
 function DoctorChatDetail({ chat, onBack }) {
   return (
-    <div className="pb-6 flex flex-col" style={{ minHeight: "100%" }}>
+    <div className="flex flex-col" style={{ minHeight: "100%", paddingBottom: 96 }}>
       <div className="px-5 pt-6 flex items-center gap-3">
         <button onClick={onBack} className="p-1 -ml-1">
           <ChevronLeft size={20} color={C.textMuted} />
@@ -6381,18 +6381,24 @@ export default function App() {
     setRecordsOpen(false);
     setCategoryOpen(false);
     setTab(k);
+    const scroller = document.querySelector("[data-app-scroll]");
+    if (scroller) scroller.scrollTop = 0;
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
     setScrollGeneration((n) => n + 1);
   };
 
   useLayoutEffect(() => {
     const scroller = document.querySelector("[data-app-scroll]");
     if (scroller) scroller.scrollTop = 0;
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
   }, [scrollGeneration]);
 
   return (
     <div
-      className={`w-full flex items-center justify-center ${isWide ? "min-h-[720px]" : "nh-shell"}`}
-      style={{ background: isWide ? "#E9E6DC" : C.bg, padding: isWide ? 24 : 0 }}
+      className={`w-full flex items-center justify-center ${isWide ? "nh-wide-shell" : "nh-shell"}`}
+      style={{ background: isWide ? "#E9E6DC" : C.bg }}
     >
       <div
         className="relative flex flex-col overflow-hidden"
@@ -6400,7 +6406,9 @@ export default function App() {
           isWide
             ? {
                 width: 390,
-                height: 780,
+                height: "min(780px, 100%)",
+                maxHeight: "100%",
+                minHeight: 0,
                 background: C.bg,
                 borderRadius: 40,
                 border: `8px solid #05070E`,
@@ -6428,7 +6436,8 @@ export default function App() {
               <span>●●●</span>
             </div>
 
-            <div data-app-scroll className="flex-1 min-h-0 overflow-y-auto">
+            <div className="relative flex-1 min-h-0">
+            <div data-app-scroll className="h-full overflow-y-auto">
               {member ? (
                 <MemberDetail
                   key={member.id}
@@ -6506,15 +6515,15 @@ export default function App() {
               )}
             </div>
 
-            <div className="shrink-0 flex justify-end pr-4 pt-2 pb-2">
-              <button
-                onClick={() => setVoiceOpen(true)}
-                className="flex items-center justify-center shadow-lg active:scale-95 transition-transform"
-                style={{ width: 54, height: 54, borderRadius: 27, background: C.marigold }}
-                aria-label="Voice assistant"
-              >
-                <Mic size={21} color={C.bg} />
-              </button>
+            <button
+              onClick={() => setVoiceOpen(true)}
+              className="absolute flex items-center justify-center shadow-lg active:scale-95 transition-transform"
+              style={{ width: 54, height: 54, right: 16, bottom: 16, borderRadius: 27, background: C.marigold, zIndex: 5 }}
+              aria-label="Voice assistant"
+              type="button"
+            >
+              <Mic size={21} color={C.bg} />
+            </button>
             </div>
             <BottomNav tab={tab} setTab={goTab} />
             {voiceOpen && <VoiceModal onClose={() => setVoiceOpen(false)} />}
