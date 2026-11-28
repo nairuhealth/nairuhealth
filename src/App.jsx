@@ -7667,7 +7667,9 @@ export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, 
       scrollerPressEnded.forEach((notify) => notify(scrolledAway));
       afterActivation(() => finishPressLayout(scrolledAway));
     };
+    let layoutCurrent = true;
     const finishPressLayout = (scrolledAway) => {
+      if (!layoutCurrent || !scroller.isConnected) return;
       if (scrollerPresses.size > 0 || pointerHeld.current) {
         scrollSettling.current = false;
         return;
@@ -7782,6 +7784,11 @@ export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, 
     window.addEventListener("pointerup", onPointerEnd);
     window.addEventListener("pointercancel", onPointerEnd);
     return () => {
+      layoutCurrent = false;
+      scrollSettling.current = false;
+      scrollKeep.current = false;
+      pendingLayout.current = null;
+      pendingReveal.current = false;
       scrollerPresses.clear();
       pointerHeld.current = false;
       window.removeEventListener("blur", onBlur);

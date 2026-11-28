@@ -2153,6 +2153,52 @@ test("a stationary press opens a label that moved before the resize notification
   dom.window.close();
 });
 
+test("a tab press on a short screen keeps the voice button docked without ResizeObserver", async () => {
+  const dom = installDom();
+  delete dom.window.ResizeObserver;
+  delete globalThis.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.hasAttribute("data-app-scroll")) {
+      if (!this.isConnected) return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: 120, width: 320, height: 120, toJSON() { return this; } };
+    }
+    if (this.getAttribute("aria-label") === "Voice assistant") {
+      const docked = this.getAttribute("data-voice-docked") === "true";
+      const top = docked ? 120 : 50;
+      return { x: 250, y: top, top, left: 250, right: 304, bottom: top + 54, width: 54, height: 54, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  function Tabs() {
+    const [tab, setTab] = useState("home");
+    return (
+      <ScrollAndVoice
+        scrollKey={tab}
+        onVoice={() => {}}
+        footer={<button type="button" onClick={() => setTab("more")}>More</button>}
+      >
+        <button type="button">Home row</button>
+      </ScrollAndVoice>
+    );
+  }
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => { root.render(<Tabs />); });
+  const more = [...document.querySelectorAll("button")].find((button) => button.textContent === "More");
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  assert.equal(voice.getAttribute("data-voice-docked"), "true", "a short screen starts with the voice button docked");
+  await act(async () => {
+    more.dispatchEvent(new dom.window.PointerEvent("pointerdown", { bubbles: true, button: 0, pointerId: 4, isPrimary: true }));
+    more.dispatchEvent(new dom.window.PointerEvent("pointerup", { bubbles: true, button: 0, pointerId: 4, isPrimary: true }));
+    more.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.equal(voice.getAttribute("data-voice-docked"), "true", "switching tabs on a short screen keeps the voice button docked");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("two unchanged releases still let the next resize dock the voice button", async () => {
   const dom = installDom();
   let scrollHeight = 400;
