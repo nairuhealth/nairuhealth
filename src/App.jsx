@@ -1458,17 +1458,10 @@ function WelcomeScreen({ onGetStarted }) {
 ----------------------------------------------------------------*/
 let openSheetCount = 0;
 const sheetWatchers = new Set();
-let lastActivator = null;
 
-function rememberActivator(event) {
-  const node = event.target instanceof Element ? event.target : null;
-  if (!node) return;
-  const control = node.closest("button, a, [role='button'], input, select, textarea");
-  if (control instanceof HTMLElement) lastActivator = control;
-}
-
-if (typeof document !== "undefined") {
-  document.addEventListener("pointerdown", rememberActivator, true);
+function focusedControl() {
+  const el = document.activeElement;
+  return el instanceof HTMLElement && el !== document.body && el !== document.documentElement ? el : null;
 }
 
 function focusReturnTarget(target) {
@@ -1519,7 +1512,7 @@ function FrameLayer({ label, onClose, returnFocus, children }) {
       && document.activeElement !== document.documentElement
       ? document.activeElement
       : null;
-    const trigger = [returnFocusRef.current, lastActivator, active].find(
+    const trigger = [returnFocusRef.current, active].find(
       (el) => el instanceof HTMLElement && el.isConnected && !layerRef.current?.contains(el)
     ) || null;
     const modalRoot = document.getElementById("nh-modal-root");
@@ -1535,7 +1528,7 @@ function FrameLayer({ label, onClose, returnFocus, children }) {
       el.inert = true;
     });
     const contentFocus = layerRef.current?.querySelector("[data-initial-focus]");
-    const cards = layerRef.current ? [...layerRef.current.querySelectorAll(".nh-modal-card")] : [];
+    const cards = layerRef.current ? [...layerRef.current.querySelectorAll("[data-modal-scroll]")] : [];
     const showFromTop = () => cards.forEach((el) => { el.scrollTop = 0; });
     if (contentFocus instanceof HTMLElement) {
       showFromTop();
@@ -1616,28 +1609,23 @@ function UploadSourceSheet({ onClose, onSelect }) {
   ];
   return (
     <FrameLayer label="Add a medical report" onClose={onClose}>
-    <div className="nh-modal-backdrop absolute inset-0 z-40 flex items-end overflow-hidden" style={{ background: "rgba(6,9,20,0.72)" }} onClick={onClose}>
+    <div className="nh-modal-backdrop absolute inset-0 z-40 flex flex-col justify-end overflow-hidden" style={{ background: "rgba(6,9,20,0.72)" }} onClick={onClose}>
       <div
         onClick={(e) => e.stopPropagation()}
-        className="nh-modal-card grid w-full min-h-0 rounded-t-3xl"
-        style={{
-          background: C.surfaceAlt,
-          borderTop: `1px solid ${C.border}`,
-          maxHeight: "100%",
-          overflow: "hidden",
-          gridTemplateRows: "minmax(0, 1fr) auto",
-        }}
+        className="nh-modal-card flex min-h-0 w-full max-h-full flex-col rounded-t-3xl"
+        style={{ background: C.surfaceAlt, borderTop: `1px solid ${C.border}`, maxHeight: "100%", overflow: "hidden" }}
       >
-        <div className="min-h-0 overflow-y-auto px-5 pt-4">
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-4" data-modal-scroll>
         <div className="w-9 h-1 rounded-full mx-auto mb-4" style={{ background: C.borderSoft }} />
         <p style={{ fontFamily: FONT_BODY, color: C.text, fontSize: 15, fontWeight: 700, marginBottom: 2 }}>Add a medical report</p>
         <p style={{ fontFamily: FONT_BODY, color: C.textFaint, fontSize: 12, marginBottom: 16 }}>Choose how you'd like to add it</p>
 
         <div className="flex flex-col gap-2.5">
-          {options.map((opt) => (
+          {options.map((opt, index) => (
             <button
               key={opt.key}
               onClick={() => onSelect(opt.key)}
+              data-initial-focus={index === 0 ? "" : undefined}
               className="w-full flex items-center gap-3 rounded-2xl px-4 py-3.5 text-left"
               style={{ background: C.surface, border: `1px solid ${C.borderSoft}` }}
             >
@@ -1653,7 +1641,7 @@ function UploadSourceSheet({ onClose, onSelect }) {
           ))}
         </div>
         </div>
-        <div className="px-5 pb-9 pt-3">
+        <div className="shrink-0 px-5 pb-9 pt-3">
         <button
           type="button"
           onClick={onClose}
@@ -1672,14 +1660,14 @@ function UploadSourceSheet({ onClose, onSelect }) {
 /* ---------------------------------------------------------------
    DAILY HEALTH TIP POPUP
 ----------------------------------------------------------------*/
-function DailyTipModal({ tip, onClose }) {
+function DailyTipModal({ tip, onClose, returnFocus }) {
   const [entered, setEntered] = useState(false);
   useEffect(() => {
     const t = setTimeout(() => setEntered(true), 20);
     return () => clearTimeout(t);
   }, []);
   return (
-    <FrameLayer label="Today's Health Tip" onClose={onClose}>
+    <FrameLayer label="Today's Health Tip" onClose={onClose} returnFocus={returnFocus}>
     <div
       className="absolute inset-0 z-30 flex items-end overflow-hidden"
       style={{ background: "rgba(6,9,20,0.6)", opacity: entered ? 1 : 0, transition: "opacity 0.4s ease" }}
@@ -1716,7 +1704,8 @@ function DailyTipModal({ tip, onClose }) {
         </div>
 
         <div
-          className="min-h-0 overflow-y-auto rounded-2xl"
+          className="min-h-0 flex-1 overflow-y-auto rounded-2xl"
+          data-modal-scroll
           tabIndex={0}
           role="region"
           aria-label="Health tip"
@@ -1740,7 +1729,7 @@ function DailyTipModal({ tip, onClose }) {
   );
 }
 
-function HighAlertsModal({ onClose }) {
+function HighAlertsModal({ onClose, returnFocus }) {
   const items = PENDING_ACTIONS.high;
   const [entered, setEntered] = useState(false);
   useEffect(() => {
@@ -1748,28 +1737,28 @@ function HighAlertsModal({ onClose }) {
     return () => clearTimeout(t);
   }, []);
   return (
-    <FrameLayer label="Things that need attention" onClose={onClose}>
+    <FrameLayer label="Things that need attention" onClose={onClose} returnFocus={returnFocus}>
     <div
-      className="absolute inset-0 z-30 flex items-end overflow-hidden"
+      className="absolute inset-0 z-30 flex flex-col justify-end overflow-hidden"
       style={{ background: "rgba(6,9,20,0.72)", opacity: entered ? 1 : 0, transition: "opacity 0.4s ease" }}
       onClick={onClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="grid min-h-0 w-full rounded-t-3xl"
+        className="nh-modal-card flex min-h-0 w-full max-h-full flex-col rounded-t-3xl"
         style={{
           background: C.surfaceAlt,
           borderTop: `1px solid ${C.border}`,
           maxHeight: "100%",
           overflow: "hidden",
-          gridTemplateRows: "minmax(0, 1fr) auto",
           transform: entered ? "translateY(0)" : "translateY(24px)",
           opacity: entered ? 1 : 0,
           transition: "transform 0.4s ease, opacity 0.4s ease",
         }}
       >
         <div
-          className="min-h-0 overflow-y-auto px-5 pt-4"
+          className="min-h-0 flex-1 overflow-y-auto px-5 pt-4"
+          data-modal-scroll
           tabIndex={0}
           role="region"
           aria-label="Alerts"
@@ -1814,7 +1803,7 @@ function HighAlertsModal({ onClose }) {
   );
 }
 
-function HomeScreen({ goMember, goActivity, goCarePlans, goCommunity, goSurgical, goChat, goShareParents, showHighAlerts, setShowHighAlerts, showDailyTip, setShowDailyTip, setDailyTipSeen, setAlertsSeen, blockTimedSheets, todaysTip }) {
+function HomeScreen({ goMember, goActivity, goCarePlans, goCommunity, goSurgical, goChat, goShareParents, showHighAlerts, setShowHighAlerts, openHighAlerts, showDailyTip, setShowDailyTip, setDailyTipSeen, setAlertsSeen, blockTimedSheets, todaysTip, tipReturnFocus, alertsReturnFocus }) {
   const [tasks, setTasks] = useState(buildInitialTasks);
   const [taskViewOpen, setTaskViewOpen] = useState({ today: true, pending: false });
   const [attentionOpen, setAttentionOpen] = useState({ high: true, medium: false, low: false });
@@ -1867,7 +1856,7 @@ function HomeScreen({ goMember, goActivity, goCarePlans, goCommunity, goSurgical
             My Family
           </h1>
           <div className="flex items-center gap-1">
-            <button onClick={() => setShowHighAlerts(true)} className="relative p-2">
+            <button onClick={openHighAlerts} className="relative p-2" aria-label="Things that need attention">
               <Bell size={20} color={C.textMuted} />
               {PENDING_ACTIONS.high.length > 0 && (
                 <span
@@ -2287,13 +2276,14 @@ function HomeScreen({ goMember, goActivity, goCarePlans, goCommunity, goSurgical
       {showDailyTip && !showHighAlerts && !blockTimedSheets && (
         <DailyTipModal
           tip={todaysTip}
+          returnFocus={tipReturnFocus}
           onClose={() => {
             setShowDailyTip(false);
             setDailyTipSeen(true);
           }}
         />
       )}
-      {showHighAlerts && !blockTimedSheets && <HighAlertsModal onClose={() => { setShowHighAlerts(false); setAlertsSeen(true); }} />}
+      {showHighAlerts && !blockTimedSheets && <HighAlertsModal returnFocus={alertsReturnFocus} onClose={() => { setShowHighAlerts(false); setAlertsSeen(true); }} />}
     </div>
   );
 }
@@ -2896,7 +2886,7 @@ function DocumentViewerModal({ label, meta, onClose, returnFocus }) {
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="flex w-full min-h-0 flex-col rounded-2xl"
+        className="nh-modal-card flex w-full min-h-0 flex-col rounded-2xl"
         style={{ background: C.surfaceAlt, maxWidth: 320, maxHeight: "100%", overflow: "hidden" }}
       >
         <div className="flex shrink-0 items-center gap-2 p-4" style={{ borderBottom: `1px solid ${C.borderSoft}` }}>
@@ -2909,8 +2899,9 @@ function DocumentViewerModal({ label, meta, onClose, returnFocus }) {
           </div>
         </div>
         <div
-          className="nh-modal-card min-h-0 flex-1 overflow-y-auto p-4"
-          style={{ background: C.surface, maxHeight: "none" }}
+          className="min-h-0 flex-1 overflow-y-auto p-4"
+          data-modal-scroll
+          style={{ background: C.surface }}
           tabIndex={0}
           role="region"
           aria-label="Document preview"
@@ -2948,7 +2939,7 @@ function SummaryModal({ label, summary, onClose, returnFocus }) {
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="flex w-full min-h-0 flex-col rounded-2xl"
+        className="nh-modal-card flex w-full min-h-0 flex-col rounded-2xl"
         style={{ background: C.surfaceAlt, maxWidth: 320, maxHeight: "100%", overflow: "hidden" }}
       >
         <div className="flex shrink-0 items-center gap-2 px-4 pt-4">
@@ -2958,8 +2949,8 @@ function SummaryModal({ label, summary, onClose, returnFocus }) {
           </span>
         </div>
         <div
-          className="nh-modal-card min-h-0 flex-1 overflow-y-auto px-4 pb-4"
-          style={{ maxHeight: "none" }}
+          className="min-h-0 flex-1 overflow-y-auto px-4 pb-4"
+          data-modal-scroll
           tabIndex={0}
           role="region"
           aria-label="Summary"
@@ -3106,6 +3097,7 @@ function BodySystemDetail({ member, systemKey, onClose }) {
       <div
         onClick={(e) => e.stopPropagation()}
         className="nh-modal-card w-full rounded-t-3xl px-5 pt-4 pb-8"
+        data-modal-scroll
         style={{ background: C.surfaceAlt, maxHeight: "80%", overflowY: "auto" }}
       >
         <div className="w-9 h-1 rounded-full mx-auto mb-4" style={{ background: C.borderSoft }} />
@@ -6335,7 +6327,7 @@ function MedsScreen() {
 /* ---------------------------------------------------------------
    VOICE MODAL
 ----------------------------------------------------------------*/
-function VoiceModal({ onClose }) {
+function VoiceModal({ onClose, returnFocus }) {
   const [phase, setPhase] = useState("listening"); // listening | result | popup
   const [example] = useState(() => {
     const r = Math.random();
@@ -6357,21 +6349,16 @@ function VoiceModal({ onClose }) {
   }, [phase, example]);
 
   return (
-    <FrameLayer label="Voice assistant" onClose={onClose}>
-    <div className="absolute inset-0 z-30 flex items-end overflow-hidden" style={{ background: "rgba(6,9,20,0.72)" }} onClick={onClose}>
+    <FrameLayer label="Voice assistant" onClose={onClose} returnFocus={returnFocus}>
+    <div className="absolute inset-0 z-30 flex flex-col justify-end overflow-hidden" style={{ background: "rgba(6,9,20,0.72)" }} onClick={onClose}>
       <div
         onClick={(e) => e.stopPropagation()}
-        className="grid w-full min-h-0 rounded-t-3xl"
-        style={{
-          background: C.surfaceAlt,
-          borderTop: `1px solid ${C.border}`,
-          maxHeight: "100%",
-          overflow: "hidden",
-          gridTemplateRows: "minmax(0, 1fr) auto",
-        }}
+        className="nh-modal-card flex min-h-0 w-full max-h-full flex-col rounded-t-3xl"
+        style={{ background: C.surfaceAlt, borderTop: `1px solid ${C.border}`, maxHeight: "100%", overflow: "hidden" }}
       >
         <div
-          className="min-h-0 overflow-y-auto px-5 pt-4"
+          className="min-h-0 flex-1 overflow-y-auto px-5 pt-4"
+          data-modal-scroll
           tabIndex={0}
           role="region"
           aria-label="Voice result"
@@ -6502,7 +6489,7 @@ function VoiceModal({ onClose }) {
           </div>
         )}
         </div>
-        <div className="px-5 pb-8 pt-3">
+        <div className="shrink-0 px-5 pb-8 pt-3">
         <button
           type="button"
           onClick={onClose}
@@ -6566,8 +6553,10 @@ export default function App() {
   const [voiceOpen, setVoiceOpen] = useState(false);
   const userDialogRef = useRef(0);
   const [userDialogs, setUserDialogs] = useState(0);
-  const openVoice = () => {
+  const voiceOpenerRef = useRef(null);
+  const openVoice = (event) => {
     if (voiceOpen || userDialogRef.current > 0) return;
+    voiceOpenerRef.current = event?.currentTarget instanceof HTMLElement ? event.currentTarget : focusedControl();
     userDialogRef.current = 1;
     setUserDialogs(1);
     setVoiceOpen(true);
@@ -6599,6 +6588,12 @@ export default function App() {
   const [sheetCount, setSheetCount] = useState(0);
   const [tipDue, setTipDue] = useState(false);
   const [alertsDue, setAlertsDue] = useState(false);
+  const tipReturnRef = useRef(null);
+  const alertsReturnRef = useRef(null);
+  const openHighAlerts = (event) => {
+    alertsReturnRef.current = event?.currentTarget instanceof HTMLElement ? event.currentTarget : focusedControl();
+    setShowHighAlerts(true);
+  };
   const blockTimedSheets = voiceOpen || userDialogs > 0;
   const todaysTip = getTodaysTip();
 
@@ -6616,6 +6611,7 @@ export default function App() {
 
   useLayoutEffect(() => {
     if (!tipDue || showDailyTip || dailyTipSeen || showWelcome || voiceOpen || userDialogRef.current > 0 || openSheetCount > 0) return;
+    tipReturnRef.current = focusedControl();
     setShowDailyTip(true);
   }, [tipDue, showDailyTip, dailyTipSeen, showWelcome, voiceOpen, userDialogs, sheetCount]);
 
@@ -6627,6 +6623,7 @@ export default function App() {
 
   useLayoutEffect(() => {
     if (!alertsDue || showHighAlerts || alertsSeen || showDailyTip || voiceOpen || userDialogRef.current > 0 || openSheetCount > 0 || PENDING_ACTIONS.high.length === 0) return;
+    alertsReturnRef.current = focusedControl();
     setShowHighAlerts(true);
   }, [alertsDue, showHighAlerts, alertsSeen, showDailyTip, voiceOpen, userDialogs, sheetCount]);
 
@@ -6770,8 +6767,11 @@ export default function App() {
                   setShowDailyTip={setShowDailyTip}
                   setDailyTipSeen={setDailyTipSeen}
                   setAlertsSeen={setAlertsSeen}
+                  openHighAlerts={openHighAlerts}
                   blockTimedSheets={blockTimedSheets}
                   todaysTip={todaysTip}
+                  tipReturnFocus={tipReturnRef.current}
+                  alertsReturnFocus={alertsReturnRef.current}
                 />
               ) : tab === "family" ? (
                 <FamilyScreen goMember={goMember} />
@@ -6811,7 +6811,7 @@ export default function App() {
               </button>
               <BottomNav tab={tab} setTab={goTab} />
             </div>
-            {voiceOpen && <VoiceModal onClose={closeVoice} />}
+            {voiceOpen && <VoiceModal onClose={closeVoice} returnFocus={voiceOpenerRef.current} />}
           </div>
         )}
         <div id="nh-modal-root" className="absolute inset-0" style={{ zIndex: 60, pointerEvents: "none" }} />
