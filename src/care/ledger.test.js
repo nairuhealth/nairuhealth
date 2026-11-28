@@ -5,8 +5,11 @@ import { daysOfSupply, quoteVisit, shareBill, visitsInRange } from "./money.js";
 import { loadVisitDetail } from "./store.js";
 
 const lines = [{ sku: "vitd", quantity: 1 }];
+const accessCode = "placeholder-yathi";
 
 beforeEach(() => {
+  process.env.CARE_LEDGER_DB = ":memory:";
+  process.env.CARE_MEMBER_ACCESS = "m_yathi=placeholder-yathi,m_parent=placeholder-parent";
   resetReservedBalance();
   resetInvoices();
 });
@@ -73,23 +76,59 @@ describe("care ledger", () => {
   it("stores a quote and reads the same total back", () => {
     const created = handleInvoiceRequest({
       method: "POST",
+      accessCode,
       body: { memberId: "m_yathi", note: "ok", lines, clientRequestId: "req-1" },
     });
     expect(created.status).toBe(201);
-    expect(created.body).toEqual({ id: "inv_1", amount: 141600 });
+    expect(created.body.amount).toBe(141600);
+    expect(created.body.id).toEqual(expect.any(String));
 
     const retry = handleInvoiceRequest({
       method: "POST",
+      accessCode,
       body: { memberId: "m_yathi", note: "ok", lines, clientRequestId: "req-1" },
     });
-    expect(retry).toEqual({ status: 200, body: { id: "inv_1", amount: 141600 } });
+    expect(retry).toEqual({ status: 200, body: { id: created.body.id, amount: 141600 } });
 
-    const read = handleInvoiceRequest({ method: "GET", memberId: "m_yathi" });
+    const conflict = handleInvoiceRequest({
+      method: "POST",
+      accessCode,
+      body: { memberId: "m_yathi", note: "changed", lines, clientRequestId: "req-1" },
+    });
+    expect(conflict.status).toBe(409);
+
+    const read = handleInvoiceRequest({ method: "GET", memberId: "m_yathi", accessCode });
     expect(read.body.invoices).toHaveLength(1);
     expect(read.body.invoices[0].totalPaise).toBe(141600);
     expect(read.body.invoices[0].lines[0]).toMatchObject({ sku: "vitd", quantity: 1, pricePaise: 120000 });
     read.body.invoices[0].totalPaise = 1;
-    expect(handleInvoiceRequest({ method: "GET", memberId: "m_yathi" }).body.invoices[0].totalPaise).toBe(141600);
+    expect(handleInvoiceRequest({ method: "GET", memberId: "m_yathi", accessCode }).body.invoices[0].totalPaise).toBe(141600);
+  });
+
+  it("does not store a quote that is outside the safe integer range", () => {
+    const created = handleInvoiceRequest({
+      method: "POST",
+      accessCode,
+      body: {
+        memberId: "m_yathi",
+        lines: [{ sku: "vitd", quantity: Number.MAX_SAFE_INTEGER }],
+        clientRequestId: "huge",
+      },
+    });
+    expect(created.status).toBe(400);
+    const read = handleInvoiceRequest({ method: "GET", memberId: "m_yathi", accessCode });
+    expect(read.body.invoices).toEqual([]);
+  });
+
+  it("refuses a quote without the member access code", () => {
+    const created = handleInvoiceRequest({
+      method: "POST",
+      accessCode: "wrong",
+      body: { memberId: "m_yathi", note: "ok", lines, clientRequestId: "req-denied" },
+    });
+    expect(created.status).toBe(401);
+    const read = handleInvoiceRequest({ method: "GET", memberId: "m_yathi", accessCode });
+    expect(read.body.invoices).toEqual([]);
   });
 
   it("saves a quote after the invoice service accepts it", async () => {
@@ -118,6 +157,7 @@ describe("care ledger", () => {
       note: "ok",
       lines,
       clientRequestId: "req-2",
+      accessCode: "",
     });
   });
 
@@ -168,5 +208,6 @@ describe("care ledger", () => {
     expect(reserveBalance(10)).toBe(10);
     expect(releaseBalance(4)).toBe(6);
     expect(() => reserveBalance(1.5)).toThrow(/integer/);
+    expect(() => reserveBalance(-5)).toThrow(/positive/);
   });
 });
