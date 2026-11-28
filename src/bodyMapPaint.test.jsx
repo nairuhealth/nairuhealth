@@ -110,6 +110,58 @@ test("the rendered Hearing dot is painted after the Mind line and the crossing o
   dom.window.close();
 });
 
+test("a held connector press across a resize opens the system under the pointer", async () => {
+  const dom = installDom();
+  let width = 480;
+  let observer = null;
+  dom.window.SVGElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.tagName.toLowerCase() === "svg") {
+      return { x: 0, y: 0, top: 0, left: 0, right: width, bottom: 300, width, height: 300, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; observer = this; }
+    observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(<BodySystemMap memberId="appa" onSystemClick={(key) => opened.push(key)} />);
+  });
+  const vision = document.querySelector('line[data-connector-key="vision"]');
+  const liver = document.querySelector('line[data-connector-key="liver"]');
+  const at = (type, x, y) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: x, clientY: y, pointerId: 1, isPrimary: true,
+  });
+  await act(async () => {
+    vision.dispatchEvent(at("pointerdown", 280, 40));
+    width = 320;
+    observer.callback([{ target: vision.ownerSVGElement, contentRect: vision.ownerSVGElement.getBoundingClientRect() }]);
+    dom.window.dispatchEvent(at("pointerup", 280, 40));
+    liver.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, clientX: 280, clientY: 40,
+    }));
+  });
+  assert.deepEqual(opened, ["vision"], "the release keeps the connector that was pressed");
+
+  const gone = document.querySelector('line[data-connector-key="vision"]');
+  await act(async () => {
+    gone.dispatchEvent(at("pointerdown", 280, 40));
+    gone.remove();
+    dom.window.dispatchEvent(at("pointerup", 280, 40));
+    liver.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, clientX: 280, clientY: 40,
+    }));
+  });
+  assert.deepEqual(opened, ["vision"], "a connector that leaves the diagram does not open a neighbor");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("a map narrower than 400 pixels keeps diagram hits and the list opens Vision", async () => {
   const dom = installDom();
   dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
@@ -1628,6 +1680,32 @@ test("closing a report reveals its button when the visit log was shortened", asy
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
   assert.ok(history.scrollTop >= 180, "the visit log reveals View after the other finger lifts");
+
+  history.scrollTop = 0;
+  await act(async () => {
+    view.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  reportOpen = true;
+  const heldAgain = new dom.window.Event("pointerdown", { bubbles: true });
+  Object.defineProperty(heldAgain, "pointerId", { value: 5 });
+  await act(async () => {
+    systemDialog.dispatchEvent(heldAgain);
+  });
+  await act(async () => {
+    document.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  });
+  const summary = [...systemDialog.querySelectorAll("button")].find((button) => button.textContent.trim() === "Read Summary");
+  await act(async () => {
+    summary.focus();
+  });
+  const liftAgain = new dom.window.Event("pointerup", { bubbles: true });
+  Object.defineProperty(liftAgain, "pointerId", { value: 5 });
+  await act(async () => {
+    dom.window.dispatchEvent(liftAgain);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.equal(history.scrollTop, 0, "the visit log stays with the control that now has focus");
+  assert.equal(document.activeElement, summary);
 
   await act(async () => { root.unmount(); });
   dom.window.close();
