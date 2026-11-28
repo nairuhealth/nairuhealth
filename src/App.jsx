@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useLayoutEffect, useRef, useCallback } from "react";
+import React, { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import CategoryDemoScreen from "./CategoryDemoScreen.jsx";
 import {
@@ -2848,6 +2848,28 @@ function ShareParentsCareScreen({ onBack }) {
   );
 }
 
+function svgLocalPoint(svg, event) {
+  const point = svg.createSVGPoint();
+  point.x = event.clientX;
+  point.y = event.clientY;
+  const matrix = svg.getScreenCTM();
+  if (!matrix) return null;
+  return point.matrixTransform(matrix.inverse());
+}
+
+function nearestBodySystem(point) {
+  let best = null;
+  let bestDist = Infinity;
+  for (const system of SYSTEM_DEFS) {
+    const dist = Math.hypot(point.x - system.ax, point.y - system.ay);
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = system;
+    }
+  }
+  return best ? { system: best, dist: bestDist } : null;
+}
+
 function BodySystemMap({ memberId, onSystemClick }) {
   const statuses = BODY_SYSTEMS[memberId] || {};
   // scoped to this component only \u2014 doesn't touch the global STATUS_* maps used for risk badges elsewhere
@@ -2883,12 +2905,6 @@ function BodySystemMap({ memberId, onSystemClick }) {
           const boxX = s.side === "right" ? rightBoxX : leftBoxX;
           const boxW = s.side === "right" ? rightBoxW : leftBoxW;
           const lineEndX = s.side === "right" ? boxX : boxX + boxW;
-          const openFromMarker = (event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            const button = event.currentTarget.parentNode?.querySelector("button");
-            onSystemClick(s.key, button instanceof HTMLElement ? button : null);
-          };
           return (
             <g key={s.key}>
               <line
@@ -2901,29 +2917,7 @@ function BodySystemMap({ memberId, onSystemClick }) {
                 strokeDasharray="3 3"
                 opacity="0.85"
               />
-              {onSystemClick && (
-                <line
-                  x1={s.ax}
-                  y1={s.ay}
-                  x2={lineEndX}
-                  y2={s.ly + boxH / 2}
-                  stroke="transparent"
-                  strokeWidth="14"
-                  style={{ cursor: "pointer" }}
-                  onClick={openFromMarker}
-                />
-              )}
               <circle cx={s.ax} cy={s.ay} r="2.6" fill={color} />
-              {onSystemClick && (
-                <circle
-                  cx={s.ax}
-                  cy={s.ay}
-                  r="12"
-                  fill="transparent"
-                  style={{ cursor: "pointer" }}
-                  onClick={openFromMarker}
-                />
-              )}
               {onSystemClick ? (
                 <foreignObject x={boxX} y={s.ly} width={boxW} height={boxH}>
                   <button
@@ -2968,6 +2962,53 @@ function BodySystemMap({ memberId, onSystemClick }) {
             </g>
           );
         })}
+        {onSystemClick && SYSTEM_DEFS.map((s) => {
+          const boxX = s.side === "right" ? rightBoxX : leftBoxX;
+          const boxW = s.side === "right" ? rightBoxW : leftBoxW;
+          const lineEndX = s.side === "right" ? boxX : boxX + boxW;
+          return (
+            <line
+              key={`connector-${s.key}`}
+              x1={s.ax}
+              y1={s.ay}
+              x2={lineEndX}
+              y2={s.ly + boxH / 2}
+              stroke="transparent"
+              strokeWidth="14"
+              style={{ cursor: "pointer" }}
+              onClick={(event) => {
+                const svg = event.currentTarget.ownerSVGElement;
+                const point = svg ? svgLocalPoint(svg, event) : null;
+                const nearest = point ? nearestBodySystem(point) : null;
+                if (nearest && nearest.dist <= 12 && nearest.system.key !== s.key) return;
+                event.preventDefault();
+                event.stopPropagation();
+                const button = svg?.querySelector(`button[aria-label="${s.label}"]`);
+                onSystemClick(s.key, button instanceof HTMLElement ? button : null);
+              }}
+            />
+          );
+        })}
+        {onSystemClick && SYSTEM_DEFS.map((s) => (
+          <circle
+            key={`marker-${s.key}`}
+            cx={s.ax}
+            cy={s.ay}
+            r="12"
+            fill="transparent"
+            style={{ cursor: "pointer" }}
+            onClick={(event) => {
+              const svg = event.currentTarget.ownerSVGElement;
+              const point = svg ? svgLocalPoint(svg, event) : null;
+              const nearest = point ? nearestBodySystem(point) : null;
+              const chosen = nearest && nearest.dist <= 12 ? nearest.system : s;
+              event.preventDefault();
+              event.stopPropagation();
+              const button = svg?.querySelector(`button[aria-label="${chosen.label}"]`);
+              onSystemClick(chosen.key, button instanceof HTMLElement ? button : null);
+            }}
+          />
+        ))}
       </svg>
       <p style={{ fontFamily: FONT_BODY, color: C.textFaint, fontSize: 10, textAlign: "center", marginTop: -2, marginBottom: 6, fontStyle: "italic" }}>
         Tap any body system to see what's behind its status
@@ -4831,20 +4872,7 @@ function BookServiceScreen({ onBack }) {
   );
 }
 
-function GeneralScreen({ goExpenses, goDiscover, goEmergency, goInsurance, goFamily, goDictionary, goCategories, restoreCategoriesFocus, onCategoriesFocusRestored }) {
-  const categoriesButtonRef = useRef(null);
-  useLayoutEffect(() => {
-    if (!restoreCategoriesFocus) return;
-    const button = categoriesButtonRef.current;
-    onCategoriesFocusRestored();
-    if (!(button instanceof HTMLElement)) return;
-    button.focus({ preventScroll: true });
-    queueMicrotask(() => {
-      if (!button.isConnected) return;
-      button.focus({ preventScroll: true });
-      revealControl(button);
-    });
-  }, [restoreCategoriesFocus, onCategoriesFocusRestored]);
+function GeneralScreen({ goExpenses, goDiscover, goEmergency, goInsurance, goFamily, goDictionary, goCategories }) {
   const items = [
     {
       key: "family",
@@ -4914,7 +4942,7 @@ function GeneralScreen({ goExpenses, goDiscover, goEmergency, goInsurance, goFam
         {items.map((it) => (
           <button
             key={it.key}
-            ref={it.key === "categories" ? categoriesButtonRef : undefined}
+            data-categories-opener={it.key === "categories" ? "" : undefined}
             onClick={it.onClick}
             className="flex items-center gap-3 rounded-2xl px-4 py-3.5 text-left active:scale-[0.98] transition-transform"
             style={{ background: C.surface, border: `1px solid ${C.borderSoft}`, scrollMarginBottom: it.key === "categories" ? 96 : undefined }}
@@ -6734,7 +6762,6 @@ export default function App() {
   const [recordsOpen, setRecordsOpen] = useState(false);
   const [categoryOpen, setCategoryOpen] = useState(false);
   const [restoreCategoriesFocus, setRestoreCategoriesFocus] = useState(false);
-  const clearCategoriesFocus = useCallback(() => setRestoreCategoriesFocus(false), []);
   const [showHighAlerts, setShowHighAlerts] = useState(false);
   const [showDailyTip, setShowDailyTip] = useState(false);
   const [dailyTipSeen, setDailyTipSeen] = useState(false);
@@ -6873,13 +6900,21 @@ export default function App() {
     if (wentBack) {
       pendingScrollRef.current = null;
       scroller.scrollTop = screenScrollRef.current.get(screenPath[screenPath.length - 1]) || 0;
+      if (restoreCategoriesFocus) {
+        const opener = scroller.querySelector("[data-categories-opener]");
+        if (opener instanceof HTMLElement) {
+          opener.focus({ preventScroll: true });
+          revealControl(opener);
+        }
+        setRestoreCategoriesFocus(false);
+      }
       return;
     }
     const remembered = pendingScrollRef.current;
     pendingScrollRef.current = null;
     screenScrollRef.current.set(previous[previous.length - 1], typeof remembered === "number" ? remembered : scroller.scrollTop);
     scroller.scrollTop = 0;
-  }, [screenKey, scrollGeneration]);
+  }, [screenKey, scrollGeneration, restoreCategoriesFocus]);
 
   return (
     <div
@@ -6999,8 +7034,6 @@ export default function App() {
                   goFamily={() => goTab("family")}
                   goDictionary={() => goTab("dictionary")}
                   goCategories={() => { setRestoreCategoriesFocus(false); setCategoryOpen(true); }}
-                  restoreCategoriesFocus={restoreCategoriesFocus}
-                  onCategoriesFocusRestored={clearCategoriesFocus}
                 />
               ) : tab === "dictionary" ? (
                 <DictionaryScreen />
