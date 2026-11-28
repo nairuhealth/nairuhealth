@@ -774,6 +774,63 @@ test("lifting a second finger keeps a pressed row still", async () => {
   dom.window.close();
 });
 
+test("a second press before the release callback keeps the mic floating and still reveals the row", async () => {
+  const dom = installDom();
+  const scrollHeight = 140;
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.hasAttribute("data-app-scroll")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: scrollHeight, width: 320, height: scrollHeight, toJSON() { return this; } };
+    }
+    if (this.getAttribute("aria-label") === "Voice assistant") {
+      const top = this.getAttribute("data-voice-docked") === "true" ? scrollHeight : scrollHeight - 70;
+      return { x: 250, y: top, top, left: 250, right: 304, bottom: top + 54, width: 54, height: 54, toJSON() { return this; } };
+    }
+    if (this.getAttribute("aria-label") === "Insurance Planner") {
+      const scroller = this.closest("[data-app-scroll]");
+      const top = 40 - (scroller?.scrollTop || 0);
+      return { x: 180, y: top, top, left: 180, right: 310, bottom: top + 74, width: 130, height: 74, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="more" onVoice={() => {}}>
+        <button type="button" aria-label="Insurance Planner">Insurance Planner</button>
+      </ScrollAndVoice>,
+    );
+  });
+  const row = document.querySelector('button[aria-label="Insurance Planner"]');
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  const scroller = document.querySelector("[data-app-scroll]");
+  await act(async () => {
+    row.dispatchEvent(pointerEvent(dom, "pointerdown", 1));
+    row.focus();
+  });
+  assert.equal(voice.getAttribute("data-voice-docked"), "false");
+  await act(async () => {
+    dom.window.dispatchEvent(pointerEvent(dom, "pointerup", 1));
+    scroller.dispatchEvent(pointerEvent(dom, "pointerdown", 2));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.equal(voice.getAttribute("data-voice-docked"), "false", "the first release does not dock the mic under the next press");
+  assert.equal(scroller.scrollTop, 0, "the queued reveal waits for the next press");
+  await act(async () => {
+    dom.window.dispatchEvent(pointerEvent(dom, "pointerup", 2));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.equal(voice.getAttribute("data-voice-docked"), "true", "the mic docks when the later press ends");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("a same-size resize during a press still lets the next keyboard focus reveal", async () => {
   const dom = installDom();
   const scrollHeight = 200;
@@ -1650,6 +1707,21 @@ test("a coalesced scroll notification still cancels a held label", async () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
   assert.deepEqual(opened, [], "pointerup and click before the coalesced scroll notice do not open the label");
+
+  await act(async () => {
+    vision.dispatchEvent(at("pointerdown", 250, 50));
+    if (typeof scroller.scrollTo === "function") {
+      scroller.scrollTo(0, 40);
+      scroller.scrollTo(0, 0);
+    } else {
+      scroller.scrollTop = 40;
+      scroller.scrollTop = 0;
+    }
+    dom.window.dispatchEvent(at("pointerup", 250, 50));
+    vision.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true, detail: 1, clientX: 250, clientY: 50 }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.deepEqual(opened, [], "a scrollTo round trip before its notice does not open the label");
 
   await act(async () => { root.unmount(); });
   dom.window.close();

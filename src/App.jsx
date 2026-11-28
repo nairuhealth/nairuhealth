@@ -271,15 +271,26 @@ function useCompactBodyMap() {
             enumerable: true,
             get() { return desc.get.call(this); },
             set(value) {
-              const next = Number(value);
-              labelPresses.forEach((state) => {
-                const start = key === "scrollTop" ? state.scrollTop : state.scrollLeft;
-                if (next !== start) state.scrollMoved = true;
-              });
               desc.set.call(this, value);
+              noteScrollMovement();
             },
           });
           restore.push(() => { delete scroller[key]; });
+        }
+        const noteScrollMovement = () => {
+          labelPresses.forEach((state) => {
+            if (scroller.scrollTop !== state.scrollTop || scroller.scrollLeft !== state.scrollLeft) state.scrollMoved = true;
+          });
+        };
+        for (const name of ["scrollTo", "scroll", "scrollBy"]) {
+          const original = scroller[name];
+          if (typeof original !== "function") continue;
+          scroller[name] = function scrollOffset(...args) {
+            const result = original.apply(this, args);
+            noteScrollMovement();
+            return result;
+          };
+          restore.push(() => { scroller[name] = original; });
         }
         entry = { count: 0, restore };
         scrollWatchers.set(scroller, entry);
@@ -1803,9 +1814,10 @@ function revealControl(el) {
 }
 
 function flushDeferredReveal() {
+  if (scrollerPressHeld()) return;
   const el = deferredReveal;
   deferredReveal = null;
-  if (!(el instanceof HTMLElement) || !el.isConnected || scrollerPressHeld()) return;
+  if (!(el instanceof HTMLElement) || !el.isConnected) return;
   revealControlNow(el);
 }
 
@@ -7176,11 +7188,12 @@ export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, 
       pointerHeld.current = scrollerPresses.size > 0;
       if (pointerHeld.current) return;
       scrollerPressEnded.forEach((notify) => notify());
-      const layout = pendingLayout.current;
-      const reveal = pendingReveal.current;
-      pendingLayout.current = null;
-      pendingReveal.current = false;
       afterActivation(() => {
+        if (scrollerPressHeld() || pointerHeld.current) return;
+        const layout = pendingLayout.current;
+        const reveal = pendingReveal.current;
+        pendingLayout.current = null;
+        pendingReveal.current = false;
         flushDeferredReveal();
         if (layout) {
           setScrollLayout((prev) => {

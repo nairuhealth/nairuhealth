@@ -421,6 +421,56 @@ test("a real pointer press across the map breakpoint opens the system detail", {
       return dialog ? dialog.getAttribute("aria-label") : null;
     })()`), "liver detail from the connector cap");
     assert.match(liverOpened, /Liver/);
+    await evaluate(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
+    await waitFor(async () => evaluate(`document.querySelector("[role='dialog']") ? null : true`), "dialog closed before scroll checks");
+    const clamp = await waitFor(async () => evaluate(`(() => {
+      const button = [...document.querySelectorAll("button")].find((el) => (el.getAttribute("aria-label") || "").startsWith("Vision") && el.closest("svg"));
+      if (!button) return null;
+      button.scrollIntoView({ block: "center" });
+      const box = button.getBoundingClientRect();
+      if (box.width < 8) return null;
+      const x = Math.round(box.x + box.width / 2);
+      const y = Math.round(box.y + box.height / 2);
+      const hit = document.elementFromPoint(x, y);
+      if (!hit || hit.closest("button") !== button) return null;
+      return { x, y };
+    })()`), "vision label before a clamped scroll");
+    await c("Input.dispatchMouseEvent", { type: "mousePressed", x: clamp.x, y: clamp.y, button: "left", clickCount: 1 });
+    await evaluate(`(() => {
+      const scroller = document.querySelector("[data-app-scroll]");
+      scroller.scrollTo({ top: scroller.scrollTop, left: -80 });
+      scroller.scrollTop = -40;
+    })()`);
+    await c("Input.dispatchMouseEvent", { type: "mouseReleased", x: clamp.x, y: clamp.y, button: "left", clickCount: 1 });
+    const clampOpened = await waitFor(async () => evaluate(`(() => {
+      const dialog = document.querySelector("[role='dialog']");
+      return dialog ? dialog.innerText.slice(0, 40) : null;
+    })()`), "system detail after a clamped scroll");
+    assert.match(clampOpened, /Vision/);
+    await evaluate(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
+    await waitFor(async () => evaluate(`document.querySelector("[role='dialog']") ? null : true`), "dialog closed before scrollTo");
+    const roundTrip = await waitFor(async () => evaluate(`(() => {
+      const button = [...document.querySelectorAll("button")].find((el) => (el.getAttribute("aria-label") || "").startsWith("Vision") && el.closest("svg"));
+      if (!button) return null;
+      const box = button.getBoundingClientRect();
+      if (box.width < 8) return null;
+      const x = Math.round(box.x + box.width / 2);
+      const y = Math.round(box.y + box.height / 2);
+      const hit = document.elementFromPoint(x, y);
+      if (!hit || hit.closest("button") !== button) return null;
+      return { x, y };
+    })()`), "vision label before scrollTo");
+    await c("Input.dispatchMouseEvent", { type: "mousePressed", x: roundTrip.x, y: roundTrip.y, button: "left", clickCount: 1 });
+    await evaluate(`(() => {
+      const scroller = document.querySelector("[data-app-scroll]");
+      const top = scroller.scrollTop;
+      scroller.scrollTo(0, top + 90);
+      scroller.scrollTo(0, top);
+    })()`);
+    await c("Input.dispatchMouseEvent", { type: "mouseReleased", x: roundTrip.x, y: roundTrip.y, button: "left", clickCount: 1 });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const afterScrollTo = await evaluate(`document.querySelector("[role='dialog']") ? "open" : "closed"`);
+    assert.equal(afterScrollTo, "closed", "a scrollTo away and back does not open the label");
   } finally {
     if (ws && ws.readyState !== WebSocket.CLOSED) ws.close();
     if (chrome) {
