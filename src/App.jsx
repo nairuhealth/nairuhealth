@@ -166,6 +166,17 @@ function useIsWideViewport() {
   return isWide;
 }
 
+const scrollerPresses = new Set();
+const scrollerPressEnded = new Set();
+
+function pressKeyOf(event) {
+  return event.pointerId == null ? "pointer" : event.pointerId;
+}
+
+function scrollerPressHeld() {
+  return scrollerPresses.size > 0;
+}
+
 function useCompactBodyMap() {
   const svgRef = useRef(null);
   const [compact, setCompact] = useState(() => typeof window !== "undefined" && window.innerWidth <= 480);
@@ -173,12 +184,15 @@ function useCompactBodyMap() {
   compactRef.current = compact;
   const pendingFocusKey = useRef("");
   const pendingCompact = useRef(null);
-  const mapPresses = useRef(new Set());
   useLayoutEffect(() => {
     const svg = svgRef.current;
     const map = svg?.parentElement;
     if (!svg || !map || typeof ResizeObserver === "undefined") return undefined;
     const applyCompact = (next) => {
+      if (scrollerPressHeld()) {
+        pendingCompact.current = next;
+        return;
+      }
       if (next !== compactRef.current) {
         const active = document.activeElement;
         pendingFocusKey.current = active instanceof HTMLElement && map.contains(active)
@@ -192,45 +206,30 @@ function useCompactBodyMap() {
       const width = svg.getBoundingClientRect().width;
       if (width <= 0) return;
       const next = width < 400;
-      if (mapPresses.current.size > 0) {
+      if (scrollerPressHeld()) {
         pendingCompact.current = next;
         return;
       }
       pendingCompact.current = null;
       applyCompact(next);
     };
-    const pressKey = (event) => (event.pointerId == null ? "pointer" : event.pointerId);
-    const onPointerDown = (event) => {
-      mapPresses.current.add(pressKey(event));
-    };
-    const onPointerEnd = (event) => {
-      const key = pressKey(event);
-      if (!mapPresses.current.has(key)) return;
-      mapPresses.current.delete(key);
-      if (mapPresses.current.size > 0) return;
+    const onPressesEnded = () => {
       const next = pendingCompact.current;
       pendingCompact.current = null;
       if (next == null || next === compactRef.current) return;
       queueMicrotask(() => applyCompact(next));
     };
+    scrollerPressEnded.add(onPressesEnded);
     update();
     const observer = new ResizeObserver(update);
     observer.observe(svg);
-    map.addEventListener("pointerdown", onPointerDown);
-    map.addEventListener("pointerup", onPointerEnd);
-    map.addEventListener("pointercancel", onPointerEnd);
-    window.addEventListener("pointerup", onPointerEnd);
-    window.addEventListener("pointercancel", onPointerEnd);
     return () => {
       observer.disconnect();
-      map.removeEventListener("pointerdown", onPointerDown);
-      map.removeEventListener("pointerup", onPointerEnd);
-      map.removeEventListener("pointercancel", onPointerEnd);
-      window.removeEventListener("pointerup", onPointerEnd);
-      window.removeEventListener("pointercancel", onPointerEnd);
+      scrollerPressEnded.delete(onPressesEnded);
     };
   }, []);
   useLayoutEffect(() => {
+    if (scrollerPressHeld()) return;
     const key = pendingFocusKey.current;
     pendingFocusKey.current = "";
     if (!key || !svgRef.current?.parentElement) return;
@@ -6892,28 +6891,27 @@ function VoiceButton({ docked, onClick }) {
 export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, footer, children }) {
   const scrollRef = useRef(null);
   const pointerHeld = useRef(false);
-  const presses = useRef(new Set());
   const pendingReveal = useRef(false);
   const pendingLayout = useRef(null);
   const [scrollLayout, setScrollLayout] = useState({ docked: false, width: 0, height: 0, focusTick: 0, reveal: true });
   useLayoutEffect(() => {
     const scroller = scrollRef.current;
     if (!scroller || typeof ResizeObserver === "undefined") return undefined;
-    const pressKey = (event) => (event.pointerId == null ? "pointer" : event.pointerId);
     const revealFocused = () => {
       const active = document.activeElement;
       if (active instanceof HTMLElement && scroller.contains(active)) revealControl(active);
     };
     const onPointerDown = (event) => {
-      presses.current.add(pressKey(event));
+      scrollerPresses.add(pressKeyOf(event));
       pointerHeld.current = true;
     };
     const onPointerEnd = (event) => {
-      const key = pressKey(event);
-      if (!presses.current.has(key)) return;
-      presses.current.delete(key);
-      pointerHeld.current = presses.current.size > 0;
+      const key = pressKeyOf(event);
+      if (!scrollerPresses.has(key)) return;
+      scrollerPresses.delete(key);
+      pointerHeld.current = scrollerPresses.size > 0;
       if (pointerHeld.current) return;
+      scrollerPressEnded.forEach((notify) => notify());
       const layout = pendingLayout.current;
       const reveal = pendingReveal.current;
       pendingLayout.current = null;
@@ -6923,12 +6921,14 @@ export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, 
           setScrollLayout((prev) => {
             const unchanged = prev.docked === layout.docked && prev.width === layout.width && prev.height === layout.height;
             if (!reveal && unchanged) return prev;
+            const focusedInside = document.activeElement instanceof HTMLElement && scroller.contains(document.activeElement);
+            const shouldReveal = reveal || (!unchanged && focusedInside);
             return {
               docked: layout.docked,
               width: layout.width,
               height: layout.height,
-              focusTick: reveal ? prev.focusTick + 1 : prev.focusTick,
-              reveal,
+              focusTick: shouldReveal ? prev.focusTick + 1 : prev.focusTick,
+              reveal: shouldReveal,
             };
           });
           return;
@@ -6969,6 +6969,8 @@ export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, 
     window.addEventListener("pointerup", onPointerEnd);
     window.addEventListener("pointercancel", onPointerEnd);
     return () => {
+      scrollerPresses.clear();
+      pointerHeld.current = false;
       observer.disconnect();
       scroller.removeEventListener("focusin", update);
       scroller.removeEventListener("focusout", update);

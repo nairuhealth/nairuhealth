@@ -914,3 +914,157 @@ test("a press holds the map layout across the 400 pixel breakpoint", async () =>
   });
   dom.window.close();
 });
+
+test("a resize during a press reveals the focused row when the pointer lifts", async () => {
+  const dom = installDom();
+  let scrollHeight = 300;
+  const observers = [];
+  dom.window.ResizeObserver = class {
+    constructor(callback) {
+      this.callback = callback;
+      observers.push(this);
+    }
+    observe(target) {
+      this.target = target;
+      this.callback([{ target, contentRect: target.getBoundingClientRect() }]);
+    }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.hasAttribute("data-app-scroll")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: scrollHeight, width: 320, height: scrollHeight, toJSON() { return this; } };
+    }
+    if (this.getAttribute("aria-label") === "Voice assistant") {
+      const top = scrollHeight - 70;
+      return { x: 250, y: top, top, left: 250, right: 304, bottom: top + 54, width: 54, height: 54, toJSON() { return this; } };
+    }
+    if (this.getAttribute("aria-label") === "Medical Expenses") {
+      const scroller = this.closest("[data-app-scroll]");
+      const top = 180 - (scroller?.scrollTop || 0);
+      return { x: 220, y: top, top, left: 220, right: 300, bottom: top + 40, width: 80, height: 40, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  const rootElement = document.getElementById("root");
+  const root = createRoot(rootElement);
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="more" onVoice={() => {}}>
+        <button type="button" aria-label="Medical Expenses">Medical Expenses</button>
+      </ScrollAndVoice>,
+    );
+  });
+  const row = document.querySelector('button[aria-label="Medical Expenses"]');
+  const scroller = document.querySelector("[data-app-scroll]");
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  await act(async () => {
+    row.focus();
+  });
+  assert.equal(scroller.scrollTop, 0);
+  assert.equal(overlaps(row.getBoundingClientRect(), voice.getBoundingClientRect()), false);
+  await act(async () => {
+    row.dispatchEvent(new dom.window.Event("pointerdown", { bubbles: true }));
+  });
+  scrollHeight = 200;
+  await act(async () => {
+    observers.forEach((observer) => observer.callback([{ target: observer.target, contentRect: observer.target.getBoundingClientRect() }]));
+  });
+  assert.equal(scroller.scrollTop, 0, "the focused row stays put while the pointer is down");
+  assert.equal(overlaps(row.getBoundingClientRect(), voice.getBoundingClientRect()), true);
+  await act(async () => {
+    row.dispatchEvent(new dom.window.Event("pointerup", { bubbles: true }));
+  });
+  assert.ok(scroller.scrollTop > 0, "lifting the pointer reveals the focused row");
+  assert.equal(overlaps(row.getBoundingClientRect(), voice.getBoundingClientRect()), false);
+  assert.equal(voice.getAttribute("data-voice-docked"), "false");
+
+  await act(async () => {
+    root.unmount();
+  });
+  dom.window.close();
+});
+
+test("a second finger in the page holds the map layout after the map finger lifts", async () => {
+  const dom = installDom();
+  let width = 480;
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: 0, top: 0, left: 0, right: width, bottom: 300, width, height: 300, toJSON() { return this; },
+  });
+  const observers = [];
+  dom.window.ResizeObserver = class {
+    constructor(callback) {
+      this.callback = callback;
+      observers.push(this);
+    }
+    observe(target) {
+      this.target = target;
+      this.callback([{ target, contentRect: target.getBoundingClientRect() }]);
+    }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.hasAttribute("data-app-scroll")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: 300, width: 320, height: 300, toJSON() { return this; } };
+    }
+    if (this.getAttribute("aria-label") === "Voice assistant") {
+      return { x: 250, y: 230, top: 230, left: 250, right: 304, bottom: 284, width: 54, height: 54, toJSON() { return this; } };
+    }
+    if (this.getAttribute("aria-label") === "Elsewhere") {
+      return { x: 20, y: 20, top: 20, left: 20, right: 120, bottom: 60, width: 100, height: 40, toJSON() { return this; } };
+    }
+    if (this.tagName === "BUTTON" && this.getAttribute("data-system-key") && this.closest("svg")) {
+      return { x: 220, y: 40, top: 40, left: 220, right: 300, bottom: 64, width: 80, height: 24, toJSON() { return this; } };
+    }
+    if (this.tagName === "BUTTON" && this.getAttribute("data-system-key")) {
+      const scroller = this.closest("[data-app-scroll]");
+      const top = 500 - (scroller?.scrollTop || 0);
+      return { x: 220, y: top, top, left: 220, right: 300, bottom: top + 40, width: 80, height: 40, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  const rootElement = document.getElementById("root");
+  const opened = [];
+  const root = createRoot(rootElement);
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="member" onVoice={() => {}}>
+        <BodySystemMap memberId="appa" onSystemClick={(key) => opened.push(key)} />
+        <button type="button" aria-label="Elsewhere">Elsewhere</button>
+      </ScrollAndVoice>,
+    );
+  });
+  const svg = rootElement.querySelector("svg");
+  const vision = [...svg.querySelectorAll("button")].find((button) => button.getAttribute("data-system-key") === "vision");
+  const elsewhere = document.querySelector('button[aria-label="Elsewhere"]');
+  const scroller = document.querySelector("[data-app-scroll]");
+  await act(async () => {
+    vision.focus();
+    vision.dispatchEvent(pointerEvent(dom, "pointerdown", 1));
+    elsewhere.dispatchEvent(pointerEvent(dom, "pointerdown", 2));
+  });
+  const scrollBefore = scroller.scrollTop;
+  width = 320;
+  await act(async () => {
+    observers.forEach((observer) => observer.callback([{ target: observer.target, contentRect: observer.target.getBoundingClientRect() }]));
+  });
+  await act(async () => {
+    dom.window.dispatchEvent(pointerEvent(dom, "pointerup", 1));
+  });
+  assert.equal(svg.contains(vision), true, "the map stays wide while the other finger is down");
+  assert.equal(document.activeElement, vision);
+  assert.equal(scroller.scrollTop, scrollBefore);
+  assert.deepEqual(opened, []);
+  await act(async () => {
+    dom.window.dispatchEvent(pointerEvent(dom, "pointerup", 2));
+  });
+  assert.equal(document.activeElement?.getAttribute("data-system-key"), "vision");
+  assert.equal(svg.contains(document.activeElement), false);
+  assert.equal(document.querySelector("[role='dialog']"), null);
+
+  await act(async () => {
+    root.unmount();
+  });
+  dom.window.close();
+});
