@@ -390,6 +390,14 @@ function useCompactBodyMap() {
       const box = state.target.getBoundingClientRect();
       return x < box.left || x > box.right || y < box.top || y > box.bottom;
     };
+    const paintedLabelMissed = (state) => {
+      if (outsideLabel(state, state.x, state.y)) return true;
+      const doc = state.target.ownerDocument;
+      if (typeof doc?.elementFromPoint !== "function") return false;
+      const top = doc.elementFromPoint(state.x, state.y);
+      if (!top || typeof top.closest !== "function") return false;
+      return top.closest("button[data-system-key], g[data-system-key]") !== state.target;
+    };
     const releaseMarker = (state) => {
       if (!state?.mark || !state.target) return;
       state.target.removeEventListener("click", state.mark);
@@ -516,7 +524,7 @@ function useCompactBodyMap() {
         || Math.abs(boxNow.width - state.originWidth) > 1
         || Math.abs(boxNow.height - state.originHeight) > 1;
       if ((liveWidth > 0 && Math.abs(liveWidth - state.svgWidth) > 1) || labelMovedNow) state.resized = true;
-      if (state.hitLabel && state.resized && labelMovedNow && outsideLabel(state, state.x, state.y)) {
+      if (state.hitLabel && state.resized && labelMovedNow && paintedLabelMissed(state)) {
         const blockOtherClick = (clickEvent) => {
           if (clickEvent.detail === 0) return;
           const node = clickEvent.target;
@@ -541,7 +549,7 @@ function useCompactBodyMap() {
           || Math.abs(box.top - state.originTop) > 1
           || Math.abs(box.width - state.originWidth) > 1
           || Math.abs(box.height - state.originHeight) > 1;
-        if (!labelMoved || !outsideLabel(state, state.x, state.y)) return;
+        if (!labelMoved || !paintedLabelMissed(state)) return;
         const ClickEvent = view?.MouseEvent;
         if (!ClickEvent) return;
         state.activated = true;
