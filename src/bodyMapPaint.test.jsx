@@ -517,6 +517,63 @@ test("a stationary connector release covered after a resize does not open it", a
   dom.window.close();
 });
 
+test("a cancelled connector release does not swallow the next activation", async () => {
+  const dom = installDom();
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: 0, top: 0, left: 0, right: 480, bottom: 400, width: 480, height: 400, toJSON() { return this; },
+  });
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  const opened = [];
+  const voiceClicks = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="member" onVoice={() => voiceClicks.push("voice")}>
+        <BodySystemMap memberId="appa" onSystemClick={(key) => opened.push(key)} />
+      </ScrollAndVoice>,
+    );
+  });
+  const liver = document.querySelector('line[data-connector-key="liver"]');
+  useSvgCoordinates(liver.ownerSVGElement);
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  const at = (type, x, y, pointerId = 1) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: x, clientY: y, pointerId, isPrimary: true,
+  });
+  await act(async () => {
+    liver.dispatchEvent(at("pointerdown", 231.72, 147.23));
+    dom.window.dispatchEvent(at("pointerup", 300, 125));
+    voice.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+  });
+  assert.deepEqual(opened, [], "the off-stroke release does not open the connector");
+  assert.deepEqual(voiceClicks, ["voice"], "a click outside the diagram still lands when the release emits none");
+
+  await act(async () => {
+    liver.dispatchEvent(at("pointerdown", 231.72, 147.23, 1));
+    dom.window.dispatchEvent(at("pointerup", 300, 125, 1));
+    liver.dispatchEvent(new dom.window.PointerEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, pointerId: 2, clientX: 231.72, clientY: 147.23,
+    }));
+  });
+  assert.deepEqual(opened, ["liver"], "a click from another pointer still opens the connector");
+  opened.length = 0;
+  await act(async () => {
+    liver.dispatchEvent(at("pointerdown", 231.72, 147.23));
+    dom.window.dispatchEvent(at("pointerup", 300, 125));
+    liver.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 0, clientX: 231.72, clientY: 147.23,
+    }));
+  });
+  assert.deepEqual(opened, ["liver"], "a keyboard click still opens the connector");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("a stationary label release covered after a resize does not open it", async () => {
   const dom = installDom();
   let width = 480;

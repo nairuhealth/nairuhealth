@@ -513,23 +513,35 @@ test("a real pointer press across the map breakpoint opens the system detail", {
     await evaluate(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
     await waitFor(async () => evaluate(`document.querySelector("[role='dialog']") ? null : true`), "dialog closed before scroll checks");
     const clamp = await waitFor(async () => evaluate(`(() => {
+      const scroller = document.querySelector("[data-app-scroll]");
+      scroller.scrollTop = 0;
+      scroller.scrollLeft = 0;
       const button = [...document.querySelectorAll("button")].find((el) => (el.getAttribute("aria-label") || "").startsWith("Vision") && el.closest("svg"));
       if (!button) return null;
-      button.scrollIntoView({ block: "center" });
       const box = button.getBoundingClientRect();
-      if (box.width < 8) return null;
+      if (box.width < 8 || box.top < 0 || box.bottom > window.innerHeight) return null;
       const x = Math.round(box.x + box.width / 2);
       const y = Math.round(box.y + box.height / 2);
       const hit = document.elementFromPoint(x, y);
       if (!hit || hit.closest("button") !== button) return null;
-      return { x, y };
+      if (scroller.scrollTop !== 0 || scroller.scrollLeft !== 0) return null;
+      return { x, y, top: scroller.scrollTop, left: scroller.scrollLeft };
     })()`), "vision label before a clamped scroll");
+    assert.equal(clamp.top, 0);
+    assert.equal(clamp.left, 0);
     await c("Input.dispatchMouseEvent", { type: "mousePressed", x: clamp.x, y: clamp.y, button: "left", clickCount: 1 });
-    await evaluate(`(() => {
+    const clamped = await evaluate(`(() => {
       const scroller = document.querySelector("[data-app-scroll]");
+      const beforeTop = scroller.scrollTop;
+      const beforeLeft = scroller.scrollLeft;
       scroller.scrollTo({ top: scroller.scrollTop, left: -80 });
       scroller.scrollTop = -40;
+      return { beforeTop, beforeLeft, top: scroller.scrollTop, left: scroller.scrollLeft };
     })()`);
+    assert.equal(clamped.top, clamped.beforeTop, "a clamped vertical write leaves the page where it was");
+    assert.equal(clamped.left, clamped.beforeLeft, "a clamped horizontal write leaves the page where it was");
+    assert.equal(clamped.top, 0);
+    assert.equal(clamped.left, 0);
     await c("Input.dispatchMouseEvent", { type: "mouseReleased", x: clamp.x, y: clamp.y, button: "left", clickCount: 1 });
     const clampOpened = await waitFor(async () => evaluate(`(() => {
       const dialog = document.querySelector("[role='dialog']");

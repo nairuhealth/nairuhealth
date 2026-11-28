@@ -370,6 +370,7 @@ function useCompactBodyMap() {
         resized: false,
         leftLabel: false,
         activated: false,
+        pointerId: event.pointerId,
       };
       state.unlistenScroll = () => {};
       if (scroller) {
@@ -418,6 +419,8 @@ function useCompactBodyMap() {
         else if (state.leftLabel || scrolled || covered) {
           const suppressPointerClick = (clickEvent) => {
             if (clickEvent.detail === 0) return;
+            const clickPointer = clickEvent.pointerId;
+            if (clickPointer != null && clickPointer !== 0 && state.pointerId != null && clickPointer !== state.pointerId) return;
             clickEvent.preventDefault();
             clickEvent.stopPropagation();
           };
@@ -3402,6 +3405,7 @@ export function BodySystemMap({ memberId, onSystemClick }) {
         scroller,
         scrolled: false,
         unwatch: () => {},
+        pointerId: event.pointerId,
       };
       if (scroller) {
         state.unwatch = subscribeScrollerScroll(scroller, () => {
@@ -3413,8 +3417,16 @@ export function BodySystemMap({ memberId, onSystemClick }) {
       }
       presses.set(pressKeyOf(event), state);
     };
-    const suppressClick = () => {
+    const suppressGestureClick = (state) => {
       const block = (clickEvent) => {
+        if (clickEvent.detail === 0) return;
+        const node = clickEvent.target;
+        const mapTarget = node && typeof node.closest === "function"
+          ? node.closest("line[data-connector-key], circle[data-marker-key], button[data-system-key], g[data-system-key]")
+          : null;
+        if (!mapTarget || !svg.contains(mapTarget)) return;
+        const clickPointer = clickEvent.pointerId;
+        if (clickPointer != null && clickPointer !== 0 && state.pointerId != null && clickPointer !== state.pointerId) return;
         clickEvent.preventDefault();
         clickEvent.stopPropagation();
       };
@@ -3441,7 +3453,7 @@ export function BodySystemMap({ memberId, onSystemClick }) {
         : `line[data-connector-key="${state.key}"]`;
       const stillMounted = svg.isConnected && !!svg.querySelector(selector);
       const scrolled = !!state.scrolled || (!!state.scroller && (state.scroller.scrollTop !== state.scrollTop || state.scroller.scrollLeft !== state.scrollLeft));
-      suppressClick();
+      suppressGestureClick(state);
       if (event.type === "pointercancel" || (event.button != null && event.button !== 0) || !stillOnShape || !inView || scrolled || !stillMounted || !state.key) return;
       openResolved(state.key);
     };
