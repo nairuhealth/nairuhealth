@@ -1274,6 +1274,72 @@ test("a stationary connector release covered after a resize does not open it", a
   dom.window.close();
 });
 
+test("an interrupted press that never lifts drops its active state", async () => {
+  const dom = installDom();
+  let width = 480;
+  let notify = () => {};
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: 0, top: 0, left: 0, right: width, bottom: 400, width, height: 400, toJSON() { return this; },
+  });
+  dom.window.ResizeObserver = class {
+    constructor(callback) { notify = () => callback([]); }
+    observe() { notify(); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.hasAttribute("data-app-scroll")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 400, bottom: 400, width: 400, height: 400, toJSON() { return this; } };
+    }
+    if (this.tagName === "BUTTON" && this.getAttribute("data-system-key") === "vision") {
+      return { x: 220, y: 40, top: 40, left: 220, right: 300, bottom: 64, width: 80, height: 24, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="member" onVoice={() => {}}>
+        <BodySystemMap memberId="appa" onSystemClick={(key) => opened.push(key)} />
+      </ScrollAndVoice>,
+    );
+  });
+  const svg = document.querySelector("svg");
+  useSvgCoordinates(svg);
+  const connector = document.querySelector('line[data-connector-key="vision"]');
+  const label = document.querySelector('button[data-system-key="vision"]');
+  const scroller = document.querySelector("[data-app-scroll]");
+  const at = (type, pointerId, x, y) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: x, clientY: y, pointerId, isPrimary: true,
+  });
+  const click = (node, x, y) => node.dispatchEvent(new dom.window.MouseEvent("click", {
+    bubbles: true, cancelable: true, detail: 1, clientX: x, clientY: y,
+  }));
+  await act(async () => {
+    connector.dispatchEvent(at("pointerdown", 1, 280, 39));
+    label.dispatchEvent(at("pointerdown", 2, 250, 50));
+    connector.dispatchEvent(at("pointerdown", 3, 280, 39));
+    dom.window.dispatchEvent(new dom.window.Event("blur"));
+    click(connector, 280, 39);
+    click(label, 250, 50);
+    width = 320;
+    notify();
+  });
+  assert.equal(Object.prototype.hasOwnProperty.call(scroller, "scrollTop"), false, "blurring releases the scroll watch without a pointerup");
+  assert.deepEqual(opened, [], "clicks after an abandoned press stay closed");
+
+  await act(async () => {
+    connector.dispatchEvent(at("pointerdown", 4, 280, 39));
+    dom.window.dispatchEvent(at("pointerup", 4, 280, 39));
+    click(connector, 280, 39);
+  });
+  assert.deepEqual(opened, ["vision"], "a later press still opens the connector");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("a cancelled connector release does not swallow the next activation", async () => {
   const dom = installDom();
   dom.window.SVGElement.prototype.getBoundingClientRect = () => ({

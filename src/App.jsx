@@ -312,12 +312,6 @@ function useCompactBodyMap() {
       labelPresses.forEach((state) => {
         if (Math.abs(width - state.svgWidth) <= 1) return;
         state.resized = true;
-        const still = !state.scroller
-          || (state.scroller.scrollTop === state.scrollTop && state.scroller.scrollLeft === state.scrollLeft);
-        if (state.reflowNote && !state.scrollMoved && still) {
-          state.scrollNoted = false;
-          state.reflowNote = false;
-        }
       });
       const next = width < 400;
       if (layoutBlocked()) {
@@ -443,7 +437,6 @@ function useCompactBodyMap() {
         scroller,
         scrollNoted: false,
         scrollMoved: false,
-        reflowNote: false,
         resized: false,
         departed: false,
         leftLabel: false,
@@ -458,7 +451,6 @@ function useCompactBodyMap() {
           if (moved) state.scrollMoved = true;
           if (!state.scrollMoved) return;
           state.scrollNoted = true;
-          state.reflowNote = false;
         };
         const releaseWatch = watchScrollOffset(scroller);
         scroller.addEventListener("scroll", onScroll);
@@ -588,7 +580,7 @@ function useCompactBodyMap() {
       guard.source.removeEventListener("click", onLabelGuardClick, true);
       labelGuardSources.delete(guard.source);
     };
-    const armLabelSuppress = (source, pointerId) => {
+    const armLabelSuppress = (source, pointerId, ttl = 0) => {
       const key = pointerId == null ? "pointer" : pointerId;
       dropLabelGuard(key);
       if (!source || typeof source.addEventListener !== "function") return;
@@ -596,15 +588,18 @@ function useCompactBodyMap() {
         source.addEventListener("click", onLabelGuardClick, true);
         labelGuardSources.add(source);
       }
-      const timer = setTimeout(() => dropLabelGuard(key), 0);
+      const timer = setTimeout(() => dropLabelGuard(key), ttl);
       labelGuards.set(key, { source, pointerId, timer });
     };
     const interruptLabels = () => {
-      labelPresses.forEach((state) => {
-        state.cancelled = true;
+      const pending = [...labelPresses.values()];
+      labelPresses.clear();
+      pending.forEach((state) => {
         state.unlistenScroll?.();
         state.unlistenScroll = () => {};
         releaseMarker(state);
+        while (labelGuards.size >= 8) dropLabelGuard(labelGuards.keys().next().value);
+        armLabelSuppress(state.clickSource || state.target, state.pointerId, 1000);
       });
     };
     pressInterrupts.add(interruptLabels);
@@ -3605,14 +3600,14 @@ export function BodySystemMap({ memberId, onSystemClick }) {
       window.removeEventListener("click", onInterruptedClick, true);
       interruptedListening = false;
     };
-    const armInterruptedClick = (state) => {
+    const armInterruptedClick = (state, ttl = 0) => {
       const key = interruptedKey(state);
       dropInterruptedClick(key);
       if (!interruptedListening) {
         window.addEventListener("click", onInterruptedClick, true);
         interruptedListening = true;
       }
-      const timer = setTimeout(() => dropInterruptedClick(key), 0);
+      const timer = setTimeout(() => dropInterruptedClick(key), ttl);
       interruptedClicks.set(key, { state, timer });
     };
     const onDown = (event) => {
@@ -3712,10 +3707,13 @@ export function BodySystemMap({ memberId, onSystemClick }) {
       markMoved(presses.get(pressKeyOf(event)), event);
     };
     const interruptDiagram = () => {
-      presses.forEach((state) => {
-        state.cancelled = true;
+      const pending = [...presses.values()];
+      presses.clear();
+      pending.forEach((state) => {
         state.unwatch();
         state.unwatch = () => {};
+        while (interruptedClicks.size >= 8) dropInterruptedClick(interruptedClicks.keys().next().value);
+        armInterruptedClick({ hit: state.hit, pointerId: state.pointerId }, 1000);
       });
     };
     pressInterrupts.add(interruptDiagram);
