@@ -71,9 +71,14 @@ export function nearestConnector(point) {
 }
 
 export function bodyMapHit(point) {
-  const marker = nearestBodySystem(point);
-  if (marker && marker.dist <= MARKER_HIT_RADIUS) return { kind: "marker", system: marker.system };
-  const connector = nearestConnector(point);
-  if (connector && connector.dist <= CONNECTOR_HIT_RADIUS) return { kind: "connector", system: connector.system };
-  return null;
+  const candidates = [];
+  for (const system of SYSTEM_DEFS) {
+    const markerDist = Math.hypot(point.x - system.ax, point.y - system.ay);
+    if (markerDist <= MARKER_HIT_RADIUS) candidates.push({ kind: "marker", system, dist: markerDist });
+    const connectorDist = distanceToSegment(point, connectorSegment(system));
+    if (connectorDist <= CONNECTOR_HIT_RADIUS) candidates.push({ kind: "connector", system, dist: connectorDist });
+  }
+  if (candidates.length === 0) return null;
+  candidates.sort((a, b) => a.dist - b.dist);
+  return { kind: candidates[0].kind, system: candidates[0].system };
 }

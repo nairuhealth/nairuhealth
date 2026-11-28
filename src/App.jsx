@@ -1532,13 +1532,15 @@ function sheetFocusable(node) {
   );
 }
 
-function FrameLayer({ label, onClose, returnFocus, children }) {
+function FrameLayer({ label, onClose, returnFocus, restoreFocusRef, children }) {
   const root = typeof document !== "undefined" ? document.getElementById("nh-modal-root") : null;
   const layerRef = useRef(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const returnFocusRef = useRef(returnFocus || null);
   if (returnFocus instanceof HTMLElement) returnFocusRef.current = returnFocus;
+  const restoreFocusRefRef = useRef(restoreFocusRef);
+  restoreFocusRefRef.current = restoreFocusRef;
 
   useLayoutEffect(() => {
     const active = document.activeElement instanceof HTMLElement
@@ -1629,7 +1631,8 @@ function FrameLayer({ label, onClose, returnFocus, children }) {
           el.inert = false;
         });
       }
-      focusReturnTarget(trigger);
+      const shouldRestore = restoreFocusRefRef.current ? restoreFocusRefRef.current.current : true;
+      if (shouldRestore) focusReturnTarget(trigger);
     };
   }, []);
 
@@ -1649,14 +1652,14 @@ function FrameLayer({ label, onClose, returnFocus, children }) {
   );
 }
 
-function UploadSourceSheet({ onClose, onSelect, returnFocus }) {
+function UploadSourceSheet({ onClose, onSelect, returnFocus, restoreFocusRef }) {
   const options = [
     { key: "camera", label: "Use Camera", subtitle: "Snap a report right now", icon: Camera, color: "teal" },
     { key: "photos", label: "Use Photos", subtitle: "Choose from your photo library", icon: ImageIcon, color: "marigold" },
     { key: "files", label: "Pick a File", subtitle: "PDF or scan from your device", icon: FolderOpen, color: "coral" },
   ];
   return (
-    <FrameLayer label="Add a medical report" onClose={onClose} returnFocus={returnFocus}>
+    <FrameLayer label="Add a medical report" onClose={onClose} returnFocus={returnFocus} restoreFocusRef={restoreFocusRef}>
     <div className="nh-modal-backdrop absolute inset-0 z-40 flex flex-col justify-end overflow-hidden" style={{ background: "rgba(6,9,20,0.72)" }} onClick={onClose}>
       <div
         onClick={(e) => e.stopPropagation()}
@@ -3937,8 +3940,10 @@ function MemberDetail({ member, onBack, goRecords }) {
   );
   const [showUploadSheet, setShowUploadSheet] = useState(false);
   const uploadOpenerRef = useRef(null);
+  const restoreUploadFocusRef = useRef(true);
   const openUpload = (event) => {
     uploadOpenerRef.current = event.currentTarget;
+    restoreUploadFocusRef.current = true;
     setShowUploadSheet(true);
   };
   const [extraAllergies, setExtraAllergies] = useState([]);
@@ -4698,8 +4703,13 @@ function MemberDetail({ member, onBack, goRecords }) {
       {showUploadSheet && (
         <UploadSourceSheet
           returnFocus={uploadOpenerRef.current}
-          onClose={() => setShowUploadSheet(false)}
+          restoreFocusRef={restoreUploadFocusRef}
+          onClose={() => {
+            restoreUploadFocusRef.current = true;
+            setShowUploadSheet(false);
+          }}
           onSelect={() => {
+            restoreUploadFocusRef.current = false;
             setShowUploadSheet(false);
             goRecords();
           }}
@@ -4923,7 +4933,7 @@ function GeneralScreen({ goExpenses, goDiscover, goEmergency, goInsurance, goFam
   );
 }
 
-function RecordsScreen({ onBack }) {
+function RecordsScreen({ onBack, focusHeading, onHeadingFocused }) {
   const [status, setStatus] = useState("idle"); // idle | processing | done
   const [showUploadSheet, setShowUploadSheet] = useState(false);
   const uploadOpenerRef = useRef(null);
@@ -4937,6 +4947,16 @@ function RecordsScreen({ onBack }) {
     setStatus("processing");
     setTimeout(() => setStatus("done"), 1600);
   };
+  const headingRef = useRef(null);
+  useLayoutEffect(() => {
+    if (!focusHeading) return;
+    const heading = headingRef.current;
+    if (heading instanceof HTMLElement) {
+      heading.tabIndex = -1;
+      heading.focus({ preventScroll: true });
+    }
+    onHeadingFocused?.();
+  }, [focusHeading, onHeadingFocused]);
 
   return (
     <div className="px-5 pb-6 pt-6">
@@ -4947,7 +4967,7 @@ function RecordsScreen({ onBack }) {
               <ChevronLeft size={20} color={C.textMuted} />
             </button>
           )}
-          <h1 style={{ fontFamily: FONT_DISPLAY, color: C.text, fontSize: 22, fontWeight: 500 }}>Reports</h1>
+          <h1 ref={headingRef} tabIndex={-1} style={{ fontFamily: FONT_DISPLAY, color: C.text, fontSize: 22, fontWeight: 500 }}>Reports</h1>
         </div>
         <button onClick={openUpload} aria-label="Add a medical report" className="w-9 h-9 rounded-full flex items-center justify-center" style={{ background: C.marigoldDim }}>
           <Plus size={17} color={C.marigold} />
@@ -6721,6 +6741,7 @@ export default function App() {
   const [activeChat, setActiveChat] = useState(null);
   const [shareParentsOpen, setShareParentsOpen] = useState(false);
   const [recordsOpen, setRecordsOpen] = useState(false);
+  const [focusReportsHeading, setFocusReportsHeading] = useState(false);
   const [categoryOpen, setCategoryOpen] = useState(false);
   const [restoreCategoriesFocus, setRestoreCategoriesFocus] = useState(false);
   const [showHighAlerts, setShowHighAlerts] = useState(false);
@@ -6952,6 +6973,7 @@ export default function App() {
                   goRecords={() => {
                     setMember(null);
                     setRecordsOpen(true);
+                    setFocusReportsHeading(true);
                   }}
                 />
               ) : activityOpen ? (
@@ -6977,7 +6999,11 @@ export default function App() {
               ) : shareParentsOpen ? (
                 <ShareParentsCareScreen onBack={() => setShareParentsOpen(false)} />
               ) : recordsOpen ? (
-                <RecordsScreen onBack={() => setRecordsOpen(false)} />
+                <RecordsScreen
+                  onBack={() => setRecordsOpen(false)}
+                  focusHeading={focusReportsHeading}
+                  onHeadingFocused={() => setFocusReportsHeading(false)}
+                />
               ) : categoryOpen ? (
                 <CategoryDemoScreen onBack={() => { setRestoreCategoriesFocus(true); setCategoryOpen(false); }} />
               ) : tab === "home" ? null : tab === "family" ? (
