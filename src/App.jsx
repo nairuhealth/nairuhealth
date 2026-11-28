@@ -521,10 +521,23 @@ function useCompactBodyMap() {
     };
     pressInterrupts.add(interruptLabels);
     scrollerPressEnded.add(onPressesEnded);
+    const measureFromWindow = () => {
+      const width = svg.getBoundingClientRect().width;
+      if (width > 0) {
+        update();
+        return;
+      }
+      if (scrollerPressHeld()) {
+        pendingCompact.current = true;
+        return;
+      }
+      pendingCompact.current = null;
+      applyCompact(true);
+    };
     let observer;
     if (typeof ResizeObserver === "undefined") {
-      const width = svg.getBoundingClientRect().width;
-      applyCompact(width > 0 ? width < 400 : true);
+      measureFromWindow();
+      window.addEventListener("resize", measureFromWindow);
     } else {
       update();
       observer = new ResizeObserver(update);
@@ -536,6 +549,7 @@ function useCompactBodyMap() {
     window.addEventListener("pointercancel", finishLabel, true);
     return () => {
       observer?.disconnect();
+      window.removeEventListener("resize", measureFromWindow);
       labelPresses.forEach((state) => {
         state.unlistenScroll?.();
         const source = state.clickSource || state.target;
@@ -7556,33 +7570,36 @@ export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, 
       scrollerPresses.delete(key);
       pointerHeld.current = scrollerPresses.size > 0;
       if (pointerHeld.current) return;
+      const scrolledAway = pressScrolled;
       clearPressScroll();
       scrollerPressEnded.forEach((notify) => notify());
-      afterActivation(() => {
-        if (scrollerPressHeld() || pointerHeld.current) return;
-        const layout = pendingLayout.current;
-        const reveal = pendingReveal.current;
-        pendingLayout.current = null;
-        pendingReveal.current = false;
-        flushDeferredReveal();
-        if (layout) {
-          setScrollLayout((prev) => {
-            const unchanged = prev.docked === layout.docked && prev.width === layout.width && prev.height === layout.height;
-            if (!reveal && unchanged) return prev;
-            const focusedInside = document.activeElement instanceof HTMLElement && scroller.contains(document.activeElement);
-            const shouldReveal = reveal || (!unchanged && focusedInside);
-            return {
-              docked: layout.docked,
-              width: layout.width,
-              height: layout.height,
-              focusTick: shouldReveal ? prev.focusTick + 1 : prev.focusTick,
-              reveal: shouldReveal,
-            };
-          });
-          return;
-        }
-        if (reveal) revealFocused();
-      });
+      afterActivation(() => finishPressLayout(scrolledAway));
+    };
+    const finishPressLayout = (scrolledAway) => {
+      if (scrollerPressHeld() || pointerHeld.current) return;
+      const layout = pendingLayout.current;
+      const reveal = pendingReveal.current;
+      pendingLayout.current = null;
+      pendingReveal.current = false;
+      if (scrolledAway) deferredReveal = null;
+      else flushDeferredReveal();
+      if (layout) {
+        setScrollLayout((prev) => {
+          const unchanged = prev.docked === layout.docked && prev.width === layout.width && prev.height === layout.height;
+          if (!reveal && unchanged) return prev;
+          const focusedInside = document.activeElement instanceof HTMLElement && scroller.contains(document.activeElement);
+          const shouldReveal = !scrolledAway && (reveal || (!unchanged && focusedInside));
+          return {
+            docked: layout.docked,
+            width: layout.width,
+            height: layout.height,
+            focusTick: shouldReveal ? prev.focusTick + 1 : prev.focusTick,
+            reveal: shouldReveal,
+          };
+        });
+        return;
+      }
+      if (reveal && !scrolledAway) revealFocused();
     };
     const update = (event) => {
       const rect = scroller.getBoundingClientRect();
@@ -7624,34 +7641,11 @@ export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, 
       onPointerDown(event);
     };
     const releaseInterruptedPress = () => {
+      const scrolledAway = pressScrolled;
       pointerHeld.current = false;
       clearPressScroll();
       interruptHeldPresses();
-      afterActivation(() => {
-        if (scrollerPressHeld() || pointerHeld.current) return;
-        const layout = pendingLayout.current;
-        const reveal = pendingReveal.current;
-        pendingLayout.current = null;
-        pendingReveal.current = false;
-        flushDeferredReveal();
-        if (layout) {
-          setScrollLayout((prev) => {
-            const unchanged = prev.docked === layout.docked && prev.width === layout.width && prev.height === layout.height;
-            if (!reveal && unchanged) return prev;
-            const focusedInside = document.activeElement instanceof HTMLElement && scroller.contains(document.activeElement);
-            const shouldReveal = reveal || (!unchanged && focusedInside);
-            return {
-              docked: layout.docked,
-              width: layout.width,
-              height: layout.height,
-              focusTick: shouldReveal ? prev.focusTick + 1 : prev.focusTick,
-              reveal: shouldReveal,
-            };
-          });
-          return;
-        }
-        if (reveal) revealFocused();
-      });
+      afterActivation(() => finishPressLayout(scrolledAway));
     };
     const onBlur = () => releaseInterruptedPress();
     const onVisibility = () => {

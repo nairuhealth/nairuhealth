@@ -2990,6 +2990,99 @@ test("a coalesced scroll before a resize does not open the label", async () => {
   dom.window.close();
 });
 
+test("a resized press that scrolls away keeps the user's scroll", async () => {
+  const dom = installDom();
+  let scrollHeight = 400;
+  const observers = [];
+  dom.window.ResizeObserver = class {
+    constructor(callback) {
+      this.callback = callback;
+      observers.push(this);
+    }
+    observe(target) {
+      this.target = target;
+      this.callback();
+    }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.hasAttribute("data-app-scroll")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: scrollHeight, width: 320, height: scrollHeight, toJSON() { return this; } };
+    }
+    if (this.getAttribute("aria-label") === "Voice assistant") {
+      const top = this.getAttribute("data-voice-docked") === "true" ? scrollHeight : scrollHeight - 70;
+      return { x: 250, y: top, top, left: 250, right: 304, bottom: top + 54, width: 54, height: 54, toJSON() { return this; } };
+    }
+    if (this.tagName === "BUTTON") {
+      const scroller = this.closest("[data-app-scroll]");
+      const top = 40 - (scroller?.scrollTop || 0);
+      return { x: 180, y: top, top, left: 180, right: 310, bottom: top + 40, width: 130, height: 40, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="more" onVoice={() => {}}>
+        <button type="button">Insurance Planner</button>
+      </ScrollAndVoice>,
+    );
+  });
+  const row = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Insurance Planner"));
+  const scroller = document.querySelector("[data-app-scroll]");
+  const at = (type) => new dom.window.PointerEvent(type, { bubbles: true, button: 0, pointerId: 8, isPrimary: true });
+  await act(async () => { row.focus(); });
+  await act(async () => {
+    row.dispatchEvent(at("pointerdown"));
+    scrollHeight = 140;
+    observers.forEach((observer) => observer.callback());
+    scroller.scrollTop = 400;
+    dom.window.dispatchEvent(at("pointerup"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.equal(scroller.scrollTop, 400, "a resize during the press does not pull the scrolled row back");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("the map crosses 400 pixels without ResizeObserver", async () => {
+  const dom = installDom();
+  delete dom.window.ResizeObserver;
+  delete globalThis.ResizeObserver;
+  let width = 480;
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: 0, top: 0, left: 0, right: width, bottom: 300, width, height: 300, toJSON() { return this; },
+  });
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="member" onVoice={() => {}}>
+        <BodySystemMap memberId="appa" onSystemClick={() => {}} />
+      </ScrollAndVoice>,
+    );
+  });
+  const svg = document.querySelector("svg");
+  assert.ok(svg.querySelector('button[data-system-key="vision"]'), "a wide map starts with the diagram label");
+  width = 320;
+  await act(async () => {
+    dom.window.dispatchEvent(new dom.window.Event("resize"));
+  });
+  assert.equal(svg.querySelector('button[data-system-key="vision"]'), null, "shrinking below 400 hides the diagram label");
+  assert.ok(document.querySelector('button[data-system-key="vision"]'), "the compact list shows Vision");
+  width = 480;
+  await act(async () => {
+    dom.window.dispatchEvent(new dom.window.Event("resize"));
+  });
+  assert.ok(svg.querySelector('button[data-system-key="vision"]'), "growing past 400 restores the diagram label");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("scrolling during a press does not pull the newly focused row back", async () => {
   const dom = installDom();
   dom.window.ResizeObserver = class {
