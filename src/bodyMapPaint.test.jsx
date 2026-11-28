@@ -107,3 +107,54 @@ test("the rendered Hearing dot is painted after the Mind line and the crossing o
   });
   dom.window.close();
 });
+
+test("a map narrower than 400 pixels keeps diagram hits and the list opens Vision", async () => {
+  const dom = installDom();
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0,
+    y: 0,
+    top: 0,
+    left: 0,
+    right: 326,
+    bottom: 277,
+    width: 326,
+    height: 277,
+    toJSON() { return this; },
+  });
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe() { this.callback(); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  const rootElement = document.getElementById("root");
+  const opened = [];
+  const root = createRoot(rootElement);
+  await act(async () => {
+    root.render(
+      <BodySystemMap
+        memberId="appa"
+        onSystemClick={(key) => opened.push(key)}
+      />,
+    );
+  });
+
+  const svg = rootElement.querySelector("svg");
+  const hitLines = [...svg.querySelectorAll("line")].filter((line) => line.getAttribute("stroke") === "transparent");
+  const mapButtons = [...svg.querySelectorAll("button")];
+  const listButtons = [...rootElement.querySelectorAll("button.body-system-label")].filter((button) => !svg.contains(button));
+  assert.ok(hitLines.length > 0, "the diagram keeps its pointer targets");
+  assert.ok(mapButtons.length > 0, "the diagram keeps its labels");
+  assert.equal(listButtons.length, 10);
+  const vision = listButtons.find((button) => button.getAttribute("aria-label") === "Vision");
+  assert.ok(vision, "expected the Vision list button");
+  await act(async () => {
+    vision.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  assert.deepEqual(opened, ["vision"]);
+
+  await act(async () => {
+    root.unmount();
+  });
+  dom.window.close();
+});

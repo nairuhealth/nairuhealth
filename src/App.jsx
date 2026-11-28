@@ -2866,7 +2866,7 @@ function svgLocalPoint(svg, event) {
 export function BodySystemMap({ memberId, onSystemClick }) {
   const statuses = BODY_SYSTEMS[memberId] || {};
   const [svgRef, compact] = useCompactBodyMap();
-  const interactive = Boolean(onSystemClick) && !compact;
+  const interactive = Boolean(onSystemClick);
   // scoped to this component only \u2014 doesn't touch the global STATUS_* maps used for risk badges elsewhere
   const BODY_STATUS_COLOR = { ...STATUS_COLOR, "no-data": C.textMuted };
   const BODY_STATUS_DIM = { ...STATUS_DIM, "no-data": "#E2E4E8" };
@@ -3005,7 +3005,7 @@ export function BodySystemMap({ memberId, onSystemClick }) {
         ))}
       </svg>
       <p style={{ fontFamily: FONT_BODY, color: C.textFaint, fontSize: 10, textAlign: "center", marginTop: -2, marginBottom: 6, fontStyle: "italic" }}>
-        {compact ? "Choose a body system" : "Tap any body system to see what's behind its status"}
+        {compact ? "Tap the map, or choose a body system" : "Tap any body system to see what's behind its status"}
       </p>
       {compact && onSystemClick && (
         <div className="grid grid-cols-2 gap-2 mb-2">
