@@ -522,7 +522,7 @@ function useCompactBodyMap() {
       const schedule = view?.setTimeout ? view.setTimeout.bind(view) : setTimeout;
       const liveWidth = svg.getBoundingClientRect().width;
       const shiftNow = boxShift(state);
-      const lostPress = shiftNow > 0 && paintedLabelMissed(state);
+      const lostPress = !state.departed && shiftNow > 0 && paintedLabelMissed(state);
       if ((liveWidth > 0 && Math.abs(liveWidth - state.svgWidth) > 1) || shiftNow > 1 || lostPress) state.resized = true;
       if (state.hitLabel && lostPress) {
         const blockOtherClick = (clickEvent) => {
@@ -543,6 +543,7 @@ function useCompactBodyMap() {
       schedule(() => {
         drop();
         if (!state.hitLabel || state.activated || !state.target.isConnected || !state.resized) return;
+        if (state.departed) return;
         if (controlIsInert(state.target) || releaseCoveredByLayer(state.target.ownerDocument, { clientX: state.x, clientY: state.y })) return;
         if (!(boxShift(state) > 0 && paintedLabelMissed(state))) return;
         const ClickEvent = view?.MouseEvent;
@@ -3684,7 +3685,9 @@ export function BodySystemMap({ memberId, onSystemClick }) {
       const hasPoint = Number.isFinite(event.clientX) && Number.isFinite(event.clientY);
       const stationary = !state.moved && (!hasPoint || (event.clientX === state.x && event.clientY === state.y));
       const releasePoint = svgLocalPoint(svg, event);
-      const stillOnShape = stationary || selectionContainsPoint(state, releasePoint);
+      const resolvedRelease = !stationary && releasePoint ? bodyMapHit(releasePoint) : null;
+      const differentSystem = !!(resolvedRelease && resolvedRelease.system.key !== state.key);
+      const stillOnShape = !differentSystem && (stationary || selectionContainsPoint(state, releasePoint));
       const inView = !hasPoint || releaseOnVisibleSvg(svg, event);
       const selector = state.kind === "marker"
         ? `circle[data-marker-key="${state.key}"]`
