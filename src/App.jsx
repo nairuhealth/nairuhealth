@@ -1531,9 +1531,15 @@ function FrameLayer({ label, onClose, returnFocus, children }) {
     const cards = layerRef.current ? [...layerRef.current.querySelectorAll("[data-modal-scroll]")] : [];
     const showFromTop = () => cards.forEach((el) => { el.scrollTop = 0; });
     if (contentFocus instanceof HTMLElement) {
-      showFromTop();
-      contentFocus.focus({ preventScroll: true });
-      showFromTop();
+      const isHeading = /^H[1-6]$/.test(contentFocus.tagName);
+      if (isHeading) {
+        showFromTop();
+        contentFocus.focus({ preventScroll: true });
+        showFromTop();
+      } else {
+        contentFocus.focus();
+        contentFocus.scrollIntoView({ block: "nearest", inline: "nearest" });
+      }
     } else {
       const items = sheetFocusable(layerRef.current);
       const dismiss = items.find((el) => /^(close|done|got it|cancel)$/i.test(el.textContent.trim()));
@@ -1601,14 +1607,14 @@ function FrameLayer({ label, onClose, returnFocus, children }) {
   );
 }
 
-function UploadSourceSheet({ onClose, onSelect }) {
+function UploadSourceSheet({ onClose, onSelect, returnFocus }) {
   const options = [
     { key: "camera", label: "Use Camera", subtitle: "Snap a report right now", icon: Camera, color: "teal" },
     { key: "photos", label: "Use Photos", subtitle: "Choose from your photo library", icon: ImageIcon, color: "marigold" },
     { key: "files", label: "Pick a File", subtitle: "PDF or scan from your device", icon: FolderOpen, color: "coral" },
   ];
   return (
-    <FrameLayer label="Add a medical report" onClose={onClose}>
+    <FrameLayer label="Add a medical report" onClose={onClose} returnFocus={returnFocus}>
     <div className="nh-modal-backdrop absolute inset-0 z-40 flex flex-col justify-end overflow-hidden" style={{ background: "rgba(6,9,20,0.72)" }} onClick={onClose}>
       <div
         onClick={(e) => e.stopPropagation()}
@@ -3090,16 +3096,16 @@ function BodySystemDetail({ member, systemKey, onClose }) {
   return (
     <FrameLayer label={`${def?.label || "Body system"} for ${member.name}`} onClose={onClose}>
     <div
-      className="nh-modal-backdrop absolute inset-0 z-40 flex items-end"
+      className="nh-modal-backdrop absolute inset-0 z-40 flex flex-col justify-end overflow-hidden"
       style={{ background: "rgba(6,9,20,0.6)" }}
       onClick={onClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="nh-modal-card w-full rounded-t-3xl px-5 pt-4 pb-8"
-        data-modal-scroll
-        style={{ background: C.surfaceAlt, maxHeight: "80%", overflowY: "auto" }}
+        className="nh-modal-card flex min-h-0 w-full max-h-full flex-col rounded-t-3xl"
+        style={{ background: C.surfaceAlt, borderTop: `1px solid ${C.border}`, maxHeight: "100%", overflow: "hidden" }}
       >
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-4" data-modal-scroll>
         <div className="w-9 h-1 rounded-full mx-auto mb-4" style={{ background: C.borderSoft }} />
         <div className="flex items-center gap-3 mb-4">
           <div className="w-11 h-11 rounded-full flex items-center justify-center shrink-0" style={{ background: `${color}22` }}>
@@ -3126,14 +3132,16 @@ function BodySystemDetail({ member, systemKey, onClose }) {
           BASED ON
         </p>
         <VisitLogList entries={entries} />
-
+        </div>
+        <div className="shrink-0 px-5 pb-6 pt-3">
         <button
           onClick={onClose}
-          className="w-full rounded-2xl py-3.5 mt-5"
+          className="w-full rounded-2xl py-3"
           style={{ background: C.teal }}
         >
           <span style={{ fontFamily: FONT_BODY, color: "#FFFFFF", fontSize: 14, fontWeight: 600 }}>Close</span>
         </button>
+        </div>
       </div>
     </div>
     </FrameLayer>
@@ -3759,6 +3767,11 @@ function MemberDetail({ member, onBack, goRecords }) {
     COGNITIVE_HISTORY[member.id] ? JSON.parse(JSON.stringify(COGNITIVE_HISTORY[member.id])) : null
   );
   const [showUploadSheet, setShowUploadSheet] = useState(false);
+  const uploadOpenerRef = useRef(null);
+  const openUpload = (event) => {
+    uploadOpenerRef.current = event.currentTarget;
+    setShowUploadSheet(true);
+  };
   const [extraAllergies, setExtraAllergies] = useState([]);
   const [showAddAllergy, setShowAddAllergy] = useState(false);
   const [newAllergy, setNewAllergy] = useState("");
@@ -3817,7 +3830,8 @@ function MemberDetail({ member, onBack, goRecords }) {
         <SectionLabel
           action={
             <button
-              onClick={() => setShowUploadSheet(true)}
+              onClick={openUpload}
+              aria-label="Add a medical report"
               className="w-9 h-9 rounded-full flex items-center justify-center"
               style={{ background: C.marigoldDim }}
               title="Upload a medical report"
@@ -4488,6 +4502,7 @@ function MemberDetail({ member, onBack, goRecords }) {
 
       {showUploadSheet && (
         <UploadSourceSheet
+          returnFocus={uploadOpenerRef.current}
           onClose={() => setShowUploadSheet(false)}
           onSelect={() => {
             setShowUploadSheet(false);
@@ -4795,6 +4810,11 @@ function GeneralScreen({ goExpenses, goDiscover, goEmergency, goInsurance, goFam
 function RecordsScreen({ onBack }) {
   const [status, setStatus] = useState("idle"); // idle | processing | done
   const [showUploadSheet, setShowUploadSheet] = useState(false);
+  const uploadOpenerRef = useRef(null);
+  const openUpload = (event) => {
+    uploadOpenerRef.current = event.currentTarget;
+    setShowUploadSheet(true);
+  };
 
   const handleUpload = () => {
     setShowUploadSheet(false);
@@ -4813,7 +4833,7 @@ function RecordsScreen({ onBack }) {
           )}
           <h1 style={{ fontFamily: FONT_DISPLAY, color: C.text, fontSize: 22, fontWeight: 500 }}>Reports</h1>
         </div>
-        <button onClick={() => setShowUploadSheet(true)} className="w-9 h-9 rounded-full flex items-center justify-center" style={{ background: C.marigoldDim }}>
+        <button onClick={openUpload} aria-label="Add a medical report" className="w-9 h-9 rounded-full flex items-center justify-center" style={{ background: C.marigoldDim }}>
           <Plus size={17} color={C.marigold} />
         </button>
       </div>
@@ -4928,6 +4948,7 @@ function RecordsScreen({ onBack }) {
 
       {showUploadSheet && (
         <UploadSourceSheet
+          returnFocus={uploadOpenerRef.current}
           onClose={() => setShowUploadSheet(false)}
           onSelect={handleUpload}
         />
@@ -6234,6 +6255,11 @@ function DoctorChatDetail({ chat, onBack }) {
 function MedsScreen() {
   const [status, setStatus] = useState("idle"); // idle | processing | done
   const [showUploadSheet, setShowUploadSheet] = useState(false);
+  const uploadOpenerRef = useRef(null);
+  const openUpload = (event) => {
+    uploadOpenerRef.current = event.currentTarget;
+    setShowUploadSheet(true);
+  };
 
   const handleUpload = () => {
     setShowUploadSheet(false);
@@ -6245,7 +6271,7 @@ function MedsScreen() {
     <div className="px-5 pb-6 pt-6">
       <div className="flex items-center justify-between">
         <h1 style={{ fontFamily: FONT_DISPLAY, color: C.text, fontSize: 22, fontWeight: 500 }}>Medicine tracker</h1>
-        <button onClick={() => setShowUploadSheet(true)} className="w-9 h-9 rounded-full flex items-center justify-center" style={{ background: C.marigoldDim }}>
+        <button onClick={openUpload} aria-label="Add a medical report" className="w-9 h-9 rounded-full flex items-center justify-center" style={{ background: C.marigoldDim }}>
           <Plus size={17} color={C.marigold} />
         </button>
       </div>
@@ -6316,6 +6342,7 @@ function MedsScreen() {
 
       {showUploadSheet && (
         <UploadSourceSheet
+          returnFocus={uploadOpenerRef.current}
           onClose={() => setShowUploadSheet(false)}
           onSelect={handleUpload}
         />
@@ -6609,11 +6636,13 @@ export default function App() {
     return () => clearTimeout(t);
   }, [showWelcome, showDailyTip, dailyTipSeen, tipDue, blockTimedSheets, sheetCount]);
 
+  const homeVisible = tab === "home" && !showWelcome && !member && !activityOpen && !expensesOpen && !discoverOpen && !carePlansOpen && !emergencyOpen && !communityOpen && !insuranceOpen && !surgicalOpen && !activeChat && !chatOpen && !shareParentsOpen && !recordsOpen && !categoryOpen;
+
   useLayoutEffect(() => {
-    if (!tipDue || showDailyTip || dailyTipSeen || showWelcome || voiceOpen || userDialogRef.current > 0 || openSheetCount > 0) return;
+    if (!tipDue || showDailyTip || dailyTipSeen || !homeVisible || voiceOpen || userDialogRef.current > 0 || openSheetCount > 0) return;
     tipReturnRef.current = focusedControl();
     setShowDailyTip(true);
-  }, [tipDue, showDailyTip, dailyTipSeen, showWelcome, voiceOpen, userDialogs, sheetCount]);
+  }, [tipDue, showDailyTip, dailyTipSeen, homeVisible, voiceOpen, userDialogs, sheetCount]);
 
   useEffect(() => {
     if (!dailyTipSeen || alertsSeen || showDailyTip || showHighAlerts || alertsDue || blockTimedSheets || sheetCount > 0 || PENDING_ACTIONS.high.length === 0) return;
@@ -6622,10 +6651,10 @@ export default function App() {
   }, [dailyTipSeen, alertsSeen, showDailyTip, showHighAlerts, alertsDue, blockTimedSheets, sheetCount]);
 
   useLayoutEffect(() => {
-    if (!alertsDue || showHighAlerts || alertsSeen || showDailyTip || voiceOpen || userDialogRef.current > 0 || openSheetCount > 0 || PENDING_ACTIONS.high.length === 0) return;
+    if (!alertsDue || showHighAlerts || alertsSeen || showDailyTip || !homeVisible || voiceOpen || userDialogRef.current > 0 || openSheetCount > 0 || PENDING_ACTIONS.high.length === 0) return;
     alertsReturnRef.current = focusedControl();
     setShowHighAlerts(true);
-  }, [alertsDue, showHighAlerts, alertsSeen, showDailyTip, voiceOpen, userDialogs, sheetCount]);
+  }, [alertsDue, showHighAlerts, alertsSeen, showDailyTip, homeVisible, voiceOpen, userDialogs, sheetCount]);
 
   const goMember = (m) => {
     setActivityOpen(false);
