@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import CategoryDemoScreen from "./CategoryDemoScreen.jsx";
+import { BODY_MAP_LAYOUT, SYSTEM_DEFS, bodyMapHit, connectorSegment } from "./bodyMapHit.js";
 import {
   Home as HomeIcon,
   Users,
@@ -1060,19 +1061,6 @@ const BODY_SYSTEMS = {
     kidney: "good", skeletal: "good",
   },
 };
-
-const SYSTEM_DEFS = [
-  { key: "hearing", label: "Hear", side: "left", ax: 178, ay: 45, ly: 50 },
-  { key: "mental", label: "Mind", side: "left", ax: 206, ay: 22, ly: 92 },
-  { key: "vision", label: "Vision", side: "right", ax: 192, ay: 38, ly: 32 },
-  { key: "dental", label: "Dental", side: "right", ax: 203, ay: 58, ly: 62 },
-  { key: "cardio", label: "Cardio", side: "right", ax: 188, ay: 95, ly: 94 },
-  { key: "respiration", label: "Respiration", side: "right", ax: 213, ay: 95, ly: 126 },
-  { key: "digestion", label: "Digestion", side: "right", ax: 190, ay: 130, ly: 158 },
-  { key: "liver", label: "Liver", side: "right", ax: 208, ay: 125, ly: 190 },
-  { key: "kidney", label: "Kidney", side: "right", ax: 205, ay: 150, ly: 222 },
-  { key: "skeletal", label: "Skeletal", side: "right", ax: 196, ay: 300, ly: 300 },
-];
 
 // What informed each body-system status: a doctor visit and its outcome, or a report reviewed.
 // Same entry shape ({ type, date, doctor, outcome, report }) is reused for dietitian visits below,
@@ -2857,19 +2845,6 @@ function svgLocalPoint(svg, event) {
   return point.matrixTransform(matrix.inverse());
 }
 
-function nearestBodySystem(point) {
-  let best = null;
-  let bestDist = Infinity;
-  for (const system of SYSTEM_DEFS) {
-    const dist = Math.hypot(point.x - system.ax, point.y - system.ay);
-    if (dist < bestDist) {
-      bestDist = dist;
-      best = system;
-    }
-  }
-  return best ? { system: best, dist: bestDist } : null;
-}
-
 function BodySystemMap({ memberId, onSystemClick }) {
   const statuses = BODY_SYSTEMS[memberId] || {};
   // scoped to this component only \u2014 doesn't touch the global STATUS_* maps used for risk badges elsewhere
@@ -2878,11 +2853,17 @@ function BodySystemMap({ memberId, onSystemClick }) {
   const BODY_STATUS_LABEL = { ...STATUS_LABEL, "no-data": "No data" };
   const W = 400;
   const H = 340;
-  const rightBoxX = 300;
-  const rightBoxW = 96;
-  const leftBoxX = 6;
-  const leftBoxW = 90;
-  const boxH = 24;
+  const { rightBoxX, rightBoxW, leftBoxX, leftBoxW, boxH } = BODY_MAP_LAYOUT;
+  const openAtPoint = (event) => {
+    const svg = event.currentTarget.ownerSVGElement;
+    const point = svg ? svgLocalPoint(svg, event) : null;
+    const hit = point ? bodyMapHit(point) : null;
+    if (!hit) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const button = svg.querySelector(`button[aria-label="${hit.system.label}"]`);
+    onSystemClick(hit.system.key, button instanceof HTMLElement ? button : null);
+  };
 
   return (
     <div className="rounded-2xl p-3 pt-4" style={{ background: C.surface, border: `1px solid ${C.borderSoft}` }}>
@@ -2904,14 +2885,14 @@ function BodySystemMap({ memberId, onSystemClick }) {
           const color = BODY_STATUS_COLOR[status];
           const boxX = s.side === "right" ? rightBoxX : leftBoxX;
           const boxW = s.side === "right" ? rightBoxW : leftBoxW;
-          const lineEndX = s.side === "right" ? boxX : boxX + boxW;
+          const segment = connectorSegment(s);
           return (
             <g key={s.key}>
               <line
-                x1={s.ax}
-                y1={s.ay}
-                x2={lineEndX}
-                y2={s.ly + boxH / 2}
+                x1={segment.x1}
+                y1={segment.y1}
+                x2={segment.x2}
+                y2={segment.y2}
                 stroke={color}
                 strokeWidth="1.3"
                 strokeDasharray="3 3"
@@ -2963,29 +2944,18 @@ function BodySystemMap({ memberId, onSystemClick }) {
           );
         })}
         {onSystemClick && SYSTEM_DEFS.map((s) => {
-          const boxX = s.side === "right" ? rightBoxX : leftBoxX;
-          const boxW = s.side === "right" ? rightBoxW : leftBoxW;
-          const lineEndX = s.side === "right" ? boxX : boxX + boxW;
+          const segment = connectorSegment(s);
           return (
             <line
               key={`connector-${s.key}`}
-              x1={s.ax}
-              y1={s.ay}
-              x2={lineEndX}
-              y2={s.ly + boxH / 2}
+              x1={segment.x1}
+              y1={segment.y1}
+              x2={segment.x2}
+              y2={segment.y2}
               stroke="transparent"
               strokeWidth="14"
               style={{ cursor: "pointer" }}
-              onClick={(event) => {
-                const svg = event.currentTarget.ownerSVGElement;
-                const point = svg ? svgLocalPoint(svg, event) : null;
-                const nearest = point ? nearestBodySystem(point) : null;
-                if (nearest && nearest.dist <= 12 && nearest.system.key !== s.key) return;
-                event.preventDefault();
-                event.stopPropagation();
-                const button = svg?.querySelector(`button[aria-label="${s.label}"]`);
-                onSystemClick(s.key, button instanceof HTMLElement ? button : null);
-              }}
+              onClick={openAtPoint}
             />
           );
         })}
@@ -2997,16 +2967,7 @@ function BodySystemMap({ memberId, onSystemClick }) {
             r="12"
             fill="transparent"
             style={{ cursor: "pointer" }}
-            onClick={(event) => {
-              const svg = event.currentTarget.ownerSVGElement;
-              const point = svg ? svgLocalPoint(svg, event) : null;
-              const nearest = point ? nearestBodySystem(point) : null;
-              const chosen = nearest && nearest.dist <= 12 ? nearest.system : s;
-              event.preventDefault();
-              event.stopPropagation();
-              const button = svg?.querySelector(`button[aria-label="${chosen.label}"]`);
-              onSystemClick(chosen.key, button instanceof HTMLElement ? button : null);
-            }}
+            onClick={openAtPoint}
           />
         ))}
       </svg>
