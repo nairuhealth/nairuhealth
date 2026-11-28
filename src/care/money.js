@@ -30,12 +30,15 @@ export function quoteVisit(lines, taxBasisPoints = GST_BASIS_POINTS) {
   }
   assertWholePaise(subtotalPaise, "subtotal");
   const product = subtotalPaise * taxBasisPoints;
+  if (!Number.isSafeInteger(product)) {
+    throw new TypeError("tax computation is out of range");
+  }
   const taxPaise = Math.floor((product + 5000) / 10000);
-  return {
-    subtotalPaise,
-    taxPaise,
-    totalPaise: subtotalPaise + taxPaise,
-  };
+  const totalPaise = subtotalPaise + taxPaise;
+  if (!Number.isSafeInteger(taxPaise) || !Number.isSafeInteger(totalPaise)) {
+    throw new TypeError("total is out of range");
+  }
+  return { subtotalPaise, taxPaise, totalPaise };
 }
 
 export function daysOfSupply(quantity, perDay) {
