@@ -59,6 +59,7 @@ describe("care ledger", () => {
   it("does not divide supply by a zero daily rate", () => {
     expect(daysOfSupply(30, 0)).toBeNull();
     expect(daysOfSupply(30, -1)).toBeNull();
+    expect(daysOfSupply(30, 1e-308)).toBeNull();
     expect(daysOfSupply(30, 2)).toBe(15);
   });
 
