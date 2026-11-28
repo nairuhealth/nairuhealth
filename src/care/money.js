@@ -41,10 +41,14 @@ export function quoteVisit(lines, taxBasisPoints = GST_BASIS_POINTS) {
   return { subtotalPaise, taxPaise, totalPaise };
 }
 
+const MIN_PER_DAY = 1e-6;
+
 export function daysOfSupply(quantity, perDay) {
   if (!Number.isFinite(quantity) || quantity < 0) return null;
-  if (!Number.isFinite(perDay) || perDay <= 0) return null;
-  return quantity / perDay;
+  if (!Number.isFinite(perDay) || perDay < MIN_PER_DAY) return null;
+  const days = quantity / perDay;
+  if (!Number.isFinite(days)) return null;
+  return days;
 }
 
 export function visitsInRange(visits, startIso, endIso) {
