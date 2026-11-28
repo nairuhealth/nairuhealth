@@ -1761,7 +1761,7 @@ function HighAlertsModal({ onClose }) {
   );
 }
 
-function HomeScreen({ goMember, goActivity, goCarePlans, goCommunity, goSurgical, goChat, goShareParents, showHighAlerts, setShowHighAlerts, showDailyTip, setShowDailyTip, setDailyTipSeen, setAlertsSeen, todaysTip }) {
+function HomeScreen({ goMember, goActivity, goCarePlans, goCommunity, goSurgical, goChat, goShareParents, showHighAlerts, setShowHighAlerts, showDailyTip, setShowDailyTip, setDailyTipSeen, setAlertsSeen, blockTimedSheets, todaysTip }) {
   const [tasks, setTasks] = useState(buildInitialTasks);
   const [taskViewOpen, setTaskViewOpen] = useState({ today: true, pending: false });
   const [attentionOpen, setAttentionOpen] = useState({ high: true, medium: false, low: false });
@@ -2231,7 +2231,7 @@ function HomeScreen({ goMember, goActivity, goCarePlans, goCommunity, goSurgical
         <ChevronRight size={14} color={C.textFaint} />
       </button>
 
-      {showDailyTip && !showHighAlerts && (
+      {showDailyTip && !showHighAlerts && !blockTimedSheets && (
         <DailyTipModal
           tip={todaysTip}
           onClose={() => {
@@ -2240,7 +2240,7 @@ function HomeScreen({ goMember, goActivity, goCarePlans, goCommunity, goSurgical
           }}
         />
       )}
-      {showHighAlerts && <HighAlertsModal onClose={() => { setShowHighAlerts(false); setAlertsSeen(true); }} />}
+      {showHighAlerts && !blockTimedSheets && <HighAlertsModal onClose={() => { setShowHighAlerts(false); setAlertsSeen(true); }} />}
     </div>
   );
 }
@@ -6278,9 +6278,16 @@ function VoiceModal({ onClose }) {
     <div className="absolute inset-0 z-30 flex items-end overflow-hidden" style={{ background: "rgba(6,9,20,0.72)" }} onClick={onClose}>
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full rounded-t-3xl px-5 pt-4 pb-8 overflow-y-auto min-h-0"
-        style={{ background: C.surfaceAlt, borderTop: `1px solid ${C.border}`, maxHeight: "100%" }}
+        className="grid w-full min-h-0 rounded-t-3xl"
+        style={{
+          background: C.surfaceAlt,
+          borderTop: `1px solid ${C.border}`,
+          maxHeight: "100%",
+          overflow: "hidden",
+          gridTemplateRows: "minmax(0, 1fr) auto",
+        }}
       >
+        <div className="min-h-0 overflow-y-auto px-5 pt-4">
         <div className="w-9 h-1 rounded-full mx-auto mb-4" style={{ background: C.borderSoft }} />
         {phase === "listening" ? (
           <div className="flex flex-col items-center gap-4 py-6">
@@ -6405,14 +6412,17 @@ function VoiceModal({ onClose }) {
             )}
           </div>
         )}
+        </div>
+        <div className="px-5 pb-8 pt-3">
         <button
           type="button"
           onClick={onClose}
-          className="mt-4 w-full rounded-xl py-2.5 text-sm font-medium"
+          className="w-full rounded-xl py-2.5 text-sm font-medium"
           style={{ background: C.marigold, color: C.bg, fontFamily: FONT_BODY }}
         >
           {phase === "listening" ? "Cancel" : "Done"}
         </button>
+        </div>
       </div>
     </div>
     </FrameLayer>
@@ -6465,6 +6475,19 @@ export default function App() {
   const [scrollGeneration, setScrollGeneration] = useState(0);
   const [member, setMember] = useState(null);
   const [voiceOpen, setVoiceOpen] = useState(false);
+  const userDialogRef = useRef(0);
+  const [userDialogs, setUserDialogs] = useState(0);
+  const openVoice = () => {
+    if (voiceOpen || userDialogRef.current > 0) return;
+    userDialogRef.current = 1;
+    setUserDialogs(1);
+    setVoiceOpen(true);
+  };
+  const closeVoice = () => {
+    userDialogRef.current = 0;
+    setUserDialogs(0);
+    setVoiceOpen(false);
+  };
   const [activityOpen, setActivityOpen] = useState(false);
   const [expensesOpen, setExpensesOpen] = useState(false);
   const [discoverOpen, setDiscoverOpen] = useState(false);
@@ -6485,6 +6508,9 @@ export default function App() {
   const [dailyTipSeen, setDailyTipSeen] = useState(false);
   const [alertsSeen, setAlertsSeen] = useState(false);
   const [sheetCount, setSheetCount] = useState(0);
+  const [tipDue, setTipDue] = useState(false);
+  const [alertsDue, setAlertsDue] = useState(false);
+  const blockTimedSheets = voiceOpen || userDialogs > 0;
   const todaysTip = getTodaysTip();
 
   useEffect(() => {
@@ -6494,22 +6520,26 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (showWelcome || showDailyTip || showHighAlerts || dailyTipSeen || sheetCount > 0) return;
-    const t = setTimeout(() => {
-      if (openSheetCount > 0) return;
-      setShowDailyTip(true);
-    }, 500);
+    if (showWelcome || showDailyTip || dailyTipSeen || tipDue || blockTimedSheets || sheetCount > 0) return;
+    const t = setTimeout(() => setTipDue(true), 500);
     return () => clearTimeout(t);
-  }, [showWelcome, showDailyTip, showHighAlerts, dailyTipSeen, sheetCount]);
+  }, [showWelcome, showDailyTip, dailyTipSeen, tipDue, blockTimedSheets, sheetCount]);
+
+  useLayoutEffect(() => {
+    if (!tipDue || showDailyTip || dailyTipSeen || showWelcome || voiceOpen || userDialogRef.current > 0 || openSheetCount > 0) return;
+    setShowDailyTip(true);
+  }, [tipDue, showDailyTip, dailyTipSeen, showWelcome, voiceOpen, userDialogs, sheetCount]);
 
   useEffect(() => {
-    if (!dailyTipSeen || alertsSeen || showDailyTip || showHighAlerts || sheetCount > 0 || PENDING_ACTIONS.high.length === 0) return;
-    const t = setTimeout(() => {
-      if (openSheetCount > 0) return;
-      setShowHighAlerts(true);
-    }, 400);
+    if (!dailyTipSeen || alertsSeen || showDailyTip || showHighAlerts || alertsDue || blockTimedSheets || sheetCount > 0 || PENDING_ACTIONS.high.length === 0) return;
+    const t = setTimeout(() => setAlertsDue(true), 400);
     return () => clearTimeout(t);
-  }, [dailyTipSeen, alertsSeen, showDailyTip, showHighAlerts, sheetCount]);
+  }, [dailyTipSeen, alertsSeen, showDailyTip, showHighAlerts, alertsDue, blockTimedSheets, sheetCount]);
+
+  useLayoutEffect(() => {
+    if (!alertsDue || showHighAlerts || alertsSeen || showDailyTip || voiceOpen || userDialogRef.current > 0 || openSheetCount > 0 || PENDING_ACTIONS.high.length === 0) return;
+    setShowHighAlerts(true);
+  }, [alertsDue, showHighAlerts, alertsSeen, showDailyTip, voiceOpen, userDialogs, sheetCount]);
 
   const goMember = (m) => {
     setActivityOpen(false);
@@ -6651,6 +6681,7 @@ export default function App() {
                   setShowDailyTip={setShowDailyTip}
                   setDailyTipSeen={setDailyTipSeen}
                   setAlertsSeen={setAlertsSeen}
+                  blockTimedSheets={blockTimedSheets}
                   todaysTip={todaysTip}
                 />
               ) : tab === "family" ? (
@@ -6681,7 +6712,7 @@ export default function App() {
             </div>
             <div className="relative shrink-0">
               <button
-                onClick={() => setVoiceOpen(true)}
+                onClick={openVoice}
                 className="absolute flex items-center justify-center shadow-lg active:scale-95 transition-transform"
                 style={{ width: 54, height: 54, right: 16, bottom: "calc(100% + 16px)", borderRadius: 27, background: C.marigold, zIndex: 5 }}
                 aria-label="Voice assistant"
@@ -6691,7 +6722,7 @@ export default function App() {
               </button>
               <BottomNav tab={tab} setTab={goTab} />
             </div>
-            {voiceOpen && <VoiceModal onClose={() => setVoiceOpen(false)} />}
+            {voiceOpen && <VoiceModal onClose={closeVoice} />}
           </div>
         )}
         <div id="nh-modal-root" className="absolute inset-0" style={{ zIndex: 60, pointerEvents: "none" }} />
