@@ -4,7 +4,7 @@ import { MEMBERS, SAMPLE_VISITS, medicationFor, panelBySku } from "./care/catalo
 import { quoteVisit, shareBill, visitsInRange } from "./care/money.js";
 import { loadVisitDetail } from "./care/store.js";
 import { interpretSaveResult, submitQuote } from "./care/client.js";
-import { fullSupplyDays, overlappingPairs, refillPlan } from "./care/supply.js";
+import { fullSupplyDays, overlappingPairs, refillPlan, rememberSaveRequest } from "./care/supply.js";
 
 const TEAL = "#0E9488";
 const TEXT = "#1C2333";
@@ -31,6 +31,7 @@ export default function CareLedgerScreen({ onBack }) {
   const [saving, setSaving] = useState(false);
   const [accessCode, setAccessCode] = useState("");
   const savingRef = useRef(false);
+  const saveRequestRef = useRef(null);
   const memberIdRef = useRef(memberId);
   memberIdRef.current = memberId;
 
@@ -57,6 +58,9 @@ export default function CareLedgerScreen({ onBack }) {
   const onSave = async () => {
     if (savingRef.current) return;
     const requestedMemberId = member.id;
+    const quoteKey = `${requestedMemberId}|${lines.map((line) => `${line.sku}:${line.quantity}`).join(",")}|${visit?.note || ""}`;
+    const request = rememberSaveRequest(saveRequestRef.current, quoteKey, null);
+    saveRequestRef.current = request;
     savingRef.current = true;
     setSaving(true);
     setSaveError(null);
@@ -65,11 +69,13 @@ export default function CareLedgerScreen({ onBack }) {
         memberId: requestedMemberId,
         note: visit?.note || "",
         lines: lines.map((line) => ({ sku: line.sku, quantity: line.quantity })),
-        clientRequestId: `${requestedMemberId}-${Date.now()}`,
+        clientRequestId: request.id,
         accessCode,
       });
       if (memberIdRef.current !== requestedMemberId) return;
       const outcome = interpretSaveResult(result);
+      const settled = result.status === 502 || result.status === 503 ? "unknown" : (outcome.ok ? "accepted" : "rejected");
+      saveRequestRef.current = rememberSaveRequest(request, quoteKey, settled);
       if (outcome.ok) {
         setSaved({ body: { id: outcome.id } });
         setSaveError(null);
@@ -78,6 +84,7 @@ export default function CareLedgerScreen({ onBack }) {
         setSaveError(outcome.message);
       }
     } catch {
+      saveRequestRef.current = rememberSaveRequest(request, quoteKey, "unknown");
       if (memberIdRef.current !== requestedMemberId) return;
       setSaved(null);
       setSaveError("The quote was not saved");
