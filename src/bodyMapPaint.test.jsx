@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { act } from "react-dom/test-utils";
 import { JSDOM } from "jsdom";
 import { BodySystemMap, MEMBERS, MemberDetail } from "./App.jsx";
-import { SYSTEM_DEFS, VISIBLE_MARKER_RADIUS, closestOnSegment, connectorSegment } from "./bodyMapHit.js";
+import { BODY_MAP_LAYOUT, SYSTEM_DEFS, VISIBLE_MARKER_RADIUS, closestOnSegment, connectorSegment } from "./bodyMapHit.js";
 
 const CROSSING = { x: 176.8, y: 43.8 };
 
@@ -164,13 +164,40 @@ test("a map narrower than 400 pixels keeps diagram hits and the list opens Visio
   });
   assert.equal(opened[0]?.key, "hearing");
   assert.equal(svg.contains(opened[0]?.opener), false);
-  assert.equal(opened[0]?.opener?.getAttribute("aria-label"), "Hear");
-  const vision = listButtons.find((button) => button.getAttribute("aria-label") === "Vision");
+  assert.equal(opened[0]?.opener?.getAttribute("data-system-key"), "hearing");
+  assert.equal(opened[0]?.opener?.getAttribute("aria-label"), "Hear, Good");
+  const vision = listButtons.find((button) => button.getAttribute("data-system-key") === "vision");
   assert.ok(vision, "expected the Vision list button");
+  assert.equal(vision.getAttribute("aria-label"), "Vision, Needs attention");
+  assert.match(vision.textContent, /Needs attention/);
+  const visionName = [...svg.querySelectorAll("text")].find((node) => node.textContent === "Vision");
+  const visionGroup = visionName?.parentElement;
+  const visionPill = visionGroup?.querySelector("rect");
+  const visionStatus = [...(visionGroup?.querySelectorAll("text") || [])].find((node) => node.textContent === "Needs attention");
+  assert.equal(visionGroup?.getAttribute("aria-hidden"), "true");
+  assert.ok(visionPill, "expected the Vision label on the map");
+  assert.ok(visionStatus, "expected the Vision status on the map");
+  assert.ok(contrast(visionName.getAttribute("fill"), visionPill.getAttribute("fill")) >= 4.5);
+  assert.ok(contrast(visionStatus.getAttribute("fill"), visionPill.getAttribute("fill")) >= 4.5);
+  const visionCenter = {
+    x: BODY_MAP_LAYOUT.rightBoxX + BODY_MAP_LAYOUT.rightBoxW / 2,
+    y: SYSTEM_DEFS.find((system) => system.key === "vision").ly + BODY_MAP_LAYOUT.boxH / 2,
+  };
+  await act(async () => {
+    visionPill.dispatchEvent(new window.MouseEvent("click", {
+      bubbles: true,
+      cancelable: true,
+      clientX: visionCenter.x,
+      clientY: visionCenter.y,
+    }));
+  });
+  assert.equal(opened[1]?.key, "vision");
+  assert.equal(opened[1]?.opener?.getAttribute("data-system-key"), "vision");
+  assert.equal(svg.contains(opened[1]?.opener), false);
   await act(async () => {
     vision.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
   });
-  assert.equal(opened[1]?.key, "vision");
+  assert.equal(opened[2]?.key, "vision");
   for (const button of listButtons) {
     const accent = button.querySelector("[aria-hidden='true']");
     assert.ok(accent, "each system keeps its status color as an accent");
@@ -264,7 +291,7 @@ test("closing a system after the map layout changes focuses the matching button"
   });
   const active = document.activeElement;
   assert.equal(active?.getAttribute("data-system-key"), "vision");
-  assert.equal(active?.getAttribute("aria-label"), "Vision");
+  assert.equal(active?.getAttribute("aria-label"), "Vision, Needs attention");
   assert.equal(svg.contains(active), false);
 
   await act(async () => {

@@ -1511,21 +1511,24 @@ function revealControl(el) {
   else if (box.bottom > view.bottom - bottomClearance) scroller.scrollTop += box.bottom - (view.bottom - bottomClearance);
 }
 
-function focusReturnTarget(target) {
+function currentSystemButton(systemKey) {
+  if (!systemKey) return null;
+  return [...document.querySelectorAll(`button[data-system-key="${systemKey}"]`)].find(
+    (el) => el instanceof HTMLElement && !el.closest("[role='dialog']"),
+  ) || null;
+}
+
+function focusReturnTarget(target, systemKey) {
   const place = (el) => {
     if (el.tabIndex < 0) el.tabIndex = -1;
     el.focus({ preventScroll: true });
     revealControl(el);
   };
-  const systemKey = target instanceof HTMLElement ? target.getAttribute("data-system-key") : "";
-  if (systemKey) {
-    const current = [...document.querySelectorAll(`[data-system-key="${systemKey}"]`)].find(
-      (el) => el instanceof HTMLElement && !el.closest("[role='dialog']"),
-    );
-    if (current) {
-      place(current);
-      return;
-    }
+  const key = systemKey || (target instanceof HTMLElement ? target.getAttribute("data-system-key") : "");
+  const current = currentSystemButton(key);
+  if (current) {
+    place(current);
+    return;
   }
   if (target instanceof HTMLElement && target.isConnected) {
     place(target);
@@ -1560,13 +1563,15 @@ function sheetFocusable(node) {
   );
 }
 
-function FrameLayer({ label, onClose, returnFocus, restoreFocusRef, children }) {
+function FrameLayer({ label, onClose, returnFocus, returnSystemKey, restoreFocusRef, children }) {
   const root = typeof document !== "undefined" ? document.getElementById("nh-modal-root") : null;
   const layerRef = useRef(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const returnFocusRef = useRef(returnFocus || null);
   if (returnFocus instanceof HTMLElement) returnFocusRef.current = returnFocus;
+  const returnSystemKeyRef = useRef(returnSystemKey || "");
+  returnSystemKeyRef.current = returnSystemKey || "";
   const restoreFocusRefRef = useRef(restoreFocusRef);
   restoreFocusRefRef.current = restoreFocusRef;
 
@@ -1660,7 +1665,7 @@ function FrameLayer({ label, onClose, returnFocus, restoreFocusRef, children }) 
         });
       }
       const shouldRestore = restoreFocusRefRef.current ? restoreFocusRefRef.current.current : true;
-      if (shouldRestore) focusReturnTarget(trigger);
+      if (shouldRestore) focusReturnTarget(trigger, returnSystemKeyRef.current);
     };
   }, []);
 
@@ -2891,12 +2896,21 @@ export function BodySystemMap({ memberId, onSystemClick }) {
     if (!hit) return;
     event.preventDefault();
     event.stopPropagation();
-    const listButton = [...svg.parentElement.querySelectorAll("button.body-system-label")].find(
-      (el) => !svg.contains(el) && el.getAttribute("aria-label") === hit.system.label,
+    const listButton = [...svg.parentElement.querySelectorAll("button[data-system-key]")].find(
+      (el) => !svg.contains(el) && el.getAttribute("data-system-key") === hit.system.key,
     );
-    const mapButton = svg.querySelector(`button[aria-label="${hit.system.label}"]`);
+    const mapButton = svg.querySelector(`button[data-system-key="${hit.system.key}"]`);
     const button = compact && listButton instanceof HTMLElement ? listButton : mapButton;
     onSystemClick(hit.system.key, button instanceof HTMLElement ? button : null);
+  };
+  const openFromLabel = (system) => (event) => {
+    const svg = event.currentTarget.ownerSVGElement;
+    const listButton = svg
+      ? [...svg.parentElement.querySelectorAll("button[data-system-key]")].find(
+        (el) => !svg.contains(el) && el.getAttribute("data-system-key") === system.key,
+      )
+      : null;
+    onSystemClick(system.key, listButton instanceof HTMLElement ? listButton : null);
   };
 
   return (
@@ -2949,7 +2963,7 @@ export function BodySystemMap({ memberId, onSystemClick }) {
                   <button
                     type="button"
                     className="body-system-label"
-                    aria-label={s.label}
+                    aria-label={`${s.label}, ${BODY_STATUS_LABEL[status]}`}
                     data-system-key={s.key}
                     onClick={(event) => onSystemClick(s.key, event.currentTarget)}
                     style={{
@@ -2961,32 +2975,47 @@ export function BodySystemMap({ memberId, onSystemClick }) {
                       border: `1px solid ${color}`,
                       background: BODY_STATUS_DIM[status],
                       color: C.text,
-                      fontSize: 10.5,
+                      fontSize: 9,
                       fontWeight: 600,
                       fontFamily: FONT_BODY,
-                      lineHeight: `${boxH}px`,
+                      lineHeight: 1.05,
                       cursor: "pointer",
                     }}
                   >
-                    <span aria-hidden="true" style={{ display: "inline-block", width: 6, height: 6, marginRight: 4, borderRadius: 999, background: color, verticalAlign: "middle" }} />
-                    {s.label}
+                    <span style={{ display: "block" }}>{s.label}</span>
+                    <span style={{ display: "block", fontSize: 7.5, fontWeight: 500 }}>{BODY_STATUS_LABEL[status]}</span>
                   </button>
                 </foreignObject>
               ) : (
-                <>
+                <g
+                  aria-hidden={compact && interactive ? "true" : undefined}
+                  onClick={compact && interactive ? openFromLabel(s) : undefined}
+                  style={compact && interactive ? { cursor: "pointer" } : undefined}
+                >
                   <rect x={boxX} y={s.ly} width={boxW} height={boxH} rx="8" fill={BODY_STATUS_DIM[status]} stroke={color} strokeWidth="1" strokeOpacity="0.3" />
                   <text
                     x={boxX + boxW / 2}
-                    y={s.ly + boxH / 2 + 4}
+                    y={s.ly + 11}
                     textAnchor="middle"
-                    fontSize="10.5"
+                    fontSize="9"
                     fontWeight="600"
                     fontFamily={FONT_BODY}
-                    fill={color}
+                    fill={C.text}
                   >
                     {s.label}
                   </text>
-                </>
+                  <text
+                    x={boxX + boxW / 2}
+                    y={s.ly + 20}
+                    textAnchor="middle"
+                    fontSize="7.5"
+                    fontWeight="500"
+                    fontFamily={FONT_BODY}
+                    fill={C.text}
+                  >
+                    {BODY_STATUS_LABEL[status]}
+                  </text>
+                </g>
               )}
             </g>
           );
@@ -3033,7 +3062,7 @@ export function BodySystemMap({ memberId, onSystemClick }) {
                 key={s.key}
                 type="button"
                 className="body-system-label"
-                aria-label={s.label}
+                aria-label={`${s.label}, ${BODY_STATUS_LABEL[status]}`}
                 data-system-key={s.key}
                 onClick={(event) => onSystemClick(s.key, event.currentTarget)}
                 style={{
@@ -3049,10 +3078,17 @@ export function BodySystemMap({ memberId, onSystemClick }) {
                   fontWeight: 600,
                   fontFamily: FONT_BODY,
                   cursor: "pointer",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                  textAlign: "left",
                 }}
               >
-                <span aria-hidden="true" style={{ display: "inline-block", width: 8, height: 8, marginRight: 6, borderRadius: 999, background: color, verticalAlign: "middle" }} />
-                {s.label}
+                <span aria-hidden="true" style={{ display: "inline-block", width: 8, height: 8, borderRadius: 999, background: color, flex: "0 0 auto" }} />
+                <span>
+                  <span style={{ display: "block" }}>{s.label}</span>
+                  <span style={{ display: "block", fontSize: 11, fontWeight: 500 }}>{BODY_STATUS_LABEL[status]}</span>
+                </span>
               </button>
             );
           })}
@@ -3291,7 +3327,7 @@ function BodySystemDetail({ member, systemKey, onClose, returnFocus }) {
   const entries = (SYSTEM_VISIT_LOG[member.id] || {})[systemKey];
 
   return (
-    <FrameLayer label={`${def?.label || "Body system"} for ${member.name}`} onClose={onClose} returnFocus={returnFocus}>
+    <FrameLayer label={`${def?.label || "Body system"} for ${member.name}`} onClose={onClose} returnFocus={returnFocus} returnSystemKey={systemKey}>
     <div
       className="nh-modal-backdrop absolute inset-0 z-40 flex flex-col justify-end overflow-hidden"
       style={{ background: "rgba(6,9,20,0.6)" }}
