@@ -40,11 +40,15 @@ export async function submitQuote(quote) {
     }
   }
 
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
   let response;
+  let body;
   try {
     response = await fetch("/api/care/invoices", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      signal: controller.signal,
       body: JSON.stringify({
         memberId: quote.memberId,
         note: quote.note ?? "",
@@ -53,18 +57,20 @@ export async function submitQuote(quote) {
         accessCode: quote.accessCode ?? "",
       }),
     });
-  } catch {
-    return { status: 503, body: { message: "The invoice service could not be reached" } };
-  }
-
-  let body;
-  try {
     body = await response.json();
-  } catch {
-    return {
-      status: response.ok ? 502 : response.status,
-      body: { message: "Invoice service returned an unreadable response" },
-    };
+  } catch (error) {
+    if (error?.name === "AbortError") {
+      return { status: 503, body: { message: "The invoice service did not respond in time. You can try again." } };
+    }
+    if (response) {
+      return {
+        status: response.ok ? 502 : response.status,
+        body: { message: "Invoice service returned an unreadable response" },
+      };
+    }
+    return { status: 503, body: { message: "The invoice service could not be reached" } };
+  } finally {
+    clearTimeout(timer);
   }
 
   if (!response.ok) {

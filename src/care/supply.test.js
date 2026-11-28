@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { interpretSaveResult } from "./client.js";
-import { fullSupplyDays, overlappingPairs, refillPlan, rememberSaveRequest, resetSaveRequests, saveOutcome } from "./supply.js";
+import { clearSavedQuote, fullSupplyDays, overlappingPairs, refillPlan, rememberReceipt, rememberSaveRequest, resetSaveRequests, savedReceipt, saveOutcome } from "./supply.js";
 
 describe("refill planning", () => {
   it("counts each close draw once", () => {
@@ -46,6 +46,23 @@ describe("refill planning", () => {
     const again = rememberSaveRequest("m_yathi|vitd", null);
     expect(again.id).not.toBe(first.id);
     expect(store.get("care-ledger-pending-saves")).toContain(again.id);
+    vi.unstubAllGlobals();
+  });
+
+  it("keeps a confirmed receipt until the user asks for another invoice", () => {
+    const store = new Map();
+    vi.stubGlobal("sessionStorage", {
+      getItem: (key) => store.get(key) ?? null,
+      setItem: (key, value) => store.set(key, value),
+      removeItem: (key) => store.delete(key),
+    });
+    resetSaveRequests();
+    rememberReceipt("quote", { invoiceId: "inv_1", amount: 100, requestId: "req-1" });
+    expect(savedReceipt("quote")).toEqual({ invoiceId: "inv_1", amount: 100, requestId: "req-1" });
+    expect(rememberSaveRequest("quote", null).id).toBe("req-1");
+    clearSavedQuote("quote");
+    expect(savedReceipt("quote")).toBeNull();
+    expect(rememberSaveRequest("quote", null).id).not.toBe("req-1");
     vi.unstubAllGlobals();
   });
 });

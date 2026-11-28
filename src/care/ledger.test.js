@@ -306,6 +306,23 @@ describe("care ledger", () => {
     expect(result.body).toEqual({ message: "unavailable" });
   });
 
+  it("stops waiting when the invoice service does not answer", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", (_url, init) => new Promise((_resolve, reject) => {
+      init.signal.addEventListener("abort", () => {
+        const error = new Error("aborted");
+        error.name = "AbortError";
+        reject(error);
+      });
+    }));
+    const pending = submitQuote({ memberId: "m_yathi", lines, clientRequestId: "slow" });
+    await vi.advanceTimersByTimeAsync(15000);
+    const result = await pending;
+    expect(result.status).toBe(503);
+    expect(result.body.message).toBe("The invoice service did not respond in time. You can try again.");
+    vi.useRealTimers();
+  });
+
   it("rejects a quote without a member", async () => {
     const result = await submitQuote({ memberId: "", lines });
     expect(result.status).toBe(400);

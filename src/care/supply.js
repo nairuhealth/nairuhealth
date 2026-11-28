@@ -17,7 +17,9 @@ export function refillPlan(medicine) {
 }
 
 const SAVE_REQUESTS_KEY = "care-ledger-pending-saves";
+const SAVE_RECEIPTS_KEY = "care-ledger-receipts";
 const pendingSaves = new Map();
+const savedReceipts = new Map();
 
 function readStoredRequests() {
   try {
@@ -37,13 +39,53 @@ function writeStoredRequests() {
   try {
     if (typeof sessionStorage === "undefined") return;
     sessionStorage.setItem(SAVE_REQUESTS_KEY, JSON.stringify(Object.fromEntries(pendingSaves)));
+    sessionStorage.setItem(SAVE_RECEIPTS_KEY, JSON.stringify(Object.fromEntries(savedReceipts)));
   } catch {
     /* ignore private mode or a full store */
   }
 }
 
+function readStoredReceipts() {
+  try {
+    if (typeof sessionStorage === "undefined") return;
+    const raw = sessionStorage.getItem(SAVE_RECEIPTS_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    for (const [key, receipt] of Object.entries(parsed)) {
+      if (receipt && typeof receipt.invoiceId === "string" && Number.isSafeInteger(receipt.amount)) {
+        savedReceipts.set(key, receipt);
+      }
+    }
+  } catch {
+    /* ignore unreadable storage */
+  }
+}
+
 export function resetSaveRequests() {
   pendingSaves.clear();
+  savedReceipts.clear();
+  writeStoredRequests();
+}
+
+export function savedReceipt(quoteKey) {
+  readStoredReceipts();
+  return savedReceipts.get(quoteKey) || null;
+}
+
+export function rememberReceipt(quoteKey, receipt) {
+  readStoredRequests();
+  readStoredReceipts();
+  savedReceipts.set(quoteKey, receipt);
+  if (receipt.requestId) pendingSaves.set(quoteKey, receipt.requestId);
+  writeStoredRequests();
+  return receipt;
+}
+
+export function clearSavedQuote(quoteKey) {
+  readStoredRequests();
+  readStoredReceipts();
+  savedReceipts.delete(quoteKey);
+  pendingSaves.delete(quoteKey);
   writeStoredRequests();
 }
 

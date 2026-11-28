@@ -4,7 +4,7 @@ import { MEMBERS, SAMPLE_VISITS, medicationFor, panelBySku } from "./care/catalo
 import { quoteVisit, shareBill, visitsInRange } from "./care/money.js";
 import { loadVisitDetail } from "./care/store.js";
 import { interpretSaveResult, submitQuote } from "./care/client.js";
-import { fullSupplyDays, overlappingPairs, refillPlan, rememberSaveRequest, saveOutcome } from "./care/supply.js";
+import { clearSavedQuote, fullSupplyDays, overlappingPairs, refillPlan, rememberReceipt, rememberSaveRequest, savedReceipt, saveOutcome } from "./care/supply.js";
 
 const TEAL = "#0E9488";
 const TEXT = "#1C2333";
@@ -43,9 +43,15 @@ export default function CareLedgerScreen({ onBack }) {
     panel: panelBySku(line.sku) || { sku: line.sku, name: line.sku, pricePaise: 0 },
   }));
   const quote = quoteVisit(lines);
+  const quoteKey = `${member.id}|${lines.map((line) => `${line.sku}:${line.quantity}`).join(",")}|${visit?.note || ""}`;
+  const [receiptTick, setReceiptTick] = useState(0);
+  const receipt = savedReceipt(quoteKey);
+  void receiptTick;
   const ranged = visitsInRange(memberVisits, "2026-10-01", "2026-11-02");
   const overlaps = overlappingPairs(memberVisits);
-  const shares = shareBill(quote.totalPaise, MEMBERS);
+  const billPaise = receipt ? receipt.amount : quote.totalPaise;
+  const shares = shareBill(billPaise, MEMBERS);
+  const amountMismatch = receipt != null && receipt.amount !== quote.totalPaise;
   const tabletsPerDay = Number(perDay);
   const medication = medicationFor(member.id, "vitd");
   const supplyDays = medication ? fullSupplyDays(medication.quantity, tabletsPerDay) : null;
@@ -56,8 +62,8 @@ export default function CareLedgerScreen({ onBack }) {
 
   const onSave = async () => {
     if (savingRef.current) return;
+    if (savedReceipt(quoteKey)) return;
     const requestedMemberId = member.id;
-    const quoteKey = `${requestedMemberId}|${lines.map((line) => `${line.sku}:${line.quantity}`).join(",")}|${visit?.note || ""}`;
     let request;
     try {
       request = rememberSaveRequest(quoteKey, null);
@@ -81,9 +87,13 @@ export default function CareLedgerScreen({ onBack }) {
       });
       const outcome = interpretSaveResult(result);
       rememberSaveRequest(quoteKey, saveOutcome(result.status, outcome.ok), request.id);
+      if (outcome.ok) {
+        rememberReceipt(quoteKey, { invoiceId: outcome.id, amount: result.body.amount, requestId: request.id });
+        setReceiptTick((tick) => tick + 1);
+      }
       if (memberIdRef.current !== requestedMemberId) return;
       if (outcome.ok) {
-        setSaved({ body: { id: outcome.id } });
+        setSaved({ body: { id: outcome.id, amount: result.body.amount } });
         setSaveError(null);
       } else {
         setSaved(null);
@@ -201,13 +211,30 @@ export default function CareLedgerScreen({ onBack }) {
       <button
         type="button"
         onClick={onSave}
-        disabled={saving || accessCode.length === 0}
+        disabled={saving || accessCode.length === 0 || receipt != null}
         className="w-full mt-5 rounded-2xl py-3"
         style={{ background: TEAL, color: "#FFFFFF", fontFamily: FONT_BODY, fontSize: 14, fontWeight: 600 }}
       >
         Save quote
       </button>
-      {saved ? (
+      {receipt ? (
+        <div className="mt-3">
+          <p style={{ fontFamily: FONT_BODY, color: TEAL, fontSize: 12.5 }}>Saved invoice {receipt.invoiceId} for {formatRupees(receipt.amount)}.</p>
+          {amountMismatch ? (
+            <p style={{ fontFamily: FONT_BODY, color: DANGER, fontSize: 12.5, marginTop: 4 }}>
+              The stored amount does not match the estimate on this screen. Catalog prices may have changed. The family split uses the stored amount.
+            </p>
+          ) : null}
+          <button
+            type="button"
+            onClick={() => { clearSavedQuote(quoteKey); setSaved(null); setReceiptTick((tick) => tick + 1); }}
+            className="mt-2"
+            style={{ fontFamily: FONT_BODY, color: MUTED, fontSize: 12.5 }}
+          >
+            Save another invoice
+          </button>
+        </div>
+      ) : saved ? (
         <p style={{ fontFamily: FONT_BODY, color: TEAL, fontSize: 12.5, marginTop: 8 }}>Saved quote {saved.body?.id}.</p>
       ) : null}
       {saveError ? (
