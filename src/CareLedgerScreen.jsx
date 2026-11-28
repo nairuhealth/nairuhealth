@@ -4,7 +4,7 @@ import { MEMBERS, SAMPLE_VISITS, medicationFor, panelBySku } from "./care/catalo
 import { quoteVisit, shareBill, visitsInRange } from "./care/money.js";
 import { loadVisitDetail } from "./care/store.js";
 import { interpretSaveResult, submitQuote } from "./care/client.js";
-import { fullSupplyDays, overlappingPairs, refillPlan, rememberSaveRequest } from "./care/supply.js";
+import { fullSupplyDays, overlappingPairs, refillPlan, rememberSaveRequest, saveOutcome } from "./care/supply.js";
 
 const TEAL = "#0E9488";
 const TEXT = "#1C2333";
@@ -31,7 +31,6 @@ export default function CareLedgerScreen({ onBack }) {
   const [saving, setSaving] = useState(false);
   const [accessCode, setAccessCode] = useState("");
   const savingRef = useRef(false);
-  const saveRequestRef = useRef(null);
   const memberIdRef = useRef(memberId);
   memberIdRef.current = memberId;
 
@@ -59,8 +58,16 @@ export default function CareLedgerScreen({ onBack }) {
     if (savingRef.current) return;
     const requestedMemberId = member.id;
     const quoteKey = `${requestedMemberId}|${lines.map((line) => `${line.sku}:${line.quantity}`).join(",")}|${visit?.note || ""}`;
-    const request = rememberSaveRequest(saveRequestRef.current, quoteKey, null);
-    saveRequestRef.current = request;
+    let request;
+    try {
+      request = rememberSaveRequest(quoteKey, null);
+    } catch {
+      setSaved(null);
+      setSaveError("The quote was not saved");
+      savingRef.current = false;
+      setSaving(false);
+      return;
+    }
     savingRef.current = true;
     setSaving(true);
     setSaveError(null);
@@ -72,10 +79,9 @@ export default function CareLedgerScreen({ onBack }) {
         clientRequestId: request.id,
         accessCode,
       });
-      if (memberIdRef.current !== requestedMemberId) return;
       const outcome = interpretSaveResult(result);
-      const settled = result.status === 502 || result.status === 503 ? "unknown" : (outcome.ok ? "accepted" : "rejected");
-      saveRequestRef.current = rememberSaveRequest(request, quoteKey, settled);
+      rememberSaveRequest(quoteKey, saveOutcome(result.status, outcome.ok));
+      if (memberIdRef.current !== requestedMemberId) return;
       if (outcome.ok) {
         setSaved({ body: { id: outcome.id } });
         setSaveError(null);
@@ -84,7 +90,7 @@ export default function CareLedgerScreen({ onBack }) {
         setSaveError(outcome.message);
       }
     } catch {
-      saveRequestRef.current = rememberSaveRequest(request, quoteKey, "unknown");
+      rememberSaveRequest(quoteKey, "unknown");
       if (memberIdRef.current !== requestedMemberId) return;
       setSaved(null);
       setSaveError("The quote was not saved");
