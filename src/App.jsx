@@ -286,10 +286,19 @@ function useCompactBodyMap() {
         scrollTop: scroller ? scroller.scrollTop : 0,
         scrollLeft: scroller ? scroller.scrollLeft : 0,
         scroller,
+        scrolled: false,
         resized: false,
         leftLabel: false,
         activated: false,
       };
+      state.unlistenScroll = () => {};
+      if (scroller) {
+        const onScroll = () => {
+          if (scroller.scrollTop !== state.scrollTop || scroller.scrollLeft !== state.scrollLeft) state.scrolled = true;
+        };
+        scroller.addEventListener("scroll", onScroll);
+        state.unlistenScroll = () => scroller.removeEventListener("scroll", onScroll);
+      }
       const rawSource = direct || event.target;
       state.clickSource = rawSource && typeof rawSource.addEventListener === "function" ? rawSource : target;
       state.mark = () => { state.activated = true; };
@@ -309,9 +318,10 @@ function useCompactBodyMap() {
       const state = labelPresses.get(event.pointerId == null ? "pointer" : event.pointerId);
       if (!state) return;
       labelPresses.delete(event.pointerId == null ? "pointer" : event.pointerId);
+      state.unlistenScroll();
       notePointer(state, event);
       const drop = () => state.target.removeEventListener("click", state.mark);
-      const scrolled = !!state.scroller && (state.scroller.scrollTop !== state.scrollTop || state.scroller.scrollLeft !== state.scrollLeft);
+      const scrolled = state.scrolled || (!!state.scroller && (state.scroller.scrollTop !== state.scrollTop || state.scroller.scrollLeft !== state.scrollLeft));
       const cancelled = event.type === "pointercancel" || event.button !== 0 || event.isPrimary === false || state.leftLabel;
       if (cancelled || scrolled) {
         if (state.leftLabel || scrolled) {
@@ -355,6 +365,7 @@ function useCompactBodyMap() {
     window.addEventListener("pointercancel", finishLabel, true);
     return () => {
       observer?.disconnect();
+      labelPresses.forEach((state) => state.unlistenScroll?.());
       labelPresses.clear();
       map.removeEventListener("pointerdown", onLabelDown);
       window.removeEventListener("pointermove", onLabelMove, true);
@@ -3195,17 +3206,14 @@ export function BodySystemMap({ memberId, onSystemClick }) {
         })}
         {interactive && SYSTEM_DEFS.map((s) => {
           const segment = connectorSegment(s);
-          const dx = segment.x2 - segment.x1;
-          const dy = segment.y2 - segment.y1;
-          const len = Math.hypot(dx, dy);
-          const keep = len > CONNECTOR_HIT_RADIUS ? (len - CONNECTOR_HIT_RADIUS) / len : 1;
           return (
             <line
               key={`connector-${s.key}`}
+              data-connector-key={s.key}
               x1={segment.x1}
               y1={segment.y1}
-              x2={segment.x1 + dx * keep}
-              y2={segment.y1 + dy * keep}
+              x2={segment.x2}
+              y2={segment.y2}
               stroke="transparent"
               strokeWidth={CONNECTOR_HIT_RADIUS * 2}
               strokeLinecap="round"

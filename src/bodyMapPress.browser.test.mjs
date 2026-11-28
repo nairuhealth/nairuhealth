@@ -367,15 +367,58 @@ test("a real pointer press across the map breakpoint opens the system detail", {
       const y = Math.round(box.top + box.height / 2);
       const hit = document.elementFromPoint(x, y);
       if (!hit || hit.closest("button") !== button) return null;
-      return { x, y, right: box.right };
+      let connector = null;
+      for (let dx = 1; dx <= 24; dx += 1) {
+        const probeX = Math.round(box.left - dx);
+        const probe = document.elementFromPoint(probeX, y);
+        const line = probe && probe.closest("line[data-connector-key]");
+        if (line) {
+          connector = { x: probeX, y, key: line.getAttribute("data-connector-key") };
+          break;
+        }
+      }
+      if (!connector) return null;
+      return { x, y, connector };
     })()`), "vision label's connector-facing edge");
+    assert.equal(inner.connector.key, "vision");
     await c("Input.dispatchMouseEvent", { type: "mousePressed", x: inner.x, y: inner.y, button: "left", clickCount: 1 });
-    await c("Input.dispatchMouseEvent", { type: "mouseMoved", x: Math.round(inner.right + 12), y: inner.y, button: "left" });
+    await c("Input.dispatchMouseEvent", { type: "mouseMoved", x: inner.connector.x, y: inner.connector.y, button: "left" });
+    const overConnector = await evaluate(`(() => {
+      const hit = document.elementFromPoint(${inner.connector.x}, ${inner.connector.y});
+      const line = hit && hit.closest("line[data-connector-key]");
+      return line ? line.getAttribute("data-connector-key") : null;
+    })()`);
+    assert.equal(overConnector, "vision", "the pointer leaves the label onto its connector");
     await c("Input.dispatchMouseEvent", { type: "mouseMoved", x: inner.x, y: inner.y, button: "left" });
     await c("Input.dispatchMouseEvent", { type: "mouseReleased", x: inner.x, y: inner.y, button: "left", clickCount: 1 });
     await new Promise((resolve) => setTimeout(resolve, 100));
     const afterInner = await evaluate(`document.querySelector("[role='dialog']") ? "open" : "closed"`);
-    assert.equal(afterInner, "closed", "dragging off the connector-facing edge and back does not open it");
+    assert.equal(afterInner, "closed", "dragging onto the connector and back does not open the label");
+    const liver = await waitFor(async () => evaluate(`(() => {
+      const line = document.querySelector('line[data-connector-key="liver"]');
+      const svg = line && line.ownerSVGElement;
+      if (!svg) return null;
+      svg.scrollIntoView({ block: "center" });
+      const point = svg.createSVGPoint();
+      point.x = 298;
+      point.y = 207.5;
+      const screen = point.matrixTransform(svg.getScreenCTM());
+      if (!screen) return null;
+      const x = Math.round(screen.x);
+      const y = Math.round(screen.y);
+      const hit = document.elementFromPoint(x, y);
+      const target = hit && hit.closest("line[data-connector-key]");
+      if (!target) return null;
+      return { x, y, key: target.getAttribute("data-connector-key") };
+    })()`), "liver connector cap");
+    assert.equal(liver.key, "liver");
+    await c("Input.dispatchMouseEvent", { type: "mousePressed", x: liver.x, y: liver.y, button: "left", clickCount: 1 });
+    await c("Input.dispatchMouseEvent", { type: "mouseReleased", x: liver.x, y: liver.y, button: "left", clickCount: 1 });
+    const liverOpened = await waitFor(async () => evaluate(`(() => {
+      const dialog = document.querySelector("[role='dialog']");
+      return dialog ? dialog.getAttribute("aria-label") : null;
+    })()`), "liver detail from the connector cap");
+    assert.match(liverOpened, /Liver/);
   } finally {
     if (ws && ws.readyState !== WebSocket.CLOSED) ws.close();
     chrome.kill("SIGKILL");
