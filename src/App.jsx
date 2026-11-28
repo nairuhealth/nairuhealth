@@ -458,8 +458,12 @@ function useCompactBodyMap() {
       labelPresses.set(event.pointerId == null ? "pointer" : event.pointerId, state);
     };
     const notePointer = (state, event) => {
-      if (pointerOffset(state, event) <= 1) return;
-      if (outsideLabel(state, event.clientX, event.clientY)) state.leftLabel = true;
+      const samples = typeof event.getCoalescedEvents === "function" ? event.getCoalescedEvents() : null;
+      const points = samples && samples.length ? [...samples, event] : [event];
+      points.forEach((sample) => {
+        if (pointerOffset(state, sample) <= 1) return;
+        if (outsideLabel(state, sample.clientX, sample.clientY)) state.leftLabel = true;
+      });
     };
     const onLabelMove = (event) => {
       const state = labelPresses.get(event.pointerId == null ? "pointer" : event.pointerId);
@@ -497,7 +501,28 @@ function useCompactBodyMap() {
       const view = state.target.ownerDocument?.defaultView;
       const schedule = view?.setTimeout ? view.setTimeout.bind(view) : setTimeout;
       const liveWidth = svg.getBoundingClientRect().width;
-      if (liveWidth > 0 && Math.abs(liveWidth - state.svgWidth) > 1) state.resized = true;
+      const boxNow = state.target.getBoundingClientRect();
+      const labelMovedNow = Math.abs(boxNow.left - state.originLeft) > 1
+        || Math.abs(boxNow.top - state.originTop) > 1
+        || Math.abs(boxNow.width - state.originWidth) > 1
+        || Math.abs(boxNow.height - state.originHeight) > 1;
+      if ((liveWidth > 0 && Math.abs(liveWidth - state.svgWidth) > 1) || labelMovedNow) state.resized = true;
+      if (state.hitLabel && state.resized && labelMovedNow && outsideLabel(state, state.x, state.y)) {
+        const blockOtherClick = (clickEvent) => {
+          if (clickEvent.detail === 0) return;
+          const node = clickEvent.target;
+          const mapTarget = node && typeof node.closest === "function"
+            ? node.closest("line[data-connector-key], circle[data-marker-key], button[data-system-key], g[data-system-key]")
+            : null;
+          if (!mapTarget || !svg.contains(mapTarget)) return;
+          const clickPointer = clickEvent.pointerId;
+          if (clickPointer != null && clickPointer !== 0 && state.pointerId != null && clickPointer !== state.pointerId) return;
+          clickEvent.preventDefault();
+          clickEvent.stopPropagation();
+        };
+        window.addEventListener("click", blockOtherClick, true);
+        setTimeout(() => window.removeEventListener("click", blockOtherClick, true), 0);
+      }
       schedule(() => {
         drop();
         if (!state.hitLabel || state.activated || !state.target.isConnected || !state.resized) return;

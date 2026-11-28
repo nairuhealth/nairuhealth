@@ -385,6 +385,103 @@ test("a press in the empty corner of a rounded label does not open it after a re
   dom.window.close();
 });
 
+test("a height-only resize keeps the press on the original label", async () => {
+  const dom = installDom();
+  let shifted = false;
+  dom.window.SVGElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.tagName.toLowerCase() === "svg") {
+      return { x: 0, y: 0, top: 0, left: 0, right: 480, bottom: 300, width: 480, height: 300, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.tagName === "BUTTON" && this.getAttribute("data-system-key") === "vision") {
+      const top = shifted ? 180 : 40;
+      return { x: 220, y: top, top, left: 220, right: 300, bottom: top + 24, width: 80, height: 24, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(<BodySystemMap memberId="appa" onSystemClick={(key) => opened.push(key)} />);
+  });
+  const svg = document.querySelector("svg");
+  useSvgCoordinates(svg);
+  const vision = document.querySelector('button[data-system-key="vision"]');
+  const liver = document.querySelector('line[data-connector-key="liver"]');
+  const at = (type, x, y) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: x, clientY: y, pointerId: 1, isPrimary: true,
+  });
+  await act(async () => {
+    vision.dispatchEvent(at("pointerdown", 250, 50));
+    shifted = true;
+    dom.window.dispatchEvent(at("pointerup", 250, 50));
+    liver.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, clientX: 213.96, clientY: 138.71,
+    }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.deepEqual(opened, ["vision"], "a taller viewport keeps the press on Vision and ignores the connector that the click reaches");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("a batched drag that leaves a label and returns does not open it", async () => {
+  const dom = installDom();
+  dom.window.SVGElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.tagName.toLowerCase() === "svg") {
+      return { x: 0, y: 0, top: 0, left: 0, right: 480, bottom: 300, width: 480, height: 300, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.tagName === "BUTTON" && this.getAttribute("data-system-key") === "vision") {
+      return { x: 220, y: 40, top: 40, left: 220, right: 300, bottom: 64, width: 80, height: 24, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(<BodySystemMap memberId="appa" onSystemClick={(key) => opened.push(key)} />);
+  });
+  const vision = document.querySelector('button[data-system-key="vision"]');
+  const at = (type, x, y) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: x, clientY: y, pointerId: 1, isPrimary: true,
+  });
+  const batched = at("pointermove", 250, 50);
+  batched.getCoalescedEvents = () => [
+    { clientX: 10, clientY: 10 },
+    { clientX: 250, clientY: 50 },
+  ];
+  await act(async () => {
+    vision.dispatchEvent(at("pointerdown", 250, 50));
+    dom.window.dispatchEvent(batched);
+    dom.window.dispatchEvent(at("pointerup", 250, 50));
+    vision.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, clientX: 250, clientY: 50,
+    }));
+  });
+  assert.deepEqual(opened, [], "a coalesced drag off the label and back does not open it");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("a connector scroll that returns, or a release past the map edge, does not open it", async () => {
   const dom = installDom();
   dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
