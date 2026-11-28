@@ -54,6 +54,8 @@ Saving a quote calls `POST /api/care/invoices`. The route stores the quote in Po
 
 If either variable is missing, the route returns 500 and names the missing setting. A code that does not match the selected member returns 401. Node 22 is required (`engines` and `.nvmrc`).
 
+An earlier draft of this branch kept invoices in a local SQLite file. That file was never deployed, and this version does not read it. Postgres is the first stored ledger, so there are no existing invoice rows to import.
+
 ## Running locally first (optional, but worth doing before deploying)
 
 ```bash
@@ -71,6 +73,4 @@ via a window-width check.
 
 ## Known limitations (by design, not bugs)
 
-This is an illustrative prototype: there is no real backend, authentication, or data
-persistence — everything resets on page reload. AI summarization, OCR, and voice
-recognition are simulated with canned responses and timers, not real model calls.
+The care ledger stores quotes in Postgres when `DATABASE_URL` and `CARE_MEMBER_ACCESS` are set. Other parts of this prototype still have no backend: AI summarization, OCR, and voice recognition are simulated with canned responses and timers, not real model calls.
