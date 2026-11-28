@@ -186,6 +186,16 @@ test("a held connector press across a resize opens the system under the pointer"
   });
   assert.deepEqual(opened, [], "a release inside the connector box and off its stroke does not open it");
 
+  const mind = document.querySelector('line[data-connector-key="mental"]');
+  await act(async () => {
+    mind.dispatchEvent(at("pointerdown", 160, 65));
+    dom.window.dispatchEvent(at("pointerup", 161, 65));
+    mind.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, clientX: 161, clientY: 65,
+    }));
+  });
+  assert.deepEqual(opened, [], "a one-pixel release outside the connector does not open it");
+
   await act(async () => { root.unmount(); });
   dom.window.close();
 });

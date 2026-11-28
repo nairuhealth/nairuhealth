@@ -3289,10 +3289,10 @@ export function BodySystemMap({ memberId, onSystemClick }) {
       const state = presses.get(pressKeyOf(event));
       if (!state) return;
       presses.delete(pressKeyOf(event));
-      const moved = Number.isFinite(event.clientX) && Number.isFinite(event.clientY)
-        && Math.hypot(event.clientX - state.x, event.clientY - state.y) > 1;
+      const stationary = !Number.isFinite(event.clientX) || !Number.isFinite(event.clientY)
+        || (event.clientX === state.x && event.clientY === state.y);
       const releasePoint = svgLocalPoint(svg, event);
-      const stillOnShape = !moved || selectionContainsPoint(state, releasePoint);
+      const stillOnShape = stationary || selectionContainsPoint(state, releasePoint);
       const selector = state.kind === "marker"
         ? `circle[data-marker-key="${state.key}"]`
         : `line[data-connector-key="${state.key}"]`;
