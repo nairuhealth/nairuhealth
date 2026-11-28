@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { interpretSaveResult } from "./client.js";
-import { clearSavedQuote, fullSupplyDays, overlappingPairs, refillPlan, rememberReceipt, rememberSaveRequest, resetSaveRequests, savedReceipt, saveOutcome } from "./supply.js";
+import { beginSave, clearSavedQuote, endSave, forgetCachedSaves, fullSupplyDays, ledgerSaveRevision, overlappingPairs, refillPlan, rememberReceipt, rememberSaveRequest, resetSaveRequests, savedReceipt, saveInFlight, saveOutcome, subscribeLedgerSaves } from "./supply.js";
 
 describe("refill planning", () => {
   it("counts each close draw once", () => {
@@ -63,6 +63,46 @@ describe("refill planning", () => {
     clearSavedQuote("quote");
     expect(savedReceipt("quote")).toBeNull();
     expect(rememberSaveRequest("quote", null).id).not.toBe("req-1");
+    vi.unstubAllGlobals();
+  });
+
+  it("does not erase a confirmed receipt when storing another request id", () => {
+    const store = new Map();
+    vi.stubGlobal("sessionStorage", {
+      getItem: (key) => store.get(key) ?? null,
+      setItem: (key, value) => store.set(key, value),
+      removeItem: (key) => store.delete(key),
+    });
+    resetSaveRequests();
+    rememberReceipt("quote", { invoiceId: "inv_1", amount: 100, requestId: "req-1" });
+    forgetCachedSaves();
+    rememberSaveRequest("other-quote", null);
+    expect(JSON.parse(store.get("care-ledger-receipts")).quote.invoiceId).toBe("inv_1");
+    expect(savedReceipt("quote")).toEqual({ invoiceId: "inv_1", amount: 100, requestId: "req-1" });
+    vi.unstubAllGlobals();
+  });
+
+  it("tells a reopened ledger when an in-flight save is stored", () => {
+    const store = new Map();
+    vi.stubGlobal("sessionStorage", {
+      getItem: (key) => store.get(key) ?? null,
+      setItem: (key, value) => store.set(key, value),
+      removeItem: (key) => store.delete(key),
+    });
+    resetSaveRequests();
+    let notices = 0;
+    const stop = subscribeLedgerSaves(() => { notices += 1; });
+    beginSave("quote");
+    expect(saveInFlight("quote")).toBe(true);
+    expect(savedReceipt("quote")).toBeNull();
+    const seen = ledgerSaveRevision();
+    rememberReceipt("quote", { invoiceId: "inv_2", amount: 250, requestId: "req-2" });
+    expect(ledgerSaveRevision()).toBeGreaterThan(seen);
+    expect(notices).toBeGreaterThan(0);
+    expect(savedReceipt("quote")).toEqual({ invoiceId: "inv_2", amount: 250, requestId: "req-2" });
+    endSave("quote");
+    expect(saveInFlight("quote")).toBe(false);
+    stop();
     vi.unstubAllGlobals();
   });
 });

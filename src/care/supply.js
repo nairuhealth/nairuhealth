@@ -20,6 +20,49 @@ const SAVE_REQUESTS_KEY = "care-ledger-pending-saves";
 const SAVE_RECEIPTS_KEY = "care-ledger-receipts";
 const pendingSaves = new Map();
 const savedReceipts = new Map();
+const inflightSaves = new Set();
+const saveErrors = new Map();
+const saveListeners = new Set();
+let saveRevision = 0;
+
+function notifySaves() {
+  saveRevision += 1;
+  for (const listener of [...saveListeners]) listener();
+}
+
+export function subscribeLedgerSaves(listener) {
+  saveListeners.add(listener);
+  return () => saveListeners.delete(listener);
+}
+
+export function ledgerSaveRevision() {
+  return saveRevision;
+}
+
+export function saveInFlight(quoteKey) {
+  return inflightSaves.has(quoteKey);
+}
+
+export function quoteSaveError(quoteKey) {
+  return saveErrors.get(quoteKey) || null;
+}
+
+export function noteQuoteSaveError(quoteKey, message) {
+  if (message) saveErrors.set(quoteKey, message);
+  else saveErrors.delete(quoteKey);
+  notifySaves();
+}
+
+export function beginSave(quoteKey) {
+  inflightSaves.add(quoteKey);
+  saveErrors.delete(quoteKey);
+  notifySaves();
+}
+
+export function endSave(quoteKey) {
+  inflightSaves.delete(quoteKey);
+  notifySaves();
+}
 
 function readStoredRequests() {
   try {
@@ -32,16 +75,6 @@ function readStoredRequests() {
     }
   } catch {
     /* ignore unreadable storage */
-  }
-}
-
-function writeStoredRequests() {
-  try {
-    if (typeof sessionStorage === "undefined") return;
-    sessionStorage.setItem(SAVE_REQUESTS_KEY, JSON.stringify(Object.fromEntries(pendingSaves)));
-    sessionStorage.setItem(SAVE_RECEIPTS_KEY, JSON.stringify(Object.fromEntries(savedReceipts)));
-  } catch {
-    /* ignore private mode or a full store */
   }
 }
 
@@ -61,10 +94,37 @@ function readStoredReceipts() {
   }
 }
 
+function writePendingSaves() {
+  try {
+    if (typeof sessionStorage === "undefined") return;
+    sessionStorage.setItem(SAVE_REQUESTS_KEY, JSON.stringify(Object.fromEntries(pendingSaves)));
+  } catch {
+    /* ignore private mode or a full store */
+  }
+}
+
+function writeReceipts() {
+  try {
+    if (typeof sessionStorage === "undefined") return;
+    sessionStorage.setItem(SAVE_RECEIPTS_KEY, JSON.stringify(Object.fromEntries(savedReceipts)));
+  } catch {
+    /* ignore private mode or a full store */
+  }
+}
+
+export function forgetCachedSaves() {
+  pendingSaves.clear();
+  savedReceipts.clear();
+}
+
 export function resetSaveRequests() {
   pendingSaves.clear();
   savedReceipts.clear();
-  writeStoredRequests();
+  inflightSaves.clear();
+  saveErrors.clear();
+  writePendingSaves();
+  writeReceipts();
+  notifySaves();
 }
 
 export function savedReceipt(quoteKey) {
@@ -77,7 +137,9 @@ export function rememberReceipt(quoteKey, receipt) {
   readStoredReceipts();
   savedReceipts.set(quoteKey, receipt);
   if (receipt.requestId) pendingSaves.set(quoteKey, receipt.requestId);
-  writeStoredRequests();
+  writePendingSaves();
+  writeReceipts();
+  notifySaves();
   return receipt;
 }
 
@@ -86,7 +148,10 @@ export function clearSavedQuote(quoteKey) {
   readStoredReceipts();
   savedReceipts.delete(quoteKey);
   pendingSaves.delete(quoteKey);
-  writeStoredRequests();
+  saveErrors.delete(quoteKey);
+  writePendingSaves();
+  writeReceipts();
+  notifySaves();
 }
 
 export function saveOutcome(status, ok) {
@@ -103,11 +168,11 @@ export function rememberSaveRequest(quoteKey, outcome, requestId) {
     if (outcome != null) return { quoteKey, id: "" };
     const id = crypto.randomUUID();
     pendingSaves.set(quoteKey, id);
-    writeStoredRequests();
+    writePendingSaves();
     return { quoteKey, id };
   }
   if (!requestId || current === requestId) pendingSaves.delete(quoteKey);
-  writeStoredRequests();
+  writePendingSaves();
   return { quoteKey, id: pendingSaves.get(quoteKey) || "" };
 }
 

@@ -37,6 +37,14 @@ const SQL = {
 
 let pool;
 let testClient = null;
+let schemaReady = false;
+
+function connectionLost(error) {
+  if (!error) return false;
+  if (error.message === "Query read timeout") return true;
+  const code = String(error.code || "");
+  return ["57P01", "57P02", "57P03", "08000", "08003", "08006", "ECONNRESET", "EPIPE", "ETIMEDOUT", "ENETUNREACH", "ECONNREFUSED"].includes(code);
+}
 
 export function setLedgerClientForTests(client) {
   testClient = client;
@@ -72,28 +80,52 @@ function authorize(memberId, accessCode) {
   return null;
 }
 
+function dropPool(active) {
+  schemaReady = false;
+  if (pool === active) pool = null;
+  if (active) active.end().catch(() => {});
+}
+
 function getPool() {
   if (!pool) {
-    pool = new Pool({
+    const active = new Pool({
       connectionString: process.env.DATABASE_URL,
       max: 1,
       connectionTimeoutMillis: 5000,
+      idleTimeoutMillis: 10000,
+      query_timeout: 10000,
+      statement_timeout: 10000,
     });
-    pool.on("error", (error) => {
+    active.on("error", (error) => {
       console.error("care ledger connection closed", error?.code || "unknown");
+      dropPool(active);
     });
+    pool = active;
   }
   return pool;
 }
 
 async function withClient(fn) {
   if (testClient) return fn(testClient);
-  const client = await getPool().connect();
+  const active = getPool();
+  let client;
   try {
-    return await fn(client);
-  } finally {
+    client = await active.connect();
+    const result = await fn(client);
     client.release();
+    client = null;
+    return result;
+  } catch (error) {
+    if (client) client.release(connectionLost(error) ? error : undefined);
+    if (connectionLost(error)) dropPool(active);
+    throw error;
   }
+}
+
+async function prepareSchema() {
+  if (schemaReady && !testClient) return;
+  await withClient((client) => ensureSchema(client));
+  if (!testClient) schemaReady = true;
 }
 
 async function ensureSchema(client) {
@@ -200,6 +232,7 @@ async function storeInvoice(client, input, quote, priced, hash) {
     return { status: 201, body: { id, amount: quote.totalPaise } };
   } catch (error) {
     try { await client.query("ROLLBACK"); } catch { /* the transaction is already closed */ }
+    if (connectionLost(error)) throw error;
     if (error?.code === "23505" && requestId) {
       return replayRequest(client, input.memberId, requestId, hash);
     }
@@ -217,8 +250,8 @@ export async function handleInvoiceRequest({ method, memberId, accessCode, body 
     if (method === "GET") {
       const denied = authorize(memberId ?? "", accessCode ?? "");
       if (denied) return denied;
+      await prepareSchema();
       return await withClient(async (client) => {
-        await ensureSchema(client);
         const ids = await client.query(SQL.listIds, [memberId]);
         const invoices = [];
         for (const row of ids.rows) invoices.push(await readInvoice(client, row.id));
@@ -237,10 +270,8 @@ export async function handleInvoiceRequest({ method, memberId, accessCode, body 
         return { status: 400, body: { message: "Quote is not a whole number of paise" } };
       }
       const hash = payloadHash(body.memberId, typeof body.note === "string" ? body.note : "", priced.priced);
-      return await withClient(async (client) => {
-        await ensureSchema(client);
-        return storeInvoice(client, body, quote, priced.priced, hash);
-      });
+      await prepareSchema();
+      return await withClient((client) => storeInvoice(client, body, quote, priced.priced, hash));
     }
     return { status: 405, body: { message: "Method not allowed" } };
   } catch {

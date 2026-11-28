@@ -1,10 +1,10 @@
-import React, { useRef, useState } from "react";
+import React, { useState, useSyncExternalStore } from "react";
 import { ChevronLeft, FlaskConical } from "lucide-react";
 import { MEMBERS, SAMPLE_VISITS, medicationFor, panelBySku } from "./care/catalog.js";
 import { quoteVisit, shareBill, visitsInRange } from "./care/money.js";
 import { loadVisitDetail } from "./care/store.js";
 import { interpretSaveResult, submitQuote } from "./care/client.js";
-import { clearSavedQuote, fullSupplyDays, overlappingPairs, refillPlan, rememberReceipt, rememberSaveRequest, savedReceipt, saveOutcome } from "./care/supply.js";
+import { beginSave, clearSavedQuote, endSave, fullSupplyDays, ledgerSaveRevision, noteQuoteSaveError, overlappingPairs, quoteSaveError, refillPlan, rememberReceipt, rememberSaveRequest, savedReceipt, saveInFlight, saveOutcome, subscribeLedgerSaves } from "./care/supply.js";
 
 const TEAL = "#0E9488";
 const TEXT = "#1C2333";
@@ -26,13 +26,8 @@ function formatRupees(paise) {
 export default function CareLedgerScreen({ onBack }) {
   const [memberId, setMemberId] = useState(MEMBERS[0].id);
   const [perDay, setPerDay] = useState("1");
-  const [saved, setSaved] = useState(null);
-  const [saveError, setSaveError] = useState(null);
-  const [saving, setSaving] = useState(false);
   const [accessCode, setAccessCode] = useState("");
-  const savingRef = useRef(false);
-  const memberIdRef = useRef(memberId);
-  memberIdRef.current = memberId;
+  const saveRevision = useSyncExternalStore(subscribeLedgerSaves, ledgerSaveRevision, ledgerSaveRevision);
 
   const member = MEMBERS.find((row) => row.id === memberId) || MEMBERS[0];
   const memberVisits = SAMPLE_VISITS.filter((row) => row.memberId === member.id);
@@ -42,16 +37,23 @@ export default function CareLedgerScreen({ onBack }) {
     quantity: Number(line.quantity) || 0,
     panel: panelBySku(line.sku) || { sku: line.sku, name: line.sku, pricePaise: 0 },
   }));
-  const quote = quoteVisit(lines);
+  let quote = null;
+  let quoteError = null;
+  try {
+    quote = quoteVisit(lines);
+  } catch {
+    quoteError = "This visit cannot be quoted.";
+  }
   const quoteKey = `${member.id}|${lines.map((line) => `${line.sku}:${line.quantity}`).join(",")}|${visit?.note || ""}`;
-  const [receiptTick, setReceiptTick] = useState(0);
   const receipt = savedReceipt(quoteKey);
-  void receiptTick;
+  const saving = saveInFlight(quoteKey);
+  const saveError = quoteSaveError(quoteKey);
+  void saveRevision;
   const ranged = visitsInRange(memberVisits, "2026-10-01", "2026-11-02");
   const overlaps = overlappingPairs(memberVisits);
-  const billPaise = receipt ? receipt.amount : quote.totalPaise;
-  const shares = shareBill(billPaise, MEMBERS);
-  const amountMismatch = receipt != null && receipt.amount !== quote.totalPaise;
+  const billPaise = receipt ? receipt.amount : quote?.totalPaise ?? 0;
+  const shares = quote || receipt ? shareBill(billPaise, MEMBERS) : [];
+  const amountMismatch = receipt != null && quote != null && receipt.amount !== quote.totalPaise;
   const tabletsPerDay = Number(perDay);
   const medication = medicationFor(member.id, "vitd");
   const supplyDays = medication ? fullSupplyDays(medication.quantity, tabletsPerDay) : null;
@@ -61,52 +63,36 @@ export default function CareLedgerScreen({ onBack }) {
   const drawnOn = visit?.id ? memberVisits.find((row) => row.id === visit.id)?.drawnOn : "";
 
   const onSave = async () => {
-    if (savingRef.current) return;
-    if (savedReceipt(quoteKey)) return;
-    const requestedMemberId = member.id;
+    if (saveInFlight(quoteKey) || savedReceipt(quoteKey) || quoteError) return;
+    beginSave(quoteKey);
     let request;
     try {
       request = rememberSaveRequest(quoteKey, null);
     } catch {
-      setSaved(null);
-      setSaveError("The quote was not saved");
-      savingRef.current = false;
-      setSaving(false);
+      noteQuoteSaveError(quoteKey, "The quote was not saved");
+      endSave(quoteKey);
       return;
     }
-    savingRef.current = true;
-    setSaving(true);
-    setSaveError(null);
     try {
       const result = await submitQuote({
-        memberId: requestedMemberId,
+        memberId: member.id,
         note: visit?.note || "",
         lines: lines.map((line) => ({ sku: line.sku, quantity: line.quantity })),
         clientRequestId: request.id,
         accessCode,
       });
       const outcome = interpretSaveResult(result);
-      rememberSaveRequest(quoteKey, saveOutcome(result.status, outcome.ok), request.id);
       if (outcome.ok) {
         rememberReceipt(quoteKey, { invoiceId: outcome.id, amount: result.body.amount, requestId: request.id });
-        setReceiptTick((tick) => tick + 1);
-      }
-      if (memberIdRef.current !== requestedMemberId) return;
-      if (outcome.ok) {
-        setSaved({ body: { id: outcome.id, amount: result.body.amount } });
-        setSaveError(null);
       } else {
-        setSaved(null);
-        setSaveError(outcome.message);
+        rememberSaveRequest(quoteKey, saveOutcome(result.status, false), request.id);
+        noteQuoteSaveError(quoteKey, outcome.message);
       }
     } catch {
       rememberSaveRequest(quoteKey, "unknown");
-      if (memberIdRef.current !== requestedMemberId) return;
-      setSaved(null);
-      setSaveError("The quote was not saved");
+      noteQuoteSaveError(quoteKey, "The quote was not saved");
     } finally {
-      savingRef.current = false;
-      setSaving(false);
+      endSave(quoteKey);
     }
   };
 
@@ -134,7 +120,7 @@ export default function CareLedgerScreen({ onBack }) {
         Family member
         <select
           value={member.id}
-          onChange={(event) => { setMemberId(event.target.value); setSaved(null); setSaveError(null); setAccessCode(""); }}
+          onChange={(event) => { setMemberId(event.target.value); setAccessCode(""); }}
           className="mt-1.5 w-full rounded-xl px-3 py-2.5"
           style={{ fontFamily: FONT_BODY, color: TEXT, background: SURFACE, border: `1px solid ${BORDER}` }}
         >
@@ -148,18 +134,24 @@ export default function CareLedgerScreen({ onBack }) {
       </div>
       <div className="rounded-2xl p-4 mt-3" style={{ background: TEAL_DIM, border: `1px solid ${BORDER}` }}>
         <p style={{ fontFamily: FONT_BODY, color: MUTED, fontSize: 11 }}>Quote · currency INR</p>
-        <div className="flex items-center justify-between mt-2">
-          <span style={{ fontFamily: FONT_BODY, color: TEXT, fontSize: 12.5 }}>Subtotal</span>
-          <span style={{ fontFamily: FONT_MONO, color: TEXT, fontSize: 12.5 }}>{formatRupees(quote.subtotalPaise)}</span>
-        </div>
-        <div className="flex items-center justify-between mt-1">
-          <span style={{ fontFamily: FONT_BODY, color: TEXT, fontSize: 12.5 }}>GST</span>
-          <span style={{ fontFamily: FONT_MONO, color: TEXT, fontSize: 12.5 }}>{formatRupees(quote.taxPaise)}</span>
-        </div>
-        <div className="flex items-center justify-between mt-2">
-          <span style={{ fontFamily: FONT_BODY, color: TEXT, fontSize: 13.5, fontWeight: 600 }}>Total</span>
-          <span style={{ fontFamily: FONT_MONO, color: TEXT, fontSize: 18, fontWeight: 700 }}>{formatRupees(quote.totalPaise)}</span>
-        </div>
+        {quoteError ? (
+          <p className="mt-2" style={{ fontFamily: FONT_BODY, color: DANGER, fontSize: 12.5 }}>{quoteError}</p>
+        ) : (
+          <>
+            <div className="flex items-center justify-between mt-2">
+              <span style={{ fontFamily: FONT_BODY, color: TEXT, fontSize: 12.5 }}>Subtotal</span>
+              <span style={{ fontFamily: FONT_MONO, color: TEXT, fontSize: 12.5 }}>{formatRupees(quote.subtotalPaise)}</span>
+            </div>
+            <div className="flex items-center justify-between mt-1">
+              <span style={{ fontFamily: FONT_BODY, color: TEXT, fontSize: 12.5 }}>GST</span>
+              <span style={{ fontFamily: FONT_MONO, color: TEXT, fontSize: 12.5 }}>{formatRupees(quote.taxPaise)}</span>
+            </div>
+            <div className="flex items-center justify-between mt-2">
+              <span style={{ fontFamily: FONT_BODY, color: TEXT, fontSize: 13.5, fontWeight: 600 }}>Total</span>
+              <span style={{ fontFamily: FONT_MONO, color: TEXT, fontSize: 18, fontWeight: 700 }}>{formatRupees(quote.totalPaise)}</span>
+            </div>
+          </>
+        )}
       </div>
       <p className="mt-4" style={{ fontFamily: FONT_BODY, color: TEXT, fontSize: 12, fontWeight: 600 }}>Panels</p>
       <div className="flex flex-col gap-2 mt-2">
@@ -211,11 +203,11 @@ export default function CareLedgerScreen({ onBack }) {
       <button
         type="button"
         onClick={onSave}
-        disabled={saving || accessCode.length === 0 || receipt != null}
+        disabled={saving || accessCode.length === 0 || receipt != null || quoteError != null}
         className="w-full mt-5 rounded-2xl py-3"
         style={{ background: TEAL, color: "#FFFFFF", fontFamily: FONT_BODY, fontSize: 14, fontWeight: 600 }}
       >
-        Save quote
+        {saving ? "Saving quote" : "Save quote"}
       </button>
       {receipt ? (
         <div className="mt-3">
@@ -227,15 +219,13 @@ export default function CareLedgerScreen({ onBack }) {
           ) : null}
           <button
             type="button"
-            onClick={() => { clearSavedQuote(quoteKey); setSaved(null); setReceiptTick((tick) => tick + 1); }}
+            onClick={() => clearSavedQuote(quoteKey)}
             className="mt-2"
             style={{ fontFamily: FONT_BODY, color: MUTED, fontSize: 12.5 }}
           >
             Save another invoice
           </button>
         </div>
-      ) : saved ? (
-        <p style={{ fontFamily: FONT_BODY, color: TEAL, fontSize: 12.5, marginTop: 8 }}>Saved quote {saved.body?.id}.</p>
       ) : null}
       {saveError ? (
         <p style={{ fontFamily: FONT_BODY, color: DANGER, fontSize: 12.5, marginTop: 8 }}>{saveError}</p>
