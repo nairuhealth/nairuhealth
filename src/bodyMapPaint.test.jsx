@@ -200,6 +200,83 @@ test("a held connector press across a resize opens the system under the pointer"
   dom.window.close();
 });
 
+test("a connector scroll that returns, or a release past the map edge, does not open it", async () => {
+  const dom = installDom();
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.hasAttribute("data-app-scroll")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: 40, width: 320, height: 40, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="member" onVoice={() => {}}>
+        <BodySystemMap memberId="appa" onSystemClick={(key) => opened.push(key)} />
+      </ScrollAndVoice>,
+    );
+  });
+  const svg = document.querySelector("svg");
+  useSvgCoordinates(svg);
+  const vision = document.querySelector('line[data-connector-key="vision"]');
+  const scroller = document.querySelector("[data-app-scroll]");
+  scroller.scrollTo = function scrollTo(x, y) {
+    if (typeof x === "object" && x) {
+      if (x.top != null) this.scrollTop = x.top;
+      if (x.left != null) this.scrollLeft = x.left;
+      return;
+    }
+    this.scrollLeft = x;
+    this.scrollTop = y;
+  };
+  const at = (type, x, y) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: x, clientY: y, pointerId: 1, isPrimary: true,
+  });
+  const clickAt = (x, y) => new dom.window.MouseEvent("click", {
+    bubbles: true, cancelable: true, detail: 1, clientX: x, clientY: y,
+  });
+  await act(async () => {
+    vision.dispatchEvent(at("pointerdown", 280, 39));
+    scroller.scrollTop = 48;
+    scroller.scrollTop = 0;
+    scroller.scrollTo(0, 48);
+    scroller.scrollTo(0, 0);
+    dom.window.dispatchEvent(at("pointerup", 280, 39));
+    vision.dispatchEvent(clickAt(280, 39));
+  });
+  assert.deepEqual(opened, [], "a scroll round trip does not open the connector");
+
+  await act(async () => {
+    vision.dispatchEvent(at("pointerdown", 280, 39));
+    dom.window.dispatchEvent(at("pointerup", 280, 44));
+    vision.dispatchEvent(clickAt(280, 44));
+  });
+  assert.deepEqual(opened, [], "a release below the visible map does not open the connector");
+
+  const footer = document.createElement("button");
+  footer.textContent = "More";
+  document.body.appendChild(footer);
+  document.elementFromPoint = () => footer;
+  await act(async () => {
+    vision.dispatchEvent(at("pointerdown", 280, 39));
+    dom.window.dispatchEvent(at("pointerup", 281, 39));
+    vision.dispatchEvent(clickAt(281, 39));
+  });
+  assert.deepEqual(opened, [], "a release covered by the footer does not open the connector");
+
+  document.elementFromPoint = () => vision;
+  await act(async () => {
+    vision.dispatchEvent(at("pointerdown", 280, 39));
+    dom.window.dispatchEvent(at("pointerup", 281, 39));
+    vision.dispatchEvent(clickAt(281, 39));
+  });
+  assert.deepEqual(opened, ["vision"], "a one-pixel move that stays on the visible stroke opens it");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("a map narrower than 400 pixels keeps diagram hits and the list opens Vision", async () => {
   const dom = installDom();
   dom.window.SVGElement.prototype.getBoundingClientRect = () => ({

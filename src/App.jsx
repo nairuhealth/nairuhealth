@@ -3255,6 +3255,70 @@ export function BodySystemMap({ memberId, onSystemClick }) {
     const svg = svgRef.current;
     if (!svg || !interactive) return undefined;
     const presses = diagramPresses.current;
+    const scrollWatchers = new Map();
+    const watchScroll = (scroller) => {
+      let entry = scrollWatchers.get(scroller);
+      if (!entry) {
+        const restore = [];
+        const note = () => {
+          presses.forEach((state) => {
+            if (state.scroller !== scroller || state.scrolled) return;
+            if (scroller.scrollTop !== state.scrollTop || scroller.scrollLeft !== state.scrollLeft) state.scrolled = true;
+          });
+        };
+        for (const key of ["scrollTop", "scrollLeft"]) {
+          let host = scroller;
+          let desc;
+          while (host) {
+            desc = Object.getOwnPropertyDescriptor(host, key);
+            if (desc) break;
+            host = Object.getPrototypeOf(host);
+          }
+          if (!desc?.get || !desc.set) continue;
+          Object.defineProperty(scroller, key, {
+            configurable: true,
+            enumerable: true,
+            get() { return desc.get.call(this); },
+            set(value) {
+              desc.set.call(this, value);
+              note();
+            },
+          });
+          restore.push(() => { delete scroller[key]; });
+        }
+        for (const name of ["scrollTo", "scroll", "scrollBy"]) {
+          const original = scroller[name];
+          if (typeof original !== "function") continue;
+          scroller[name] = function noteScrolled(...args) {
+            const result = original.apply(this, args);
+            note();
+            return result;
+          };
+          restore.push(() => { scroller[name] = original; });
+        }
+        scroller.addEventListener("scroll", note);
+        restore.push(() => scroller.removeEventListener("scroll", note));
+        entry = { count: 0, restore };
+        scrollWatchers.set(scroller, entry);
+      }
+      entry.count += 1;
+      return () => {
+        entry.count -= 1;
+        if (entry.count > 0) return;
+        entry.restore.forEach((undo) => undo());
+        scrollWatchers.delete(scroller);
+      };
+    };
+    const releaseStaysInView = (event) => {
+      const scroller = svg.closest("[data-app-scroll]");
+      const view = (scroller || svg).getBoundingClientRect();
+      const x = event.clientX;
+      const y = event.clientY;
+      if (x < view.left || x > view.right || y < view.top || y > view.bottom) return false;
+      const top = typeof document.elementFromPoint === "function" ? document.elementFromPoint(x, y) : null;
+      if (!top || typeof top.closest !== "function") return true;
+      return (scroller || svg).contains(top);
+    };
     const onDown = (event) => {
       if (event.button !== 0 || event.isPrimary === false) return;
       const node = event.target;
@@ -3266,7 +3330,7 @@ export function BodySystemMap({ memberId, onSystemClick }) {
       const resolved = point ? bodyMapHit(point) : null;
       if (!resolved) return;
       const scroller = svg.closest("[data-app-scroll]");
-      presses.set(pressKeyOf(event), {
+      const state = {
         key: resolved.system.key,
         kind: resolved.kind,
         system: resolved.system,
@@ -3275,7 +3339,11 @@ export function BodySystemMap({ memberId, onSystemClick }) {
         scrollTop: scroller ? scroller.scrollTop : 0,
         scrollLeft: scroller ? scroller.scrollLeft : 0,
         scroller,
-      });
+        scrolled: false,
+        unwatch: () => {},
+      };
+      if (scroller) state.unwatch = watchScroll(scroller);
+      presses.set(pressKeyOf(event), state);
     };
     const suppressClick = () => {
       const block = (clickEvent) => {
@@ -3289,23 +3357,30 @@ export function BodySystemMap({ memberId, onSystemClick }) {
       const state = presses.get(pressKeyOf(event));
       if (!state) return;
       presses.delete(pressKeyOf(event));
+      state.unwatch();
+      state.unwatch = () => {};
       const stationary = !Number.isFinite(event.clientX) || !Number.isFinite(event.clientY)
         || (event.clientX === state.x && event.clientY === state.y);
       const releasePoint = svgLocalPoint(svg, event);
       const stillOnShape = stationary || selectionContainsPoint(state, releasePoint);
+      const inView = stationary || releaseStaysInView(event);
       const selector = state.kind === "marker"
         ? `circle[data-marker-key="${state.key}"]`
         : `line[data-connector-key="${state.key}"]`;
       const stillMounted = svg.isConnected && !!svg.querySelector(selector);
-      const scrolled = !!state.scroller && (state.scroller.scrollTop !== state.scrollTop || state.scroller.scrollLeft !== state.scrollLeft);
+      const scrolled = !!state.scrolled || (!!state.scroller && (state.scroller.scrollTop !== state.scrollTop || state.scroller.scrollLeft !== state.scrollLeft));
       suppressClick();
-      if (event.type === "pointercancel" || (event.button != null && event.button !== 0) || !stillOnShape || scrolled || !stillMounted || !state.key) return;
+      if (event.type === "pointercancel" || (event.button != null && event.button !== 0) || !stillOnShape || !inView || scrolled || !stillMounted || !state.key) return;
       openResolved(state.key);
     };
     svg.addEventListener("pointerdown", onDown);
     window.addEventListener("pointerup", onUp, true);
     window.addEventListener("pointercancel", onUp, true);
     return () => {
+      presses.forEach((state) => {
+        state.unwatch();
+        state.unwatch = () => {};
+      });
       svg.removeEventListener("pointerdown", onDown);
       window.removeEventListener("pointerup", onUp, true);
       window.removeEventListener("pointercancel", onUp, true);
