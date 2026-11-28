@@ -1456,11 +1456,37 @@ function WelcomeScreen({ onGetStarted }) {
 /* ---------------------------------------------------------------
    UPLOAD SOURCE SHEET (Camera / Photos / Pick a File)
 ----------------------------------------------------------------*/
+let openSheetCount = 0;
+
 function FrameLayer({ children }) {
   const root = typeof document !== "undefined" ? document.getElementById("nh-modal-root") : null;
+  const layerRef = useRef(null);
+
+  useLayoutEffect(() => {
+    const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const frame = document.getElementById("nh-modal-root")?.parentElement;
+    const background = frame ? [...frame.children].filter((el) => el.id !== "nh-modal-root") : [];
+    openSheetCount += 1;
+    background.forEach((el) => {
+      el.inert = true;
+    });
+    const dismiss = [...(layerRef.current?.querySelectorAll("button") ?? [])].find((button) =>
+      /^(close|done|got it)$/i.test(button.textContent.trim())
+    );
+    (dismiss || layerRef.current?.querySelector("button, [href], input, select, textarea"))?.focus();
+    return () => {
+      openSheetCount -= 1;
+      if (openSheetCount > 0) return;
+      background.forEach((el) => {
+        el.inert = false;
+      });
+      trigger?.focus();
+    };
+  }, []);
+
   if (!root) return children;
   return createPortal(
-    <div className="absolute inset-0" style={{ pointerEvents: "auto" }}>
+    <div ref={layerRef} className="absolute inset-0" style={{ pointerEvents: "auto" }} role="dialog" aria-modal="true">
       {children}
     </div>,
     root
@@ -1522,21 +1548,24 @@ function DailyTipModal({ tip, onClose }) {
   return (
     <FrameLayer>
     <div
-      className="absolute inset-0 z-30 flex items-end"
+      className="absolute inset-0 z-30 flex items-end overflow-hidden"
       style={{ background: "rgba(6,9,20,0.6)", opacity: entered ? 1 : 0, transition: "opacity 0.4s ease" }}
       onClick={onClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full rounded-t-3xl px-5 pt-4 pb-8"
+        className="nh-modal-card flex min-h-0 w-full flex-col rounded-t-3xl px-5 pt-4 pb-8"
         style={{
           background: C.surfaceAlt,
           borderTop: `1px solid ${C.border}`,
+          maxHeight: "100%",
+          overflow: "hidden",
           transform: entered ? "translateY(0)" : "translateY(24px)",
           opacity: entered ? 1 : 0,
           transition: "transform 0.4s ease, opacity 0.4s ease",
         }}
       >
+        <div className="shrink-0">
         <div className="w-9 h-1 rounded-full mx-auto mb-4" style={{ background: C.borderSoft }} />
 
         <div className="flex items-center gap-3 mb-3">
@@ -1551,13 +1580,17 @@ function DailyTipModal({ tip, onClose }) {
           </div>
         </div>
 
-        <div className="rounded-2xl px-4 py-3" style={{ background: C.tealDim }}>
-          <p style={{ fontFamily: FONT_BODY, color: C.text, fontSize: 13, lineHeight: 1.55 }}>{tip}</p>
+        </div>
+
+        <div className="min-h-0 overflow-y-auto">
+          <div className="rounded-2xl px-4 py-3" style={{ background: C.tealDim }}>
+            <p style={{ fontFamily: FONT_BODY, color: C.text, fontSize: 13, lineHeight: 1.55 }}>{tip}</p>
+          </div>
         </div>
 
         <button
           onClick={onClose}
-          className="w-full rounded-2xl py-3.5 mt-4"
+          className="w-full shrink-0 rounded-2xl py-3.5 mt-4"
           style={{ background: C.teal }}
         >
           <span style={{ fontFamily: FONT_BODY, color: "#FFFFFF", fontSize: 14, fontWeight: 600 }}>Got it</span>
@@ -1578,21 +1611,25 @@ function HighAlertsModal({ onClose }) {
   return (
     <FrameLayer>
     <div
-      className="absolute inset-0 z-30 flex items-end"
+      className="absolute inset-0 z-30 flex items-end overflow-hidden"
       style={{ background: "rgba(6,9,20,0.72)", opacity: entered ? 1 : 0, transition: "opacity 0.4s ease" }}
       onClick={onClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full rounded-t-3xl px-5 pt-4 pb-8"
+        className="nh-modal-card grid min-h-0 w-full rounded-t-3xl px-5 pt-4 pb-8"
         style={{
           background: C.surfaceAlt,
           borderTop: `1px solid ${C.border}`,
+          maxHeight: "100%",
+          overflow: "hidden",
+          gridTemplateRows: "auto minmax(0, 1fr) auto",
           transform: entered ? "translateY(0)" : "translateY(24px)",
           opacity: entered ? 1 : 0,
           transition: "transform 0.4s ease, opacity 0.4s ease",
         }}
       >
+        <div>
         <div className="w-9 h-1 rounded-full mx-auto mb-4" style={{ background: C.borderSoft }} />
 
         <div className="flex items-center gap-3">
@@ -1607,7 +1644,9 @@ function HighAlertsModal({ onClose }) {
           </div>
         </div>
 
-        <div className="flex flex-col gap-2 mt-4" style={{ maxHeight: 320, overflowY: "auto" }}>
+        </div>
+
+        <div className="mt-4 flex min-h-0 flex-col gap-2 overflow-y-auto">
           {items.map((item, i) => (
             <div key={i} className="rounded-2xl px-4 py-3" style={{ background: C.coralDim }}>
               <span style={{ fontFamily: FONT_BODY, color: C.text, fontSize: 13, fontWeight: 600 }}>{item.label}</span>
@@ -1620,7 +1659,7 @@ function HighAlertsModal({ onClose }) {
 
         <button
           onClick={onClose}
-          className="w-full rounded-2xl py-3.5 mt-4"
+          className="mt-4 w-full shrink-0 rounded-2xl py-3.5"
           style={{ background: C.marigold }}
         >
           <span style={{ fontFamily: FONT_BODY, color: "#FFFFFF", fontSize: 14, fontWeight: 600 }}>Got it</span>
@@ -4491,9 +4530,11 @@ function BookServiceScreen({ onBack }) {
 
 function GeneralScreen({ goExpenses, goDiscover, goEmergency, goInsurance, goFamily, goDictionary, goCategories, restoreCategoriesFocus, onCategoriesFocusRestored }) {
   const categoriesButtonRef = useRef(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!restoreCategoriesFocus) return;
-    categoriesButtonRef.current?.focus();
+    const button = categoriesButtonRef.current;
+    button?.focus();
+    button?.scrollIntoView({ block: "nearest" });
     onCategoriesFocusRestored();
   }, [restoreCategoriesFocus, onCategoriesFocusRestored]);
   const items = [
@@ -4556,7 +4597,7 @@ function GeneralScreen({ goExpenses, goDiscover, goEmergency, goInsurance, goFam
   ];
 
   return (
-    <div className="px-5 pb-6 pt-6">
+    <div className="px-5 pb-24 pt-6">
       <h1 style={{ fontFamily: FONT_DISPLAY, color: C.text, fontSize: 22, fontWeight: 500 }}>More</h1>
       <p style={{ fontFamily: FONT_BODY, color: C.textMuted, fontSize: 12.5, marginTop: 2 }}>
         Records, finances & emergency info — the things you check occasionally, not every day.
@@ -6423,7 +6464,7 @@ export default function App() {
     if (scroller) scroller.scrollTop = 0;
     document.documentElement.scrollTop = 0;
     document.body.scrollTop = 0;
-  }, [scrollGeneration]);
+  }, [tab, scrollGeneration]);
 
   return (
     <div
