@@ -6868,6 +6868,9 @@ export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, 
         height: rect.height,
       };
       setScrollLayout((prev) => {
+        const active = document.activeElement;
+        const inside = active instanceof HTMLElement && scroller.contains(active);
+        if (focusChanged && !inside) return prev;
         const focusTick = focusChanged ? prev.focusTick + 1 : prev.focusTick;
         if (!focusChanged && prev.docked === next.docked && prev.width === next.width && prev.height === next.height) return prev;
         return { ...next, focusTick };
@@ -6924,7 +6927,7 @@ export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, 
 
 function BottomNav({ tab, setTab }) {
   return (
-    <div className="flex min-w-0 flex-1 items-center px-1 pb-2 pt-2">
+    <div className="flex-1 min-w-0 flex w-full items-center px-1 pb-2 pt-2">
       {TABS.map((t) => (
         <NavBtn key={t.key} t={t} active={tab === t.key} onClick={() => setTab(t.key)} />
       ))}

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { act } from "react-dom/test-utils";
 import { JSDOM } from "jsdom";
@@ -481,15 +482,19 @@ test("a focused row taller than 48 pixels docks the voice button when it cannot 
   };
   const rootElement = document.getElementById("root");
   const root = createRoot(rootElement);
-  await act(async () => {
-    root.render(
+  function Harness() {
+    const [open, setOpen] = useState(false);
+    return (
       <>
-        <ScrollAndVoice scrollKey="more" onVoice={() => {}}>
+        <ScrollAndVoice scrollKey="more" onVoice={() => setOpen(true)}>
           <button type="button" aria-label="Insurance Planner">Insurance Planner</button>
         </ScrollAndVoice>
-        <button type="button" aria-label="Outside">Outside</button>
-      </>,
+        {open ? <div role="dialog" aria-label="Voice assistant dialog">Listening</div> : null}
+      </>
     );
+  }
+  await act(async () => {
+    root.render(<Harness />);
   });
   const row = document.querySelector('button[aria-label="Insurance Planner"]');
   const voice = document.querySelector('button[aria-label="Voice assistant"]');
@@ -522,22 +527,18 @@ test("a focused row taller than 48 pixels docks the voice button when it cannot 
   assert.equal(overlaps(box, mic), false);
   assert.ok(mic.top >= view.bottom, "the mic leaves the scrollport");
 
-  const outside = document.querySelector('button[aria-label="Outside"]');
   await act(async () => {
-    outside.focus();
+    voice.dispatchEvent(new dom.window.MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+    voice.focus();
   });
-  assert.equal(document.activeElement, outside);
-  assert.equal(voice.getAttribute("data-voice-docked"), "false");
+  assert.equal(document.activeElement, voice);
+  assert.equal(voice.getAttribute("data-voice-docked"), "true", "pressing the mic keeps it docked");
   await act(async () => {
-    row.focus();
+    voice.dispatchEvent(new dom.window.MouseEvent("mouseup", { bubbles: true, cancelable: true }));
+    voice.click();
   });
-  assert.equal(document.activeElement, row);
   assert.equal(voice.getAttribute("data-voice-docked"), "true");
-  box = row.getBoundingClientRect();
-  view = scroller.getBoundingClientRect();
-  mic = voice.getBoundingClientRect();
-  assert.equal(overlaps(box, mic), false);
-  assert.ok(box.top >= view.top && box.bottom <= view.bottom);
+  assert.ok(document.querySelector("[role='dialog']"), "releasing the mic opens the voice dialog");
 
   await act(async () => {
     root.unmount();
