@@ -8,33 +8,53 @@ import { loadVisitDetail } from "./store.js";
 const lines = [{ sku: "vitd", quantity: 1 }];
 const accessCode = "placeholder-yathi";
 
+function normalizeSql(sql) {
+  return sql.replace(/\s+/g, " ").trim();
+}
+
 function createMemoryLedger() {
-  const state = { version: null, requests: [], invoices: [], lines: [] };
+  const state = { version: null, requests: [], invoices: [], lines: [], locked: false, widePaise: false };
+  const calls = [];
   let snapshot = null;
   const copy = () => JSON.parse(JSON.stringify(state));
   return {
+    calls,
     async query(sql, params = []) {
-      const text = sql.replace(/\s+/g, " ").trim();
+      const text = normalizeSql(sql);
+      calls.push({ text, params });
       if (text === "BEGIN") {
         snapshot = copy();
+        state.locked = false;
         return { rows: [], rowCount: 0 };
       }
       if (text === "COMMIT") {
         snapshot = null;
+        state.locked = false;
         return { rows: [], rowCount: 0 };
       }
       if (text === "ROLLBACK") {
         if (snapshot) Object.assign(state, snapshot);
         snapshot = null;
+        state.locked = false;
         return { rows: [], rowCount: 0 };
       }
       if (text.startsWith("CREATE TABLE IF NOT EXISTS schema_migrations")) return { rows: [], rowCount: 0 };
-      if (text.startsWith("SELECT pg_advisory_xact_lock")) return { rows: [{ pg_advisory_xact_lock: "" }], rowCount: 1 };
+      if (text.startsWith("SELECT pg_advisory_xact_lock")) {
+        state.locked = true;
+        return { rows: [{ pg_advisory_xact_lock: "" }], rowCount: 1 };
+      }
       if (text.startsWith("SELECT version FROM schema_migrations")) {
         const rows = state.version === params[0] ? [{ version: state.version }] : [];
         return { rows, rowCount: rows.length };
       }
-      if (text === MIGRATION_SQL.trim() || text.startsWith("CREATE TABLE IF NOT EXISTS members")) return { rows: [], rowCount: 0 };
+      if (text === normalizeSql(MIGRATION_SQL)) {
+        if (!state.locked) throw new Error("migration ran before the advisory lock");
+        if (!text.includes("total_paise BIGINT") || !text.includes("quantity BIGINT") || text.includes("INTEGER")) {
+          throw new Error("paise columns must be BIGINT");
+        }
+        state.widePaise = true;
+        return { rows: [], rowCount: 0 };
+      }
       if (text.startsWith("INSERT INTO schema_migrations")) {
         state.version = params[0];
         return { rows: [], rowCount: 1 };
@@ -46,14 +66,27 @@ function createMemoryLedger() {
         return { rows, rowCount: rows.length };
       }
       if (text.startsWith("INSERT INTO invoices")) {
+        if (!state.widePaise && params[4] > 2147483647) throw new Error("total_paise overflowed a 32-bit column");
         state.invoices.push({
           id: params[0], memberId: params[1], subtotalPaise: params[2], taxPaise: params[3], totalPaise: params[4], note: params[5],
         });
         return { rows: [], rowCount: 1 };
       }
       if (text.startsWith("INSERT INTO invoice_lines")) {
-        state.lines.push({ id: params[0], invoice_id: params[1], sku: params[2], quantity: params[3], pricePaise: params[4] });
-        return { rows: [], rowCount: 1 };
+        if (!Array.isArray(params[0])) throw new Error("invoice lines must be inserted together");
+        for (let index = 0; index < params[0].length; index += 1) {
+          if (!state.widePaise && (params[3][index] > 2147483647 || params[4][index] > 2147483647)) {
+            throw new Error("line values overflowed a 32-bit column");
+          }
+          state.lines.push({
+            id: params[0][index],
+            invoice_id: params[1][index],
+            sku: params[2][index],
+            quantity: params[3][index],
+            pricePaise: params[4][index],
+          });
+        }
+        return { rows: [], rowCount: params[0].length };
       }
       if (text.includes("ON CONFLICT (member_id, client_request_id)")) {
         const existing = state.requests.find((item) => item.member_id === params[0] && item.client_request_id === params[1]);
@@ -61,19 +94,28 @@ function createMemoryLedger() {
         state.requests.push({ member_id: params[0], client_request_id: params[1], payload_hash: params[2], invoice_id: params[3] });
         return { rows: [{ invoice_id: params[3] }], rowCount: 1 };
       }
+      if (text.startsWith("SELECT id, member_id") && text.includes("LIMIT")) {
+        const rows = state.invoices
+          .filter((item) => item.memberId === params[0] && item.id > params[1])
+          .sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0))
+          .slice(0, params[2]);
+        return { rows, rowCount: rows.length };
+      }
       if (text.startsWith("SELECT id, member_id")) {
         const row = state.invoices.find((item) => item.id === params[0]);
         return { rows: row ? [row] : [], rowCount: row ? 1 : 0 };
+      }
+      if (text.includes("invoice_id = ANY")) {
+        const ids = new Set(params[0]);
+        const rows = state.lines
+          .filter((item) => ids.has(item.invoice_id))
+          .map((item) => ({ invoice_id: item.invoice_id, id: item.id, sku: item.sku, quantity: item.quantity, pricePaise: item.pricePaise }));
+        return { rows, rowCount: rows.length };
       }
       if (text.startsWith("SELECT id, sku")) {
         const rows = state.lines.filter((item) => item.invoice_id === params[0]);
         return { rows, rowCount: rows.length };
       }
-      if (text.startsWith("SELECT id FROM invoices")) {
-        const rows = state.invoices.filter((item) => item.memberId === params[0]).map((item) => ({ id: item.id }));
-        return { rows, rowCount: rows.length };
-      }
-      if (text === MIGRATION_SQL) return { rows: [], rowCount: 0 };
       throw new Error(`unexpected sql: ${text.slice(0, 80)}`);
     },
   };
@@ -217,10 +259,51 @@ describe("care ledger", () => {
     expect(missingCodes.body.message).toBe("CARE_MEMBER_ACCESS is not configured");
   });
 
-  it("stores paise in bigint columns", () => {
-    expect(MIGRATION_SQL).toContain("total_paise BIGINT");
-    expect(MIGRATION_SQL).toContain("quantity BIGINT");
-    expect(MIGRATION_SQL).not.toContain("INTEGER");
+  it("stores a paise total above a 32-bit integer and reads it back", async () => {
+    const created = await handleInvoiceRequest({
+      method: "POST",
+      accessCode,
+      body: { memberId: "m_yathi", lines: [{ sku: "vitd", quantity: 20000 }], clientRequestId: "wide" },
+    });
+    expect(created.status).toBe(201);
+    expect(created.body.amount).toBeGreaterThan(2147483647);
+    const read = await handleInvoiceRequest({ method: "GET", memberId: "m_yathi", accessCode });
+    expect(read.body.invoices[0].totalPaise).toBe(created.body.amount);
+    expect(read.body.invoices[0].lines[0].quantity).toBe(20000);
+  });
+
+  it("rejects more than 20 lines before writing an invoice", async () => {
+    const many = Array.from({ length: 21 }, () => ({ sku: "vitd", quantity: 1 }));
+    const created = await handleInvoiceRequest({
+      method: "POST",
+      accessCode,
+      body: { memberId: "m_yathi", lines: many, clientRequestId: "too-many" },
+    });
+    expect(created.status).toBe(400);
+    const read = await handleInvoiceRequest({ method: "GET", memberId: "m_yathi", accessCode });
+    expect(read.body.invoices).toEqual([]);
+  });
+
+  it("loads one page of invoices with a single line query", async () => {
+    const client = createMemoryLedger();
+    setLedgerClientForTests(client);
+    await handleInvoiceRequest({
+      method: "POST",
+      accessCode,
+      body: { memberId: "m_yathi", lines: [{ sku: "vitd", quantity: 1 }, { sku: "cbc", quantity: 1 }], clientRequestId: "batch" },
+    });
+    const lineWrites = client.calls.filter((call) => call.text.startsWith("INSERT INTO invoice_lines"));
+    expect(lineWrites).toHaveLength(1);
+    expect(lineWrites[0].params[0]).toHaveLength(2);
+    client.calls.length = 0;
+    const read = await handleInvoiceRequest({ method: "GET", memberId: "m_yathi", accessCode, after: "" });
+    expect(read.body.invoices).toHaveLength(1);
+    expect(read.body.invoices[0].lines).toHaveLength(2);
+    const lineReads = client.calls.filter((call) => call.text.includes("invoice_id = ANY"));
+    const pageReads = client.calls.filter((call) => call.text.includes("LIMIT"));
+    expect(lineReads).toHaveLength(1);
+    expect(pageReads).toHaveLength(1);
+    expect(pageReads[0].params[2]).toBe(50);
   });
 
   it("returns 400 for a null invoice body", async () => {

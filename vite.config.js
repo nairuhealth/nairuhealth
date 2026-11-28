@@ -1,7 +1,7 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { handleInvoiceRequest } from "./src/care/invoices.js";
-import { readLimitedJson } from "./src/care/readBody.js";
+import { invoiceBodyFailure, readLimitedJson } from "./src/care/readBody.js";
 
 function invoiceMiddleware(req, res) {
   const url = new URL(req.url ?? "/", "http://localhost");
@@ -17,6 +17,7 @@ function invoiceMiddleware(req, res) {
     handleInvoiceRequest({
       method: "GET",
       memberId: url.searchParams.get("memberId") ?? "",
+      after: url.searchParams.get("after") ?? "",
       accessCode,
     }).then(send, fail);
     return;
@@ -36,11 +37,7 @@ function invoiceMiddleware(req, res) {
       body,
     }).then(send, fail);
   }, (error) => {
-    if (error?.statusCode === 413) {
-      send({ status: 413, body: { message: "Invoice request is too large" } });
-      return;
-    }
-    send({ status: 400, body: { message: "Invoice request was not valid JSON" } });
+    send(invoiceBodyFailure(error));
   });
 }
 

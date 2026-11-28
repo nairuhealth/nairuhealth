@@ -21,8 +21,8 @@ const SQL = {
     WHERE member_id = $1 AND client_request_id = $2 FOR UPDATE`,
   insertInvoice: `INSERT INTO invoices (id, member_id, subtotal_paise, tax_paise, total_paise, note)
     VALUES ($1, $2, $3, $4, $5, $6)`,
-  insertLine: `INSERT INTO invoice_lines (id, invoice_id, sku, quantity, price_paise)
-    VALUES ($1, $2, $3, $4, $5)`,
+  insertLines: `INSERT INTO invoice_lines (id, invoice_id, sku, quantity, price_paise)
+    SELECT * FROM UNNEST($1::text[], $2::text[], $3::text[], $4::bigint[], $5::bigint[])`,
   insertRequest: `INSERT INTO invoice_requests (member_id, client_request_id, payload_hash, invoice_id)
     VALUES ($1, $2, $3, $4)
     ON CONFLICT (member_id, client_request_id) DO NOTHING
@@ -32,8 +32,20 @@ const SQL = {
     FROM invoices WHERE id = $1`,
   readLines: `SELECT id, sku, quantity, price_paise AS "pricePaise"
     FROM invoice_lines WHERE invoice_id = $1 ORDER BY id`,
-  listIds: "SELECT id FROM invoices WHERE member_id = $1 ORDER BY id",
+  listPage: `SELECT id, member_id AS "memberId", subtotal_paise AS "subtotalPaise",
+    tax_paise AS "taxPaise", total_paise AS "totalPaise", note
+    FROM invoices
+    WHERE member_id = $1 AND id > $2
+    ORDER BY id
+    LIMIT $3`,
+  readPageLines: `SELECT invoice_id, id, sku, quantity, price_paise AS "pricePaise"
+    FROM invoice_lines
+    WHERE invoice_id = ANY($1::text[])
+    ORDER BY invoice_id, id`,
 };
+
+const MAX_INVOICE_LINES = 20;
+const INVOICE_PAGE_SIZE = 50;
 
 let pool;
 let testClient = null;
@@ -170,6 +182,9 @@ function priceLines(lines) {
   if (!Array.isArray(lines) || lines.length === 0) {
     return { error: { status: 400, body: { message: "lines are required" } } };
   }
+  if (lines.length > MAX_INVOICE_LINES) {
+    return { error: { status: 400, body: { message: "A quote can include at most 20 lines" } } };
+  }
   const priced = [];
   for (const line of lines) {
     if (!line || typeof line.sku !== "string" || !Number.isSafeInteger(line.quantity) || line.quantity <= 0) {
@@ -217,10 +232,13 @@ async function storeInvoice(client, input, quote, priced, hash) {
     await client.query(SQL.insertInvoice, [
       id, input.memberId, quote.subtotalPaise, quote.taxPaise, quote.totalPaise, note,
     ]);
-    for (let index = 0; index < priced.length; index += 1) {
-      const line = priced[index];
-      await client.query(SQL.insertLine, [`${id}:${index + 1}`, id, line.sku, line.quantity, line.pricePaise]);
-    }
+    await client.query(SQL.insertLines, [
+      priced.map((_, index) => `${id}:${index + 1}`),
+      priced.map(() => id),
+      priced.map((line) => line.sku),
+      priced.map((line) => line.quantity),
+      priced.map((line) => line.pricePaise),
+    ]);
     if (requestId) {
       const inserted = await client.query(SQL.insertRequest, [input.memberId, requestId, hash, id]);
       if (inserted.rowCount === 0) {
@@ -240,7 +258,7 @@ async function storeInvoice(client, input, quote, priced, hash) {
   }
 }
 
-export async function handleInvoiceRequest({ method, memberId, accessCode, body }) {
+export async function handleInvoiceRequest({ method, memberId, accessCode, body, after }) {
   const missing = configError();
   if (missing) return missing;
   if (method === "POST" && (body == null || typeof body !== "object" || Array.isArray(body))) {
@@ -251,10 +269,18 @@ export async function handleInvoiceRequest({ method, memberId, accessCode, body 
       const denied = authorize(memberId ?? "", accessCode ?? "");
       if (denied) return denied;
       await prepareSchema();
+      const cursor = typeof after === "string" ? after : "";
       return await withClient(async (client) => {
-        const ids = await client.query(SQL.listIds, [memberId]);
-        const invoices = [];
-        for (const row of ids.rows) invoices.push(await readInvoice(client, row.id));
+        const page = await client.query(SQL.listPage, [memberId, cursor, INVOICE_PAGE_SIZE]);
+        const ids = page.rows.map((row) => row.id);
+        const lineRows = ids.length === 0 ? [] : (await client.query(SQL.readPageLines, [ids])).rows;
+        const linesByInvoice = new Map();
+        for (const line of lineRows) {
+          const group = linesByInvoice.get(line.invoice_id) ?? [];
+          group.push({ id: line.id, sku: line.sku, quantity: line.quantity, pricePaise: line.pricePaise });
+          linesByInvoice.set(line.invoice_id, group);
+        }
+        const invoices = page.rows.map((row) => ({ ...row, lines: linesByInvoice.get(row.id) ?? [] }));
         return { status: 200, body: { invoices } };
       });
     }

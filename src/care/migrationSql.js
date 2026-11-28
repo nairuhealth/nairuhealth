@@ -1,4 +1,4 @@
-export const MIGRATION_VERSION = 2;
+export const MIGRATION_VERSION = 3;
 
 export const MIGRATION_SQL = `
 CREATE TABLE IF NOT EXISTS members (
@@ -30,4 +30,7 @@ CREATE TABLE IF NOT EXISTS invoice_requests (
   invoice_id TEXT NOT NULL REFERENCES invoices (id),
   PRIMARY KEY (member_id, client_request_id)
 );
+
+CREATE INDEX IF NOT EXISTS invoices_member_id_idx ON invoices (member_id);
+CREATE INDEX IF NOT EXISTS invoice_lines_invoice_id_idx ON invoice_lines (invoice_id);
 `;
