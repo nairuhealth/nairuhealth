@@ -50,6 +50,7 @@ export async function submitQuote(quote) {
         note: quote.note ?? "",
         lines: quote.lines.map((line) => ({ sku: line.sku, quantity: line.quantity })),
         clientRequestId: quote.clientRequestId ?? "",
+        accessCode: quote.accessCode ?? "",
       }),
     });
   } catch {
@@ -88,7 +89,14 @@ function assertIntegerPaise(amountPaise) {
 
 export function reserveBalance(amountPaise) {
   assertIntegerPaise(amountPaise);
-  inflightTotal += amountPaise;
+  if (amountPaise <= 0) {
+    throw new TypeError("amountPaise must be a positive integer");
+  }
+  const next = inflightTotal + amountPaise;
+  if (!Number.isSafeInteger(next)) {
+    throw new RangeError("reserved balance is out of range");
+  }
+  inflightTotal = next;
   return inflightTotal;
 }
 
