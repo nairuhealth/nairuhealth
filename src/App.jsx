@@ -1501,9 +1501,18 @@ function FrameLayer({ label, onClose, children }) {
     previousLayers.forEach((el) => {
       el.inert = true;
     });
-    const items = sheetFocusable(layerRef.current);
-    const dismiss = items.find((el) => /^(close|done|got it|cancel)$/i.test(el.textContent.trim()));
-    (dismiss || items[0])?.focus();
+    const contentFocus = layerRef.current?.querySelector("[data-initial-focus]");
+    const cards = layerRef.current ? [...layerRef.current.querySelectorAll(".nh-modal-card")] : [];
+    const showFromTop = () => cards.forEach((el) => { el.scrollTop = 0; });
+    if (contentFocus instanceof HTMLElement) {
+      showFromTop();
+      contentFocus.focus({ preventScroll: true });
+      showFromTop();
+    } else {
+      const items = sheetFocusable(layerRef.current);
+      const dismiss = items.find((el) => /^(close|done|got it|cancel)$/i.test(el.textContent.trim()));
+      (dismiss || items[0])?.focus({ preventScroll: true });
+    }
 
     const onKey = (event) => {
       if (layerRef.current?.inert || modalRoot?.lastElementChild !== layerRef.current) return;
@@ -3037,7 +3046,13 @@ function BodySystemDetail({ member, systemKey, onClose }) {
             <span className="w-3 h-3 rounded-full" style={{ background: color }} />
           </div>
           <div>
-            <p style={{ fontFamily: FONT_BODY, color: C.text, fontSize: 15, fontWeight: 700 }}>{def?.label} — {member.name}</p>
+            <h2
+              tabIndex={-1}
+              data-initial-focus
+              style={{ fontFamily: FONT_BODY, color: C.text, fontSize: 15, fontWeight: 700, margin: 0 }}
+            >
+              {def?.label} — {member.name}
+            </h2>
             <span
               className="px-2 py-0.5 rounded-full inline-block mt-1"
               style={{ background: `${color}22`, color, fontFamily: FONT_BODY, fontSize: 10.5, fontWeight: 700 }}
