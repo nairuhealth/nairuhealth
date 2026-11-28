@@ -131,11 +131,29 @@ test("a held connector press across a resize opens the system under the pointer"
   await act(async () => {
     root.render(<BodySystemMap memberId="appa" onSystemClick={(key) => opened.push(key)} />);
   });
+  const svg = document.querySelector("svg");
+  useSvgCoordinates(svg);
   const vision = document.querySelector('line[data-connector-key="vision"]');
   const liver = document.querySelector('line[data-connector-key="liver"]');
   const at = (type, x, y) => new dom.window.PointerEvent(type, {
     bubbles: true, button: 0, clientX: x, clientY: y, pointerId: 1, isPrimary: true,
   });
+  await act(async () => {
+    liver.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, clientX: 213.96, clientY: 138.71,
+    }));
+  });
+  assert.deepEqual(opened, ["digestion"], "a click on the expanded Liver target opens the visible Digestion dash");
+  opened.length = 0;
+  await act(async () => {
+    liver.dispatchEvent(at("pointerdown", 213.96, 138.71));
+    dom.window.dispatchEvent(at("pointerup", 213.96, 138.71));
+    liver.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, clientX: 213.96, clientY: 138.71,
+    }));
+  });
+  assert.deepEqual(opened, ["digestion"], "a press on the expanded Liver target keeps Digestion");
+  opened.length = 0;
   await act(async () => {
     vision.dispatchEvent(at("pointerdown", 280, 40));
     width = 320;
@@ -157,6 +175,16 @@ test("a held connector press across a resize opens the system under the pointer"
     }));
   });
   assert.deepEqual(opened, ["vision"], "a connector that leaves the diagram does not open a neighbor");
+
+  opened.length = 0;
+  await act(async () => {
+    liver.dispatchEvent(at("pointerdown", 231.72, 147.23));
+    dom.window.dispatchEvent(at("pointerup", 300, 125));
+    liver.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, clientX: 300, clientY: 125,
+    }));
+  });
+  assert.deepEqual(opened, [], "a release inside the connector box and off its stroke does not open it");
 
   await act(async () => { root.unmount(); });
   dom.window.close();

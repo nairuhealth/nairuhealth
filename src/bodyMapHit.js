@@ -95,6 +95,16 @@ export function nearestConnector(point) {
   return best ? { system: best, dist: bestDist } : null;
 }
 
+export function selectionContainsPoint(selection, point) {
+  if (!selection || !point) return false;
+  const system = selection.system || SYSTEM_DEFS.find((item) => item.key === selection.key);
+  if (!system) return false;
+  if (selection.kind === "marker") {
+    return Math.hypot(point.x - system.ax, point.y - system.ay) <= MARKER_HIT_RADIUS;
+  }
+  return distanceToSegment(point, connectorSegment(system)) <= CONNECTOR_HIT_RADIUS;
+}
+
 export function bodyMapHit(point) {
   const visibleMarkers = [];
   const candidates = [];

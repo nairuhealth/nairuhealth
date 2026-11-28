@@ -422,6 +422,95 @@ test("a real pointer press across the map breakpoint opens the system detail", {
     })()`), "liver detail from the connector cap");
     assert.match(liverOpened, /Liver/);
     await evaluate(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
+    await waitFor(async () => evaluate(`document.querySelector("[role='dialog']") ? null : true`), "dialog closed before the overlapped dash");
+    const overlap = await waitFor(async () => evaluate(`(() => {
+      const line = document.querySelector('line[data-connector-key="liver"]');
+      const svg = line && line.ownerSVGElement;
+      if (!svg) return null;
+      svg.scrollIntoView({ block: "center" });
+      const point = svg.createSVGPoint();
+      point.x = 213.96;
+      point.y = 138.71;
+      const screen = point.matrixTransform(svg.getScreenCTM());
+      if (!screen) return null;
+      const x = Math.round(screen.x);
+      const y = Math.round(screen.y);
+      const hit = document.elementFromPoint(x, y);
+      const target = hit && hit.closest("line[data-connector-key]");
+      if (!target) return null;
+      return { x, y, key: target.getAttribute("data-connector-key") };
+    })()`), "visible Digestion dash under the Liver target");
+    assert.equal(overlap.key, "liver", "the expanded Liver target is painted over the Digestion dash");
+    await c("Input.dispatchMouseEvent", { type: "mousePressed", x: overlap.x, y: overlap.y, button: "left", clickCount: 1 });
+    await c("Input.dispatchMouseEvent", { type: "mouseReleased", x: overlap.x, y: overlap.y, button: "left", clickCount: 1 });
+    const digestionOpened = await waitFor(async () => evaluate(`(() => {
+      const dialog = document.querySelector("[role='dialog']");
+      return dialog ? dialog.getAttribute("aria-label") : null;
+    })()`), "digestion detail from the visible dash");
+    assert.match(digestionOpened, /Digestion/);
+    await evaluate(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
+    await waitFor(async () => evaluate(`document.querySelector("[role='dialog']") ? null : true`), "dialog closed before the off-stroke release");
+    const offStroke = await waitFor(async () => evaluate(`(() => {
+      const line = document.querySelector('line[data-connector-key="liver"]');
+      const svg = line && line.ownerSVGElement;
+      if (!svg) return null;
+      svg.scrollIntoView({ block: "center" });
+      const box = line.getBoundingClientRect();
+      if (box.width < 8 || box.height < 8) return null;
+      const x1 = Number(line.getAttribute("x1"));
+      const y1 = Number(line.getAttribute("y1"));
+      const x2 = Number(line.getAttribute("x2"));
+      const y2 = Number(line.getAttribute("y2"));
+      const matrix = svg.getScreenCTM();
+      if (!matrix) return null;
+      const inverse = matrix.inverse();
+      const toLocal = (x, y) => {
+        const point = svg.createSVGPoint();
+        point.x = x;
+        point.y = y;
+        return point.matrixTransform(inverse);
+      };
+      const strokeDistance = (local) => {
+        const dx = x2 - x1;
+        const dy = y2 - y1;
+        const len2 = dx * dx + dy * dy;
+        const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((local.x - x1) * dx + (local.y - y1) * dy) / len2));
+        return Math.hypot(local.x - (x1 + t * dx), local.y - (y1 + t * dy));
+      };
+      const toScreen = (x, y) => {
+        const point = svg.createSVGPoint();
+        point.x = x;
+        point.y = y;
+        const screen = point.matrixTransform(matrix);
+        return { x: Math.round(screen.x), y: Math.round(screen.y) };
+      };
+      const press = toScreen(231.72, 147.23);
+      const pressed = document.elementFromPoint(press.x, press.y);
+      const pressedLine = pressed && pressed.closest("line[data-connector-key]");
+      if (!pressedLine || pressedLine.getAttribute("data-connector-key") !== "liver") return null;
+      let release = null;
+      for (let x = box.left + 1; x < box.right && !release; x += 4) {
+        for (let y = box.top + 1; y < box.bottom; y += 4) {
+          const sx = Math.round(x);
+          const sy = Math.round(y);
+          if (sx < box.left || sx > box.right || sy < box.top || sy > box.bottom) continue;
+          const distance = strokeDistance(toLocal(sx, sy));
+          if (distance <= 7) continue;
+          release = { x: sx, y: sy, distance };
+          break;
+        }
+      }
+      if (!release) return null;
+      return { press, release };
+    })()`), "a point inside the Liver box and off its stroke");
+    assert.ok(offStroke.release.distance > 7);
+    await c("Input.dispatchMouseEvent", { type: "mousePressed", x: offStroke.press.x, y: offStroke.press.y, button: "left", clickCount: 1 });
+    await c("Input.dispatchMouseEvent", { type: "mouseMoved", x: offStroke.release.x, y: offStroke.release.y, button: "left" });
+    await c("Input.dispatchMouseEvent", { type: "mouseReleased", x: offStroke.release.x, y: offStroke.release.y, button: "left", clickCount: 1 });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const afterOffStroke = await evaluate(`document.querySelector("[role='dialog']") ? "open" : "closed"`);
+    assert.equal(afterOffStroke, "closed", "releasing inside the connector box and off its stroke does not open it");
+    await evaluate(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
     await waitFor(async () => evaluate(`document.querySelector("[role='dialog']") ? null : true`), "dialog closed before scroll checks");
     const clamp = await waitFor(async () => evaluate(`(() => {
       const button = [...document.querySelectorAll("button")].find((el) => (el.getAttribute("aria-label") || "").startsWith("Vision") && el.closest("svg"));

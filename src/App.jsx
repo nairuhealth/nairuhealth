@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import CategoryDemoScreen from "./CategoryDemoScreen.jsx";
-import { BODY_MAP_LAYOUT, CONNECTOR_HIT_RADIUS, MARKER_HIT_RADIUS, STROKE_DASH, SYSTEM_DEFS, VISIBLE_MARKER_RADIUS, VISIBLE_STROKE_WIDTH, bodyMapHit, connectorSegment } from "./bodyMapHit.js";
+import { BODY_MAP_LAYOUT, CONNECTOR_HIT_RADIUS, MARKER_HIT_RADIUS, STROKE_DASH, SYSTEM_DEFS, VISIBLE_MARKER_RADIUS, VISIBLE_STROKE_WIDTH, bodyMapHit, connectorSegment, selectionContainsPoint } from "./bodyMapHit.js";
 import {
   Home as HomeIcon,
   Users,
@@ -3211,11 +3211,12 @@ function ShareParentsCareScreen({ onBack }) {
 }
 
 function svgLocalPoint(svg, event) {
+  if (!svg?.createSVGPoint || !svg.getScreenCTM) return null;
   const point = svg.createSVGPoint();
   point.x = event.clientX;
   point.y = event.clientY;
   const matrix = svg.getScreenCTM();
-  if (!matrix) return null;
+  if (!matrix || !point.matrixTransform) return null;
   return point.matrixTransform(matrix.inverse());
 }
 
@@ -3230,21 +3231,24 @@ export function BodySystemMap({ memberId, onSystemClick }) {
   const W = 400;
   const H = 340;
   const { rightBoxX, rightBoxW, leftBoxX, leftBoxW, boxH } = BODY_MAP_LAYOUT;
-  const openAtPoint = (event) => {
-    const svg = event.currentTarget.ownerSVGElement;
-    const marked = event.currentTarget.getAttribute("data-connector-key") || event.currentTarget.getAttribute("data-marker-key");
-    const point = svg ? svgLocalPoint(svg, event) : null;
-    const hit = marked ? null : point ? bodyMapHit(point) : null;
-    const key = marked || hit?.system.key;
-    if (!key) return;
-    event.preventDefault();
-    event.stopPropagation();
+  const openResolved = (key) => {
+    const svg = svgRef.current;
+    if (!svg || !key) return;
     const listButton = [...svg.parentElement.querySelectorAll("button[data-system-key]")].find(
       (el) => !svg.contains(el) && el.getAttribute("data-system-key") === key,
     );
     const mapButton = svg.querySelector(`button[data-system-key="${key}"]`);
     const button = compact === true && listButton instanceof HTMLElement ? listButton : mapButton;
     onSystemClick(key, button instanceof HTMLElement ? button : null);
+  };
+  const openAtPoint = (event) => {
+    const svg = event.currentTarget.ownerSVGElement;
+    const point = svg ? svgLocalPoint(svg, event) : null;
+    const hit = point ? bodyMapHit(point) : null;
+    if (!hit) return;
+    event.preventDefault();
+    event.stopPropagation();
+    openResolved(hit.system.key);
   };
   const diagramPresses = useRef(new Map());
   useEffect(() => {
@@ -3258,10 +3262,14 @@ export function BodySystemMap({ memberId, onSystemClick }) {
       if (node.closest("button[data-system-key], g[data-system-key]")) return;
       const hit = node.closest("line[data-connector-key], circle[data-marker-key]");
       if (!hit || !svg.contains(hit)) return;
+      const point = svgLocalPoint(svg, event);
+      const resolved = point ? bodyMapHit(point) : null;
+      if (!resolved) return;
       const scroller = svg.closest("[data-app-scroll]");
       presses.set(pressKeyOf(event), {
-        key: hit.getAttribute("data-connector-key") || hit.getAttribute("data-marker-key"),
-        target: hit,
+        key: resolved.system.key,
+        kind: resolved.kind,
+        system: resolved.system,
         x: event.clientX,
         y: event.clientY,
         scrollTop: scroller ? scroller.scrollTop : 0,
@@ -3283,17 +3291,16 @@ export function BodySystemMap({ memberId, onSystemClick }) {
       presses.delete(pressKeyOf(event));
       const moved = Number.isFinite(event.clientX) && Number.isFinite(event.clientY)
         && Math.hypot(event.clientX - state.x, event.clientY - state.y) > 1;
-      const box = state.target.isConnected ? state.target.getBoundingClientRect() : null;
-      const outside = moved && box && (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom);
+      const releasePoint = svgLocalPoint(svg, event);
+      const stillOnShape = !moved || selectionContainsPoint(state, releasePoint);
+      const selector = state.kind === "marker"
+        ? `circle[data-marker-key="${state.key}"]`
+        : `line[data-connector-key="${state.key}"]`;
+      const stillMounted = svg.isConnected && !!svg.querySelector(selector);
       const scrolled = !!state.scroller && (state.scroller.scrollTop !== state.scrollTop || state.scroller.scrollLeft !== state.scrollLeft);
       suppressClick();
-      if (event.type === "pointercancel" || (event.button != null && event.button !== 0) || outside || scrolled || !state.target.isConnected || !state.key) return;
-      const listButton = [...svg.parentElement.querySelectorAll("button[data-system-key]")].find(
-        (el) => !svg.contains(el) && el.getAttribute("data-system-key") === state.key,
-      );
-      const mapButton = svg.querySelector(`button[data-system-key="${state.key}"]`);
-      const button = compact === true && listButton instanceof HTMLElement ? listButton : mapButton;
-      onSystemClick(state.key, button instanceof HTMLElement ? button : null);
+      if (event.type === "pointercancel" || (event.button != null && event.button !== 0) || !stillOnShape || scrolled || !stillMounted || !state.key) return;
+      openResolved(state.key);
     };
     svg.addEventListener("pointerdown", onDown);
     window.addEventListener("pointerup", onUp, true);
