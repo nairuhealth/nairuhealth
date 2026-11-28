@@ -20,6 +20,7 @@ export const BODY_MAP_LAYOUT = {
 };
 
 export const MARKER_HIT_RADIUS = 12;
+export const VISIBLE_MARKER_RADIUS = 2.6;
 export const CONNECTOR_HIT_RADIUS = 7;
 
 export function connectorSegment(system) {
@@ -71,12 +72,18 @@ export function nearestConnector(point) {
 }
 
 export function bodyMapHit(point) {
+  const visibleMarkers = [];
   const candidates = [];
   for (const system of SYSTEM_DEFS) {
     const markerDist = Math.hypot(point.x - system.ax, point.y - system.ay);
+    if (markerDist <= VISIBLE_MARKER_RADIUS) visibleMarkers.push({ kind: "marker", system, dist: markerDist });
     if (markerDist <= MARKER_HIT_RADIUS) candidates.push({ kind: "marker", system, dist: markerDist });
     const connectorDist = distanceToSegment(point, connectorSegment(system));
     if (connectorDist <= CONNECTOR_HIT_RADIUS) candidates.push({ kind: "connector", system, dist: connectorDist });
+  }
+  if (visibleMarkers.length > 0) {
+    visibleMarkers.sort((a, b) => a.dist - b.dist);
+    return { kind: "marker", system: visibleMarkers[0].system };
   }
   if (candidates.length === 0) return null;
   candidates.sort((a, b) => a.dist - b.dist);

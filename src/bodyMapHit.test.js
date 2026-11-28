@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   CONNECTOR_HIT_RADIUS,
   MARKER_HIT_RADIUS,
+  VISIBLE_MARKER_RADIUS,
   SYSTEM_DEFS,
   bodyMapHit,
   connectorSegment,
@@ -22,7 +23,7 @@ function segmentPointInsideMarker(segmentKey, markerKey) {
   for (let step = 0; step <= 40; step += 1) {
     const point = pointOnSegment(segment, step / 40);
     const markerDist = Math.hypot(point.x - marker.ax, point.y - marker.ay);
-    if (markerDist <= MARKER_HIT_RADIUS && markerDist > 0.5) return point;
+    if (markerDist <= MARKER_HIT_RADIUS && markerDist > VISIBLE_MARKER_RADIUS) return point;
   }
   return null;
 }
@@ -60,4 +61,11 @@ test("a Cardio stroke point inside the Respiration marker opens Cardio", () => {
 test("the Hearing dot opens Hearing", () => {
   const hearing = SYSTEM_DEFS.find((system) => system.key === "hearing");
   assert.equal(bodyMapHit({ x: hearing.ax, y: hearing.ay }).system.key, "hearing");
+});
+
+test("a point inside the drawn Hearing dot opens Hearing, not the nearby Mind line", () => {
+  const hearing = SYSTEM_DEFS.find((system) => system.key === "hearing");
+  const point = { x: 180, y: 44 };
+  assert.ok(Math.hypot(point.x - hearing.ax, point.y - hearing.ay) <= VISIBLE_MARKER_RADIUS);
+  assert.equal(bodyMapHit(point).system.key, "hearing");
 });

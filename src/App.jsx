@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import CategoryDemoScreen from "./CategoryDemoScreen.jsx";
-import { BODY_MAP_LAYOUT, SYSTEM_DEFS, bodyMapHit, connectorSegment } from "./bodyMapHit.js";
+import { BODY_MAP_LAYOUT, SYSTEM_DEFS, VISIBLE_MARKER_RADIUS, bodyMapHit, connectorSegment } from "./bodyMapHit.js";
 import {
   Home as HomeIcon,
   Users,
@@ -2901,7 +2901,7 @@ function BodySystemMap({ memberId, onSystemClick }) {
                 strokeDasharray="3 3"
                 opacity="0.85"
               />
-              <circle cx={s.ax} cy={s.ay} r="2.6" fill={color} />
+              <circle cx={s.ax} cy={s.ay} r={VISIBLE_MARKER_RADIUS} fill={color} />
               {onSystemClick ? (
                 <foreignObject x={boxX} y={s.ly} width={boxW} height={boxH}>
                   <button
