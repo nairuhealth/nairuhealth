@@ -6816,6 +6816,72 @@ const TABS = [
   { key: "general", label: "More", icon: LayoutGrid },
 ];
 
+const VOICE_SIZE = 54;
+const VOICE_GAP = 16;
+const VOICE_CONTROL = 48;
+const VOICE_EDGE = 8;
+
+function voiceCoversScrollport(height) {
+  return height > 0 && height < VOICE_SIZE + VOICE_GAP + VOICE_CONTROL + VOICE_EDGE;
+}
+
+function VoiceButton({ docked, onClick }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label="Voice assistant"
+      data-voice-docked={docked ? "true" : "false"}
+      className={docked ? "flex items-center justify-center shrink-0" : "absolute flex items-center justify-center shadow-lg active:scale-95 transition-transform"}
+      style={docked
+        ? { width: VOICE_SIZE, height: VOICE_SIZE, marginRight: 12, borderRadius: 27, background: C.marigold }
+        : { width: VOICE_SIZE, height: VOICE_SIZE, right: 16, bottom: `calc(100% + ${VOICE_GAP}px)`, borderRadius: 27, background: C.marigold, zIndex: 5 }}
+    >
+      <Mic size={21} color={C.bg} />
+    </button>
+  );
+}
+
+export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, footer, children }) {
+  const scrollRef = useRef(null);
+  const [docked, setDocked] = useState(false);
+  useLayoutEffect(() => {
+    const scroller = scrollRef.current;
+    if (!scroller || typeof ResizeObserver === "undefined") return undefined;
+    const update = () => setDocked(voiceCoversScrollport(scroller.getBoundingClientRect().height));
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(scroller);
+    return () => observer.disconnect();
+  }, [scrollKey]);
+  return (
+    <>
+      <div className="relative flex-1 min-h-0">
+        <div
+          ref={scrollRef}
+          data-app-scroll
+          key={scrollKey}
+          className={className}
+          onClickCapture={onClickCapture}
+          style={{
+            position: "absolute",
+            inset: 0,
+            height: "auto",
+            paddingBottom: docked ? 0 : undefined,
+            scrollPaddingBottom: docked ? 0 : undefined,
+          }}
+        >
+          {children}
+        </div>
+      </div>
+      <div className="relative shrink-0 flex items-center">
+        <VoiceButton docked={docked} onClick={onVoice} />
+        {footer}
+      </div>
+    </>
+  );
+}
+
 function BottomNav({ tab, setTab }) {
   return (
     <div
@@ -7076,8 +7142,13 @@ export default function App() {
               <span>●●●</span>
             </div>
 
-            <div className="flex-1 min-h-0">
-            <div data-app-scroll key={tab} className="nh-app-scroll h-full overflow-y-auto" onClickCapture={rememberScroll}>
+            <ScrollAndVoice
+              scrollKey={tab}
+              className="nh-app-scroll h-full overflow-y-auto"
+              onClickCapture={rememberScroll}
+              onVoice={openVoice}
+              footer={<BottomNav tab={tab} setTab={goTab} />}
+            >
               {tab === "home" && (
                 <div style={homeVisible ? undefined : { display: "none" }}>
                   <HomeScreen
@@ -7164,21 +7235,7 @@ export default function App() {
               ) : (
                 <MedsScreen />
               )}
-            </div>
-
-            </div>
-            <div className="relative shrink-0">
-              <button
-                onClick={openVoice}
-                className="absolute flex items-center justify-center shadow-lg active:scale-95 transition-transform"
-                style={{ width: 54, height: 54, right: 16, bottom: "calc(100% + 16px)", borderRadius: 27, background: C.marigold, zIndex: 5 }}
-                aria-label="Voice assistant"
-                type="button"
-              >
-                <Mic size={21} color={C.bg} />
-              </button>
-              <BottomNav tab={tab} setTab={goTab} />
-            </div>
+            </ScrollAndVoice>
             {voiceOpen && <VoiceModal onClose={closeVoice} returnFocus={voiceOpenerRef.current} />}
           </div>
         )}

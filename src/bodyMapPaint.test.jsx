@@ -3,7 +3,7 @@ import test from "node:test";
 import { createRoot } from "react-dom/client";
 import { act } from "react-dom/test-utils";
 import { JSDOM } from "jsdom";
-import { BodySystemMap, MEMBERS, MemberDetail } from "./App.jsx";
+import { BodySystemMap, MEMBERS, MemberDetail, ScrollAndVoice } from "./App.jsx";
 import { BODY_MAP_LAYOUT, SYSTEM_DEFS, VISIBLE_MARKER_RADIUS, closestOnSegment, connectorSegment } from "./bodyMapHit.js";
 
 const CROSSING = { x: 176.8, y: 43.8 };
@@ -327,17 +327,20 @@ test("resizing the map moves focus to the same system without opening it", async
     disconnect() {}
   };
   globalThis.ResizeObserver = dom.window.ResizeObserver;
-  document.body.innerHTML = "<div data-app-scroll id=\"scroll\"><div id=\"root\"></div></div>";
-  const scroller = document.getElementById("scroll");
   dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
-    if (this === scroller) {
-      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: 180, width: 320, height: 180, toJSON() { return this; } };
+    if (this.hasAttribute("data-app-scroll")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: 100, width: 320, height: 100, toJSON() { return this; } };
+    }
+    if (this.getAttribute("aria-label") === "Voice assistant") {
+      const top = this.getAttribute("data-voice-docked") === "true" ? 100 : 30;
+      return { x: 250, y: top, top, left: 250, right: 304, bottom: top + 54, width: 54, height: 54, toJSON() { return this; } };
     }
     if (this.tagName === "BUTTON" && this.getAttribute("data-system-key") && this.closest("svg")) {
       return { x: 10, y: 40, top: 40, left: 10, right: 100, bottom: 64, width: 90, height: 24, toJSON() { return this; } };
     }
     if (this.tagName === "BUTTON" && this.getAttribute("data-system-key")) {
-      const top = 420 - scroller.scrollTop;
+      const scroller = this.closest("[data-app-scroll]");
+      const top = 420 - (scroller?.scrollTop || 0);
       return { x: 10, y: top, top, left: 10, right: 150, bottom: top + 32, width: 140, height: 32, toJSON() { return this; } };
     }
     return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
@@ -346,7 +349,11 @@ test("resizing the map moves focus to the same system without opening it", async
   const opened = [];
   const root = createRoot(rootElement);
   await act(async () => {
-    root.render(<BodySystemMap memberId="appa" onSystemClick={(key) => opened.push(key)} />);
+    root.render(
+      <ScrollAndVoice scrollKey="member" onVoice={() => {}}>
+        <BodySystemMap memberId="appa" onSystemClick={(key) => opened.push(key)} />
+      </ScrollAndVoice>,
+    );
   });
 
   const svg = rootElement.querySelector("svg");
@@ -368,15 +375,20 @@ test("resizing the map moves focus to the same system without opening it", async
   width = 320;
   await resize();
   const listButton = document.activeElement;
+  const scroller = document.querySelector("[data-app-scroll]");
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
   assert.equal(document.querySelector("[role='dialog']"), null);
   assert.deepEqual(opened, []);
   assert.equal(listButton?.getAttribute("data-system-key"), "vision");
   assert.equal(svg.contains(listButton), false);
   const box = listButton.getBoundingClientRect();
   const view = scroller.getBoundingClientRect();
+  const voiceBox = voice.getBoundingClientRect();
+  assert.equal(voice.getAttribute("data-voice-docked"), "true");
   assert.ok(scroller.scrollTop > 0, "the replacement button is scrolled into view");
-  assert.ok(box.top >= view.top);
-  assert.ok(box.bottom <= view.bottom);
+  assert.ok(box.top >= view.top && box.bottom <= view.bottom, "the focused button stays inside the scrollport");
+  assert.ok(voiceBox.top >= view.bottom, "the voice button sits outside the scrollport");
+  assert.ok(box.bottom <= voiceBox.top && (box.right <= voiceBox.left || box.left >= voiceBox.right || box.bottom <= voiceBox.top), "the focused button is clear of the voice button");
 
   width = 480;
   await resize();
