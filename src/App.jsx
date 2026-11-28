@@ -2881,7 +2881,11 @@ export function BodySystemMap({ memberId, onSystemClick }) {
     if (!hit) return;
     event.preventDefault();
     event.stopPropagation();
-    const button = svg.querySelector(`button[aria-label="${hit.system.label}"]`);
+    const listButton = [...svg.parentElement.querySelectorAll("button.body-system-label")].find(
+      (el) => !svg.contains(el) && el.getAttribute("aria-label") === hit.system.label,
+    );
+    const mapButton = svg.querySelector(`button[aria-label="${hit.system.label}"]`);
+    const button = compact && listButton instanceof HTMLElement ? listButton : mapButton;
     onSystemClick(hit.system.key, button instanceof HTMLElement ? button : null);
   };
 
@@ -2930,7 +2934,7 @@ export function BodySystemMap({ memberId, onSystemClick }) {
           const boxW = s.side === "right" ? rightBoxW : leftBoxW;
           return (
             <g key={s.key}>
-              {interactive ? (
+              {interactive && !compact ? (
                 <foreignObject x={boxX} y={s.ly} width={boxW} height={boxH}>
                   <button
                     type="button"

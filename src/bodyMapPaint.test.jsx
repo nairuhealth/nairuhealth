@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createRoot } from "react-dom/client";
-import { act } from "react";
+import { act } from "react-dom/test-utils";
 import { JSDOM } from "jsdom";
 import { BodySystemMap } from "./App.jsx";
 import { SYSTEM_DEFS, VISIBLE_MARKER_RADIUS, closestOnSegment, connectorSegment } from "./bodyMapHit.js";
@@ -134,24 +134,42 @@ test("a map narrower than 400 pixels keeps diagram hits and the list opens Visio
     root.render(
       <BodySystemMap
         memberId="appa"
-        onSystemClick={(key) => opened.push(key)}
+        onSystemClick={(key, opener) => opened.push({ key, opener })}
       />,
     );
   });
 
   const svg = rootElement.querySelector("svg");
+  const hearing = SYSTEM_DEFS.find((system) => system.key === "hearing");
   const hitLines = [...svg.querySelectorAll("line")].filter((line) => line.getAttribute("stroke") === "transparent");
-  const mapButtons = [...svg.querySelectorAll("button")];
+  const marker = [...svg.querySelectorAll("circle")].find((circle) => (
+    circle.getAttribute("fill") === "transparent"
+    && Number(circle.getAttribute("cx")) === hearing.ax
+    && Number(circle.getAttribute("cy")) === hearing.ay
+  ));
   const listButtons = [...rootElement.querySelectorAll("button.body-system-label")].filter((button) => !svg.contains(button));
   assert.ok(hitLines.length > 0, "the diagram keeps its pointer targets");
-  assert.ok(mapButtons.length > 0, "the diagram keeps its labels");
+  assert.equal(svg.querySelectorAll("button").length, 0);
+  assert.ok(marker, "expected the Hearing hit target");
   assert.equal(listButtons.length, 10);
+  useSvgCoordinates(svg);
+  await act(async () => {
+    marker.dispatchEvent(new window.MouseEvent("click", {
+      bubbles: true,
+      cancelable: true,
+      clientX: hearing.ax,
+      clientY: hearing.ay,
+    }));
+  });
+  assert.equal(opened[0]?.key, "hearing");
+  assert.equal(svg.contains(opened[0]?.opener), false);
+  assert.equal(opened[0]?.opener?.getAttribute("aria-label"), "Hear");
   const vision = listButtons.find((button) => button.getAttribute("aria-label") === "Vision");
   assert.ok(vision, "expected the Vision list button");
   await act(async () => {
     vision.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
   });
-  assert.deepEqual(opened, ["vision"]);
+  assert.equal(opened[1]?.key, "vision");
 
   await act(async () => {
     root.unmount();
