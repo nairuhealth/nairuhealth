@@ -326,9 +326,9 @@ function clearContactFallback() {
 
 function retireCancelledContacts() {
   if (cancelledTouchContacts.size === 0) return;
-  for (const id of cancelledTouchContacts) nativeTouchContacts.delete(id);
-  cancelledTouchContacts.clear();
+  for (const id of [...cancelledTouchContacts]) dropTouchContact(id);
   clearContactFallback();
+  stopTouchTargetWatch();
 }
 
 function releaseCancelledContacts() {
@@ -357,11 +357,22 @@ function eachTouch(list, visit) {
 const touchTargets = new Map();
 let touchTargetObserver = null;
 
-function rememberTouch(touch, target) {
+function contactTarget(touch, fallback) {
+  if (touch && touch.target && typeof touch.target.isConnected === "boolean") return touch.target;
+  if (fallback && typeof fallback.isConnected === "boolean") return fallback;
+  return null;
+}
+
+function rememberTouch(touch, fallback) {
   if (!touch || touch.identifier == null) return;
-  nativeTouchContacts.add(touch.identifier);
-  cancelledTouchContacts.delete(touch.identifier);
-  if (target && typeof target.isConnected === "boolean") touchTargets.set(touch.identifier, target);
+  const id = touch.identifier;
+  const tracked = nativeTouchContacts.has(id);
+  nativeTouchContacts.add(id);
+  cancelledTouchContacts.delete(id);
+  if (!tracked) {
+    const target = contactTarget(touch, fallback);
+    if (target) touchTargets.set(id, target);
+  }
   watchTouchTargets();
 }
 
@@ -406,7 +417,6 @@ function retireDisconnectedContacts() {
 
 function noteTouchStart(event) {
   eachTouch(event?.changedTouches, (touch) => rememberTouch(touch, event?.target));
-  eachTouch(event?.touches, (touch) => rememberTouch(touch, event?.target));
 }
 
 function noteNativeScroll(target) {

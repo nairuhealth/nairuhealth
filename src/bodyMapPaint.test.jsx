@@ -11046,6 +11046,127 @@ test("a daily tip opens after Voice closes while a touch is still down", async (
   dom.window.close();
 });
 
+test("a daily tip stays closed when a dialog closes while a finger remains on the page", async () => {
+  const dom = installDom();
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) {
+      const box = target.getBoundingClientRect();
+      this.callback([{ target, contentRect: box }]);
+    }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => { root.render(<App />); });
+  const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+  await act(async () => {
+    start.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const scroller = document.querySelector("[data-app-scroll]");
+  const at = (type) => new dom.window.PointerEvent(type, { bubbles: true, button: 0, pointerId: 3, isPrimary: true, pointerType: "touch" });
+  const touch = (type, touches, changed = touches) => {
+    const event = new dom.window.Event(type, { bubbles: true });
+    Object.defineProperty(event, "touches", { value: touches });
+    Object.defineProperty(event, "changedTouches", { value: changed });
+    return event;
+  };
+  await act(async () => {
+    scroller.dispatchEvent(touch("touchstart", [{ identifier: 3 }]));
+    scroller.dispatchEvent(at("pointerdown"));
+    await new Promise((resolve) => setTimeout(resolve, 700));
+  });
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  await act(async () => {
+    voice.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const dialog = document.querySelector("[role='dialog'][aria-label='Voice assistant']");
+  assert.ok(dialog, "Voice is open");
+  await act(async () => {
+    dialog.dispatchEvent(touch("touchstart", [{ identifier: 3 }, { identifier: 9 }], [{ identifier: 3 }, { identifier: 9 }]));
+    document.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  });
+  assert.equal(document.querySelector("[role='dialog'][aria-label='Voice assistant']"), null, "Escape closes Voice");
+  await act(async () => {
+    scroller.dispatchEvent(at("pointerup"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.equal(document.querySelector("[aria-label=\"Today's Health Tip\"]"), null, "the tip stays closed while the page finger remains down");
+  await act(async () => {
+    scroller.dispatchEvent(touch("touchend", [], [{ identifier: 3 }]));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.ok(document.querySelector("[aria-label=\"Today's Health Tip\"]"), "the tip opens once the page finger lifts");
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("a daily tip opens after a cancelled swipe settles and the touch watch stops", async () => {
+  const dom = installDom();
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) {
+      const box = target.getBoundingClientRect();
+      this.callback([{ target, contentRect: box }]);
+    }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  const NativeObserver = dom.window.MutationObserver;
+  let disconnects = 0;
+  let observations = 0;
+  dom.window.MutationObserver = function TouchWatch(callback) {
+    const observer = new NativeObserver((records, obs) => {
+      observations += 1;
+      callback(records, obs);
+    });
+    this.observe = (node, options) => observer.observe(node, options);
+    this.disconnect = () => {
+      disconnects += 1;
+      observer.disconnect();
+    };
+    this.takeRecords = () => observer.takeRecords();
+  };
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => { root.render(<App />); });
+  const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+  await act(async () => {
+    start.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const scroller = document.querySelector("[data-app-scroll]");
+  const at = (type) => new dom.window.PointerEvent(type, { bubbles: true, button: 0, pointerId: 3, isPrimary: true, pointerType: "touch" });
+  const touch = (type, touches, changed = touches) => {
+    const event = new dom.window.Event(type, { bubbles: true });
+    Object.defineProperty(event, "touches", { value: touches });
+    Object.defineProperty(event, "changedTouches", { value: changed });
+    return event;
+  };
+  await act(async () => {
+    scroller.dispatchEvent(touch("touchstart", [{ identifier: 3 }]));
+    scroller.dispatchEvent(at("pointerdown"));
+    await new Promise((resolve) => setTimeout(resolve, 700));
+  });
+  await act(async () => {
+    scroller.dispatchEvent(at("pointercancel"));
+    scroller.dispatchEvent(touch("touchcancel", [], [{ identifier: 3 }]));
+    scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+    scroller.dispatchEvent(new dom.window.Event("scrollend", { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 900));
+  });
+  assert.ok(document.querySelector("[aria-label=\"Today's Health Tip\"]"), "the tip opens once the cancelled swipe settles");
+  assert.ok(disconnects >= 1, "the touch watch stops once the cancelled swipe settles");
+  const seen = observations;
+  document.body.appendChild(document.createElement("div"));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.equal(observations, seen, "a later page change leaves the retired touch watch idle");
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("a daily tip stays closed when a new touch reuses a cancelled id before the fallback", async () => {
   const dom = installDom();
   dom.window.ResizeObserver = class {
