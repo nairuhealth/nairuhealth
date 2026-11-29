@@ -383,14 +383,24 @@ function settleNativeScroller(scroller) {
   }
   if (nativeScrollers.size === 0) wheelScrollActive = false;
   if (nativeScrollers.size === 0 && nativeTouchContacts.size === 0) nativeScrollGesture = false;
+  retireFinishedScrollForKeyboard();
   releaseNativeScrollHold(moved);
   releaseGestureTrackingIfIdle();
   if (!gestureHoldRemains()) clearReleaseKeepsOffset();
   sealOffsetFromCancelledContacts();
 }
 
+function nativeScrollStillHeld() {
+  return wheelScrollActive || nativeTouchContacts.size > 0 || scrollerPresses.size > 0 || nativeScrollers.size > 0 || scrollTakeovers > 0;
+}
+
+function retireFinishedScrollForKeyboard() {
+  if (nativeScrollStillHeld() || !keyboardActivationHeld()) return;
+  retireCompletedSwipeOffset();
+}
+
 function gestureHoldRemains() {
-  return wheelScrollActive || nativeTouchContacts.size > 0 || scrollerPresses.size > 0 || keyboardActivationHeld() || nativeScrollers.size > 0 || scrollTakeovers > 0;
+  return nativeScrollStillHeld() || keyboardActivationHeld();
 }
 
 function releaseGestureTrackingIfIdle() {
@@ -619,6 +629,7 @@ function finishTouchContacts() {
   clearContactFallback();
   if (nativeScrollers.size === 0 && scrollTakeovers === 0) {
     nativeScrollGesture = false;
+    retireFinishedScrollForKeyboard();
     releaseNativeScrollHold();
     releaseGestureTrackingIfIdle();
     if (!gestureHoldRemains()) clearReleaseKeepsOffset();
