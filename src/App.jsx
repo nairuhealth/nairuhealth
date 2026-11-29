@@ -561,6 +561,7 @@ function noteUserWheel(event) {
   rememberScrollOffset(scroller);
   wheelScrollActive = true;
   nativeScrollers.add(scroller);
+  watchTouchTargets();
   if (starting) noteGestureOrigin(scroller);
   armWheelIdle(scroller);
 }
@@ -708,6 +709,7 @@ function noteNativeScroll(target) {
     noteGestureScroll(scroller);
     noteScrollerMovement(scroller);
     nativeScrollers.add(scroller);
+    watchTouchTargets();
     armWheelIdle(scroller);
     return;
   }
@@ -718,6 +720,7 @@ function noteNativeScroll(target) {
   clearScrollTakeover();
   clearContactFallback();
   nativeScrollers.add(scroller);
+  watchTouchTargets();
   const timer = nativeScrollTimers.get(scroller);
   if (timer) clearTimeout(timer);
   nativeScrollTimers.delete(scroller);
