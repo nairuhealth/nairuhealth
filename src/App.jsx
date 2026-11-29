@@ -8321,7 +8321,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       boundReleasedVoice();
       syncVoiceBlock();
       noteRelease(true);
-      if (!onButton && Number.isFinite(event.clientX) && Number.isFinite(event.clientY)) {
+      if (Number.isFinite(event.clientX) && Number.isFinite(event.clientY)) {
         const points = voiceOutsidePointsRef.current.filter((point) => point.x !== event.clientX || point.y !== event.clientY);
         points.push({ key, x: event.clientX, y: event.clientY });
         voiceOutsidePointsRef.current = points.slice(-4);
@@ -8502,8 +8502,10 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
     };
     const outsideHit = voiceOutsidePointsRef.current.some((point) => pointsMatch(point.x, point.y, event.clientX, event.clientY));
     if (outsideHit) {
-      if (matchedSuccessKey() != null) return decide(true);
       voiceOutsidePointsRef.current = voiceOutsidePointsRef.current.filter((point) => !pointsMatch(point.x, point.y, event.clientX, event.clientY));
+      if (matchedSuccessKey() != null) return decide(true);
+      const pendingKey = closestPending(true) ?? closestPending(false);
+      if (pendingKey != null && pointsMatch(cancelled.get(pendingKey)?.x, cancelled.get(pendingKey)?.y, event.clientX, event.clientY)) return consumePending(pendingKey);
       return decide(true);
     }
     if (!clickOnVoice) {
