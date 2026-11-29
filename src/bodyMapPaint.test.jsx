@@ -1751,6 +1751,30 @@ test("a pointer cancel keeps a deferred opener reveal until the swipe settles", 
     });
     assert.equal(document.activeElement, vision, "the opener keeps focus when the swipe settles");
     assert.ok(scroller.scrollTop > 0, "the opener reveals after the swipe settles without moving the page");
+
+    scroller.scrollTop = 0;
+    await act(async () => {
+      vision.focus();
+      click(vision);
+    });
+    assert.ok(document.querySelector("[role='dialog']"), "the system detail opens for the return swipe");
+    await act(async () => { scroller.dispatchEvent(at("pointerdown")); });
+    await act(async () => {
+      scroller.dispatchEvent(at("pointercancel"));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      document.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    assert.equal(scroller.scrollTop, 0, "the page stays put when the return swipe starts");
+    await act(async () => {
+      scroller.scrollTop = 40;
+      scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+      scroller.scrollTop = 0;
+      scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+      scroller.dispatchEvent(new dom.window.Event("scrollend", { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 150));
+    });
+    assert.equal(scroller.scrollTop, 0, "an away-and-back swipe keeps the offset the gesture ended on");
+    assert.equal(document.activeElement, vision, "an away-and-back swipe keeps focus on the opener");
     await act(async () => { root.unmount(); });
   } finally {
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;

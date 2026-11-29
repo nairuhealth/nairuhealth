@@ -292,12 +292,31 @@ function releaseNativeScrollHold() {
   nativeScrollEnded.forEach((notify) => notify());
 }
 
+let gestureScrollMovedFlag = false;
+let gestureScrollUnwatch = null;
+
+function noteGestureScroll(scroller) {
+  const origin = gestureScrollOrigin;
+  if (!origin || origin.scroller !== scroller) return;
+  if (scroller.scrollTop !== origin.top || scroller.scrollLeft !== origin.left) gestureScrollMovedFlag = true;
+}
+
+function releaseGestureScrollWatch() {
+  if (!gestureScrollUnwatch) return;
+  gestureScrollUnwatch();
+  gestureScrollUnwatch = null;
+}
+
 function noteGestureOrigin(scroller) {
   if (!scroller) return;
+  releaseGestureScrollWatch();
   gestureScrollOrigin = { scroller, top: scroller.scrollTop, left: scroller.scrollLeft };
+  gestureScrollMovedFlag = false;
+  gestureScrollUnwatch = subscribeScrollerScroll(scroller, () => noteGestureScroll(scroller));
 }
 
 function gestureScrollMoved() {
+  if (gestureScrollMovedFlag) return true;
   const origin = gestureScrollOrigin;
   if (!origin || !origin.scroller || !origin.scroller.isConnected) return false;
   return origin.scroller.scrollTop !== origin.top || origin.scroller.scrollLeft !== origin.left;
@@ -315,6 +334,7 @@ function holdDeferredReveal(el) {
   deferredRevealWatch = () => {
     if (nativeScrollHeld()) return;
     cancelDeferredRevealWatch();
+    releaseGestureScrollWatch();
     if (gestureScrollMoved()) {
       deferredReveal = null;
       return;
@@ -458,6 +478,7 @@ function noteNativeScroll(target) {
   if (!nativeScrollGesture && nativeTouchContacts.size === 0) return;
   const scroller = appScrollerOf(target);
   if (!scroller) return;
+  noteGestureScroll(scroller);
   nativeScrollGesture = true;
   clearScrollTakeover();
   clearContactFallback();
@@ -574,6 +595,9 @@ function clearNativeScrollHold() {
   scrollTakeovers = 0;
   nativeScrollGesture = false;
   cancelDeferredRevealWatch();
+  releaseGestureScrollWatch();
+  gestureScrollMovedFlag = false;
+  gestureScrollOrigin = null;
 }
 
 function timedSheetHeld() {
@@ -9082,6 +9106,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
     let releasePressScroll = () => {};
     const notePressScroll = () => {
       if (!pointerHeld.current || pressScrolled) return;
+      noteGestureScroll(scroller);
       if (scroller.scrollTop === pressOriginTop && scroller.scrollLeft === pressOriginLeft) return;
       pressScrolled = true;
       pendingReveal.current = false;
@@ -9180,7 +9205,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
         scrollSettling.current = false;
         return;
       }
-      const movedSincePress = scroller.scrollTop !== pressOriginTop || scroller.scrollLeft !== pressOriginLeft;
+      const movedSincePress = gestureScrollMoved();
       const keep = scrollKeep.current || scrolledAway || movedSincePress;
       if (!keep && nativeScrollHeld()) {
         scrollSettling.current = false;
@@ -9189,7 +9214,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
           if (nativeScrollHeld()) return;
           releaseNativeRevealRetry();
           if (!layoutCurrent || !scroller.isConnected) return;
-          const moved = scroller.scrollTop !== pressOriginTop || scroller.scrollLeft !== pressOriginLeft;
+          const moved = gestureScrollMoved();
           finishPressLayout(moved);
         };
         nativeScrollEnded.add(nativeRevealRetry);
@@ -9197,6 +9222,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       }
       releaseNativeRevealRetry();
       cancelDeferredRevealWatch();
+      releaseGestureScrollWatch();
       const rect = scroller.getBoundingClientRect();
       const height = availableScrollportHeight(scroller, rect);
       const live = {
@@ -9337,6 +9363,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       layoutCurrent = false;
       releaseNativeRevealRetry();
       cancelDeferredRevealWatch();
+      releaseGestureScrollWatch();
       scrollSettling.current = false;
       scrollKeep.current = false;
       pendingLayout.current = null;
