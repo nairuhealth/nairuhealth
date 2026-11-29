@@ -354,13 +354,59 @@ function eachTouch(list, visit) {
   for (let index = 0; index < list.length; index += 1) visit(list[index]);
 }
 
+const touchTargets = new Map();
+let touchTargetObserver = null;
+
+function rememberTouch(touch, target) {
+  if (!touch || touch.identifier == null) return;
+  nativeTouchContacts.add(touch.identifier);
+  cancelledTouchContacts.delete(touch.identifier);
+  if (target && typeof target.isConnected === "boolean") touchTargets.set(touch.identifier, target);
+  watchTouchTargets();
+}
+
+function dropTouchContact(id) {
+  nativeTouchContacts.delete(id);
+  cancelledTouchContacts.delete(id);
+  touchTargets.delete(id);
+}
+
+function watchTouchTargets() {
+  const Observer = typeof window !== "undefined" ? window.MutationObserver : undefined;
+  if (touchTargetObserver || typeof Observer !== "function" || typeof document === "undefined" || !document.body) return;
+  touchTargetObserver = new Observer(() => {
+    if (!retireDisconnectedContacts()) return;
+    if (nativeTouchContacts.size === 0) {
+      for (const scroller of [...nativeScrollers]) settleNativeScroller(scroller);
+      clearScrollTakeover();
+      nativeScrollGesture = false;
+    }
+    finishTouchContacts();
+  });
+  touchTargetObserver.observe(document.body, { childList: true, subtree: true });
+}
+
+function stopTouchTargetWatch() {
+  if (touchTargets.size > 0 || !touchTargetObserver) return;
+  touchTargetObserver.disconnect();
+  touchTargetObserver = null;
+}
+
+function retireDisconnectedContacts() {
+  let removed = false;
+  for (const [id, target] of touchTargets) {
+    if (target && target.isConnected === false) {
+      dropTouchContact(id);
+      removed = true;
+    }
+  }
+  stopTouchTargetWatch();
+  return removed;
+}
+
 function noteTouchStart(event) {
-  eachTouch(event?.changedTouches, (touch) => {
-    if (touch && touch.identifier != null) nativeTouchContacts.add(touch.identifier);
-  });
-  eachTouch(event?.touches, (touch) => {
-    if (touch && touch.identifier != null) nativeTouchContacts.add(touch.identifier);
-  });
+  eachTouch(event?.changedTouches, (touch) => rememberTouch(touch, event?.target));
+  eachTouch(event?.touches, (touch) => rememberTouch(touch, event?.target));
 }
 
 function noteNativeScroll(target) {
@@ -405,21 +451,27 @@ function finishTouchContacts() {
 
 function noteTouchContactEnd(event) {
   const changed = event?.changedTouches;
+  const touches = event?.touches;
   if (changed && typeof changed.length === "number" && changed.length > 0) {
     eachTouch(changed, (touch) => {
-      if (touch && touch.identifier != null) nativeTouchContacts.delete(touch.identifier);
+      if (touch && touch.identifier != null) dropTouchContact(touch.identifier);
     });
-  } else if (event?.touches && typeof event.touches.length === "number") {
+  } else if (!(touches && typeof touches.length === "number")) {
+    nativeTouchContacts.clear();
+    cancelledTouchContacts.clear();
+    touchTargets.clear();
+    stopTouchTargetWatch();
+  }
+  if (touches && typeof touches.length === "number") {
     const remaining = new Set();
-    eachTouch(event.touches, (touch) => {
+    eachTouch(touches, (touch) => {
       if (touch && touch.identifier != null) remaining.add(touch.identifier);
     });
     for (const id of [...nativeTouchContacts]) {
-      if (!remaining.has(id)) nativeTouchContacts.delete(id);
+      if (!remaining.has(id)) dropTouchContact(id);
     }
-  } else {
-    nativeTouchContacts.clear();
   }
+  retireDisconnectedContacts();
   finishTouchContacts();
 }
 
@@ -468,6 +520,11 @@ function clearNativeScrollHold() {
   scrollTakeoverTimers.clear();
   nativeTouchContacts.clear();
   cancelledTouchContacts.clear();
+  touchTargets.clear();
+  if (touchTargetObserver) {
+    touchTargetObserver.disconnect();
+    touchTargetObserver = null;
+  }
   clearContactFallback();
   scrollTakeovers = 0;
   nativeScrollGesture = false;
