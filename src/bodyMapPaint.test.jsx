@@ -2937,6 +2937,63 @@ test("a breakpoint change leaves focus that moved outside the map", async () => 
   dom.window.close();
 });
 
+test("a breakpoint change follows focus to the system chosen before commit", async () => {
+  const dom = installDom();
+  let width = 480;
+  const observers = [];
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: 0, top: 0, left: 0, right: width, bottom: 300, width, height: 300, toJSON() { return this; },
+  });
+  dom.window.ResizeObserver = class {
+    constructor(callback) {
+      this.callback = callback;
+      observers.push(this);
+    }
+    observe(target) {
+      this.target = target;
+      this.callback([{ target, contentRect: target.getBoundingClientRect() }]);
+    }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.hasAttribute("data-app-scroll")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: 400, width: 320, height: 400, toJSON() { return this; } };
+    }
+    if (this.tagName === "BUTTON" && this.getAttribute("data-system-key")) {
+      return { x: 16, y: 80, top: 80, left: 16, right: 200, bottom: 120, width: 184, height: 40, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="member" onVoice={() => {}}>
+        <BodySystemMap memberId="appa" onSystemClick={() => {}} />
+      </ScrollAndVoice>,
+    );
+  });
+  const svg = document.querySelector("svg");
+  const vision = svg.querySelector('button[data-system-key="vision"]');
+  const dental = svg.querySelector('button[data-system-key="dental"]');
+  assert.ok(vision, "the wide map draws the Vision label");
+  assert.ok(dental, "the wide map draws the Dental label");
+  await act(async () => { vision.focus(); });
+  width = 320;
+  await act(async () => {
+    observers.forEach((observer) => {
+      observer.callback([{ target: observer.target, contentRect: observer.target.getBoundingClientRect() }]);
+    });
+    dental.focus();
+  });
+  const focused = document.activeElement;
+  assert.equal(focused?.getAttribute("data-system-key"), "dental", "focus follows Dental");
+  assert.equal(svg.contains(focused), false, "focus lands on Dental's list button");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("a focused row taller than 48 pixels docks the voice button when it cannot sit above the mic", async () => {
   const dom = installDom();
   let scrollHeight = 200;

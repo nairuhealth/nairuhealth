@@ -672,7 +672,22 @@ function useCompactBodyMap() {
       observer = new ResizeObserver(update);
       observer.observe(svg);
     }
+    const trackPendingFocus = (event) => {
+      if (compactRef.current === committedCompact.current) return;
+      const node = event.target;
+      if (!node || typeof node.closest !== "function" || !map.contains(node)) {
+        pendingFocusKey.current = "";
+        pendingFocusOrigin.current = null;
+        return;
+      }
+      const control = node.closest("button[data-system-key], g[data-system-key]");
+      const key = control?.getAttribute("data-system-key") || "";
+      if (!key) return;
+      pendingFocusKey.current = key;
+      pendingFocusOrigin.current = control;
+    };
     map.addEventListener("pointerdown", onLabelDown);
+    window.addEventListener("focusin", trackPendingFocus, true);
     window.addEventListener("pointermove", onLabelMove, true);
     window.addEventListener("pointerup", finishLabel, true);
     window.addEventListener("pointercancel", finishLabel, true);
@@ -690,6 +705,7 @@ function useCompactBodyMap() {
       labelPresses.clear();
       pressInterrupts.delete(interruptLabels);
       map.removeEventListener("pointerdown", onLabelDown);
+      window.removeEventListener("focusin", trackPendingFocus, true);
       window.removeEventListener("pointermove", onLabelMove, true);
       window.removeEventListener("pointerup", finishLabel, true);
       window.removeEventListener("pointercancel", finishLabel, true);
