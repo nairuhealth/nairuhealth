@@ -227,6 +227,39 @@ function keyboardActivationHeld() {
   return keyboardActivations.size > 0;
 }
 
+function homeEditorFocused() {
+  if (typeof document === "undefined") return false;
+  const active = document.activeElement;
+  if (!(active instanceof HTMLElement) || typeof active.closest !== "function") return false;
+  if (!active.closest("[data-app-scroll]")) return false;
+  if (active.isContentEditable) return true;
+  const tag = active.tagName;
+  if (tag !== "INPUT" && tag !== "TEXTAREA" && tag !== "SELECT") return false;
+  if (active.disabled || active.readOnly) return false;
+  if (tag !== "INPUT") return true;
+  const type = (active.getAttribute("type") || "text").toLowerCase();
+  return type === "text" || type === "search" || type === "email" || type === "url" || type === "tel" || type === "password" || type === "number" || type === "date" || type === "datetime-local" || type === "time" || type === "month" || type === "week";
+}
+
+function timedSheetHeld() {
+  return scrollerPressHeld() || keyboardActivationHeld() || homeEditorFocused();
+}
+
+function subscribeTimedSheetRetry(retry) {
+  const afterRelease = () => afterActivation(retry);
+  scrollerPressEnded.add(afterRelease);
+  keyboardActivationEnded.add(afterRelease);
+  const onFocus = () => afterActivation(retry);
+  document.addEventListener("focusout", onFocus);
+  document.addEventListener("focusin", onFocus);
+  return () => {
+    scrollerPressEnded.delete(afterRelease);
+    keyboardActivationEnded.delete(afterRelease);
+    document.removeEventListener("focusout", onFocus);
+    document.removeEventListener("focusin", onFocus);
+  };
+}
+
 function cancelKeyboardActivations() {
   if (keyboardActivations.size === 0) return;
   keyboardActivations.clear();
@@ -7885,6 +7918,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
   const voicePressEpochRef = useRef(new Map());
   const voiceBlockRef = useRef(null);
   const latestVoiceReleaseRef = useRef(null);
+  const voiceActivationRef = useRef(0);
   const releaseVoiceEpoch = (key) => {
     if (voicePointersRef.current.has(key) || voiceCancelledRef.current.has(key)) return;
     voicePressEpochRef.current.delete(key);
@@ -7931,6 +7965,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
     syncVoiceBlock();
   };
   const dropUnconsumedVoiceSuccess = () => {
+    voiceActivationRef.current += 1;
     if (latestVoiceReleaseRef.current?.cancelled === false) latestVoiceReleaseRef.current = null;
   };
   const suppressHeldVoice = () => {
@@ -7954,29 +7989,39 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
     const endingEpoch = voicePressEpochRef.current.get(key);
     const ownsGuard = !!entry && entry.epoch === endingEpoch;
     const finish = () => releaseVoiceEpoch(key);
+    const noteRelease = (cancelled) => {
+      latestVoiceReleaseRef.current = {
+        key,
+        cancelled,
+        epoch: endingEpoch,
+        activation: voiceActivationRef.current,
+      };
+    };
     if (event.type === "pointercancel" || !onButton) {
       if (ownsGuard) dropVoiceCancellation(key);
-      if (latestVoiceReleaseRef.current?.cancelled === false) latestVoiceReleaseRef.current = null;
+      dropUnconsumedVoiceSuccess();
       finish();
       return;
     }
     if (!entry && !trackedVoice) {
+      dropUnconsumedVoiceSuccess();
       finish();
       return;
     }
     if (trackedVoice && entry) {
       voiceCancelledRef.current.delete(key);
       syncVoiceBlock();
-      latestVoiceReleaseRef.current = { key, cancelled: false, epoch: endingEpoch };
+      noteRelease(false);
       finish();
       return;
     }
     if (entry && !ownsGuard) {
+      dropUnconsumedVoiceSuccess();
       finish();
       return;
     }
     if (entry) entry.released = true;
-    latestVoiceReleaseRef.current = { key, cancelled: !!entry, epoch: endingEpoch };
+    noteRelease(!!entry);
     finish();
   };
   const takeVoiceClick = (event) => {
@@ -8008,7 +8053,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
     }
     const latest = latestVoiceReleaseRef.current;
     latestVoiceReleaseRef.current = null;
-    if (latest && !latest.cancelled) return decide(false);
+    if (latest && !latest.cancelled && latest.activation === voiceActivationRef.current) return decide(false);
     if (latest && cancelled.has(latest.key)) {
       consumeReleased(latest.key, cancelled.get(latest.key));
       return decide(true);
@@ -8242,6 +8287,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
     };
     window.addEventListener("blur", onBlur);
     document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pointerdown", dropUnconsumedVoiceSuccess, true);
     scroller.addEventListener("pointerdown", onPointerDown);
     footerRef.current?.addEventListener("pointerdown", onPointerDown);
     document.addEventListener("pointerdown", onSheetPointerDown, true);
@@ -8262,6 +8308,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       pointerHeld.current = false;
       window.removeEventListener("blur", onBlur);
       document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pointerdown", dropUnconsumedVoiceSuccess, true);
       observer?.disconnect();
       window.removeEventListener("resize", update);
       clearPressScroll();
@@ -8459,22 +8506,14 @@ export default function App() {
   useLayoutEffect(() => {
     const tryOpen = () => {
       const gate = sheetGateRef.current;
-      if (scrollerPressHeld() || keyboardActivationHeld()) return;
+      if (timedSheetHeld()) return;
       if (!gate.tipDue || gate.showDailyTip || gate.dailyTipSeen || !gate.homeVisible || gate.voiceOpen || userDialogRef.current > 0 || openSheetCount > 0) return;
       const carried = claimPendingSheetReturn();
       tipReturnRef.current = carried || focusedControl();
       if (carried) carried.focus({ preventScroll: true });
       setShowDailyTip(true);
     };
-    if (scrollerPressHeld() || keyboardActivationHeld()) {
-      const afterRelease = () => afterActivation(tryOpen);
-      scrollerPressEnded.add(afterRelease);
-      keyboardActivationEnded.add(afterRelease);
-      return () => {
-        scrollerPressEnded.delete(afterRelease);
-        keyboardActivationEnded.delete(afterRelease);
-      };
-    }
+    if (timedSheetHeld()) return subscribeTimedSheetRetry(tryOpen);
     tryOpen();
     return undefined;
   }, [tipDue, showDailyTip, dailyTipSeen, homeVisible, voiceOpen, userDialogs, sheetCount]);
@@ -8488,22 +8527,14 @@ export default function App() {
   useLayoutEffect(() => {
     const tryOpen = () => {
       const gate = sheetGateRef.current;
-      if (scrollerPressHeld() || keyboardActivationHeld()) return;
+      if (timedSheetHeld()) return;
       if (!gate.alertsDue || gate.showHighAlerts || gate.alertsSeen || gate.showDailyTip || !gate.homeVisible || gate.voiceOpen || userDialogRef.current > 0 || openSheetCount > 0 || PENDING_ACTIONS.high.length === 0) return;
       const carried = claimPendingSheetReturn();
       alertsReturnRef.current = carried || focusedControl();
       if (carried) carried.focus({ preventScroll: true });
       setShowHighAlerts(true);
     };
-    if (scrollerPressHeld() || keyboardActivationHeld()) {
-      const afterRelease = () => afterActivation(tryOpen);
-      scrollerPressEnded.add(afterRelease);
-      keyboardActivationEnded.add(afterRelease);
-      return () => {
-        scrollerPressEnded.delete(afterRelease);
-        keyboardActivationEnded.delete(afterRelease);
-      };
-    }
+    if (timedSheetHeld()) return subscribeTimedSheetRetry(tryOpen);
     tryOpen();
     return undefined;
   }, [alertsDue, showHighAlerts, alertsSeen, showDailyTip, homeVisible, voiceOpen, userDialogs, sheetCount]);
