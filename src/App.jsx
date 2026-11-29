@@ -8434,7 +8434,15 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       const latestSuccess = !!(recorded && recorded.key === id && successLive(recorded) && atRelease(recorded));
       if (cancelled.has(id)) {
         const entry = cancelled.get(id);
-        if (pointsMatch(entry?.x, entry?.y, event.clientX, event.clientY)) consumeReleased(id, entry);
+        const exactRelease = entry?.x === event.clientX && entry?.y === event.clientY;
+        const sharesPixelWithSuccess = () => {
+          for (const [, success] of voiceSuccessRef.current) {
+            if (successLive(success) && pointsMatch(success.x, success.y, event.clientX, event.clientY)) return true;
+          }
+          const recorded = latestVoiceReleaseRef.current;
+          return !!(recorded && successLive(recorded) && pointsMatch(recorded.x, recorded.y, event.clientX, event.clientY));
+        };
+        if (pointsMatch(entry?.x, entry?.y, event.clientX, event.clientY) && (exactRelease || !sharesPixelWithSuccess())) consumeReleased(id, entry);
         return decide(true);
       }
       if (success && !successLive(success)) retireVoiceSuccess(id);
