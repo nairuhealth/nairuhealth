@@ -2071,6 +2071,74 @@ test("a reused label pointer keeps the interrupted click closed after the timer"
   dom.window.close();
 });
 
+test("a reused pointer on another control keeps the interrupted label click closed", async () => {
+  const dom = installDom();
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: 0, top: 0, left: 0, right: 480, bottom: 300, width: 480, height: 300, toJSON() { return this; },
+  });
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.tagName === "BUTTON" && this.getAttribute("data-system-key") === "vision") {
+      return { x: 220, y: 40, top: 40, left: 220, right: 300, bottom: 64, width: 80, height: 24, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="member" onVoice={() => {}}>
+        <BodySystemMap memberId="appa" onSystemClick={(key) => opened.push(key)} />
+      </ScrollAndVoice>,
+    );
+  });
+  const label = document.querySelector('button[data-system-key="vision"]');
+  const connector = document.querySelector('line[data-connector-key="vision"]');
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  useSvgCoordinates(connector.ownerSVGElement);
+  const at = (type, pointerId = 1) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: 250, clientY: 50, pointerId, isPrimary: true,
+  });
+  const connectorAt = (type) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: 280, clientY: 39, pointerId: 1, isPrimary: true,
+  });
+  const staleClick = () => new dom.window.PointerEvent("click", {
+    bubbles: true, cancelable: true, detail: 1, pointerId: 1, clientX: 250, clientY: 50,
+  });
+  await act(async () => {
+    label.dispatchEvent(at("pointerdown"));
+    dom.window.dispatchEvent(new dom.window.Event("blur"));
+    voice.dispatchEvent(at("pointerdown"));
+    label.dispatchEvent(staleClick());
+    label.dispatchEvent(staleClick());
+  });
+  assert.deepEqual(opened, [], "repeated clicks stay closed while the footer press is held");
+  await act(async () => {
+    voice.dispatchEvent(at("pointerup"));
+  });
+  assert.deepEqual(opened, [], "lifting the footer press leaves the original label closed");
+  await act(async () => {
+    label.dispatchEvent(at("pointerdown"));
+    dom.window.dispatchEvent(new dom.window.Event("blur"));
+    connector.dispatchEvent(connectorAt("pointerdown"));
+    label.dispatchEvent(staleClick());
+    label.dispatchEvent(staleClick());
+  });
+  assert.deepEqual(opened, [], "repeated clicks stay closed while the connector press is held");
+  await act(async () => {
+    connector.dispatchEvent(connectorAt("pointercancel"));
+  });
+  assert.deepEqual(opened, [], "ending the connector press leaves the original label closed");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("a reused pointer's identified click opens the label without waiting", async () => {
   const dom = installDom();
   dom.window.SVGElement.prototype.getBoundingClientRect = () => ({

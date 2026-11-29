@@ -198,6 +198,10 @@ function scrollerPressHeld() {
   return scrollerPresses.size > 0;
 }
 
+function pointerPressHeld(key) {
+  return scrollerPresses.has(key);
+}
+
 function interruptHeldPresses(scrolled) {
   scrollerPresses.clear();
   pressInterrupts.forEach((notify) => notify());
@@ -613,7 +617,7 @@ function useCompactBodyMap() {
       if (key == null && !identified) return;
       clickEvent.preventDefault();
       clickEvent.stopPropagation();
-      if (key != null && !labelPresses.has(key)) dropLabelGuard(key);
+      if (key != null && !pointerPressHeld(key)) dropLabelGuard(key);
     };
     const dropLabelGuard = (key) => {
       const guard = labelGuards.get(key);
@@ -3690,7 +3694,7 @@ export function BodySystemMap({ memberId, onSystemClick }) {
       if (key != null) {
         const guard = interruptedClicks.get(key);
         const heldKey = guard?.state?.pointerId == null ? "pointer" : guard.state.pointerId;
-        if (!presses.has(heldKey)) dropInterruptedClick(key);
+        if (!pointerPressHeld(heldKey)) dropInterruptedClick(key);
       }
     };
     let interruptedListening = false;
