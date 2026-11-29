@@ -622,7 +622,20 @@ function eachTouch(list, visit) {
 }
 
 const touchTargets = new Map();
+const touchScrollSurfaces = new Map();
 let touchTargetObserver = null;
+let keptTakeoverSurface = null;
+
+function connectedScrollSurface(target) {
+  const page = appScrollerOf(target);
+  if (page && page !== document.body && page !== document.documentElement && page.isConnected !== false) return page;
+  let node = target && target.nodeType === 1 ? target : target?.parentElement || null;
+  while (node && node.nodeType === 1 && node !== document.body && node !== document.documentElement) {
+    if (elementOwnsScroll(node)) return node;
+    node = node.parentElement;
+  }
+  return null;
+}
 
 function contactTarget(touch, fallback) {
   if (touch && touch.target && typeof touch.target.isConnected === "boolean") return touch.target;
@@ -639,7 +652,12 @@ function rememberTouch(touch, fallback) {
   cancelledTouchContacts.delete(id);
   if (!tracked || cancelled) {
     const target = contactTarget(touch, fallback);
-    if (target) touchTargets.set(id, target);
+    if (target) {
+      touchTargets.set(id, target);
+      const surface = connectedScrollSurface(target);
+      if (surface) touchScrollSurfaces.set(id, surface);
+      else touchScrollSurfaces.delete(id);
+    }
   }
   watchTouchTargets();
 }
@@ -648,6 +666,7 @@ function dropTouchContact(id) {
   nativeTouchContacts.delete(id);
   cancelledTouchContacts.delete(id);
   touchTargets.delete(id);
+  touchScrollSurfaces.delete(id);
 }
 
 function watchTouchTargets() {
@@ -656,8 +675,10 @@ function watchTouchTargets() {
   touchTargetObserver = new Observer(() => {
     const contactsRetired = retireDisconnectedContacts();
     const scrollersRetired = retireDisconnectedScrollers();
+    const keepTakeover = !!(contactsRetired && keptTakeoverSurface);
+    keptTakeoverSurface = null;
     if (!contactsRetired && !scrollersRetired) return;
-    if ((contactsRetired || scrollersRetired) && nativeTouchContacts.size === 0 && nativeScrollers.size === 0) {
+    if ((contactsRetired || scrollersRetired) && nativeTouchContacts.size === 0 && nativeScrollers.size === 0 && !keepTakeover) {
       clearScrollTakeover();
       nativeScrollGesture = false;
     }
@@ -674,8 +695,11 @@ function stopTouchTargetWatch() {
 
 function retireDisconnectedContacts() {
   let removed = false;
+  keptTakeoverSurface = null;
   for (const [id, target] of touchTargets) {
     if (target && target.isConnected === false) {
+      const surface = touchScrollSurfaces.get(id);
+      if (surface && surface.isConnected && (scrollTakeovers > 0 || nativeScrollGesture)) keptTakeoverSurface = surface;
       dropTouchContact(id);
       removed = true;
     }
@@ -713,7 +737,7 @@ function noteNativeScroll(target) {
     armWheelIdle(scroller);
     return;
   }
-  if (!nativeScrollGesture && nativeTouchContacts.size === 0) return;
+  if (!nativeScrollGesture && scrollTakeovers === 0 && nativeTouchContacts.size === 0) return;
   noteGestureScroll(scroller);
   noteScrollerMovement(scroller);
   nativeScrollGesture = true;
@@ -766,6 +790,7 @@ function noteTouchContactEnd(event) {
     nativeTouchContacts.clear();
     cancelledTouchContacts.clear();
     touchTargets.clear();
+    touchScrollSurfaces.clear();
     stopTouchTargetWatch();
   }
   if (touches && typeof touches.length === "number") {
@@ -870,6 +895,7 @@ function clearNativeScrollHold() {
   nativeTouchContacts.clear();
   cancelledTouchContacts.clear();
   touchTargets.clear();
+  touchScrollSurfaces.clear();
   if (touchTargetObserver) {
     touchTargetObserver.disconnect();
     touchTargetObserver = null;
