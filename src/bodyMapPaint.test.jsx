@@ -4510,7 +4510,13 @@ test("repeated clickless Voice releases retire their cancellation records", asyn
     voice.dispatchEvent(voiceAt("pointerup", 20));
     voice.dispatchEvent(anonymousClick());
   });
-  assert.deepEqual(opened, ["voice"], "a fresh Voice press opens the assistant once");
+  assert.deepEqual(opened, [], "the fresh press stays closed while a cancellation is still pending");
+  await act(async () => {
+    voice.dispatchEvent(new dom.window.PointerEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, pointerId: 20, clientX: 270, clientY: 360,
+    }));
+  });
+  assert.deepEqual(opened, ["voice"], "the fresh pointer's own click opens the assistant once");
 
   await act(async () => { root.unmount(); });
   dom.window.close();
@@ -4956,27 +4962,16 @@ test("coincident Voice releases stay closed until the successful pointer's click
       await releaseInterrupted();
       await releaseSuccess();
     }
-    const retryOwnsClick = !successReleasesFirst;
     await act(async () => {
       voice.dispatchEvent(anonymousClick());
     });
-    if (retryOwnsClick) {
-      assert.deepEqual(opened, ["voice"], "the same-point retry opens from a click without a pointer id");
-    } else {
-      assert.deepEqual(opened, [], "the first coincident click stays closed");
-      await act(async () => {
-        voice.dispatchEvent(anonymousClick());
-      });
-      assert.deepEqual(opened, [], "the second coincident click stays closed");
-    }
+    assert.deepEqual(opened, [], "the coincident click stays closed and leaves the successful release");
     const openedBeforeIdentified = opened.length;
     await act(async () => {
       voice.dispatchEvent(identifiedClick(successClickFirst ? 5 : 4));
       voice.dispatchEvent(identifiedClick(successClickFirst ? 4 : 5));
     });
-    assert.equal(opened.length, openedBeforeIdentified + (retryOwnsClick ? 0 : 1), retryOwnsClick
-      ? "a consumed release stays closed for a later click"
-      : "the successful pointer opens the assistant once");
+    assert.equal(opened.length, openedBeforeIdentified + 1, "the successful pointer opens the assistant once");
     await act(async () => { root.unmount(); });
     dom.window.close();
   };
@@ -5282,7 +5277,7 @@ test("a reused pointer after an expired Voice guard keeps the later tap", async 
   dom.window.close();
 });
 
-test("a same-point Voice retry opens from a click without a pointer id", async () => {
+test("a same-point Voice retry leaves the successful pointer's click", async () => {
   const dom = installDom();
   const opened = [];
   const root = createRoot(document.getElementById("root"));
@@ -5318,7 +5313,13 @@ test("a same-point Voice retry opens from a click without a pointer id", async (
   await act(async () => {
     voice.dispatchEvent(anonymousClick());
   });
-  assert.deepEqual(opened, ["voice"], "the same-point retry opens from a click without a pointer id");
+  assert.deepEqual(opened, [], "the cancelled click stays closed and leaves the successful release");
+  await act(async () => {
+    voice.dispatchEvent(new dom.window.PointerEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, pointerId: 5, clientX: point.x, clientY: point.y, pointerType: "touch",
+    }));
+  });
+  assert.deepEqual(opened, ["voice"], "the successful pointer's own click opens the assistant");
   await act(async () => {
     voice.dispatchEvent(new dom.window.PointerEvent("click", {
       bubbles: true, cancelable: true, detail: 1, pointerId: 4, clientX: point.x, clientY: point.y, pointerType: "touch",
@@ -6074,7 +6075,11 @@ test("an evicted Voice press stays closed when its release arrives", async () =>
       bubbles: true, cancelable: true, detail: 1, clientX: 270, clientY: 360,
     }));
   });
-  assert.deepEqual(opened, ["voice"], "a fresh tap opens the assistant after the evicted release");
+  assert.deepEqual(opened, [], "the fresh press stays closed while the evicted cancellation is pending");
+  await act(async () => {
+    voice.dispatchEvent(identifiedClick(20));
+  });
+  assert.deepEqual(opened, ["voice"], "the fresh pointer's own click opens the assistant after the evicted release");
 
   opened.length = 0;
   const box = { x: 200, y: 320, top: 320, left: 200, right: 320, bottom: 400, width: 120, height: 80, toJSON() { return this; } };

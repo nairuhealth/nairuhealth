@@ -8473,17 +8473,10 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
         const pendingDist = pendingKey == null ? Infinity : distanceTo(cancelled.get(pendingKey));
         if (pendingKey != null && successKey != null && pendingDist === successDist) {
           const pending = cancelled.get(pendingKey);
-          const success = voiceSuccessRef.current.get(successKey);
-          const recorded = latestVoiceReleaseRef.current;
           if (pending && Number.isFinite(pending.expiresAt) && pending.expiresAt <= Date.now()) {
             dropVoiceCancellation(pendingKey);
             if (pointsMatch(voiceSuccessRef.current.get(successKey)?.x, voiceSuccessRef.current.get(successKey)?.y, event.clientX, event.clientY)) return acceptMatchedSuccess(successKey);
             return decide(true);
-          }
-          const samePoint = !!pending && !!success && pending.x === success.x && pending.y === success.y;
-          if (!samePoint) return decide(true);
-          if (success && recorded?.key === successKey && recorded.cancelled === false && recorded.activation === success.activation && pointsMatch(success.x, success.y, event.clientX, event.clientY)) {
-            return acceptMatchedSuccess(successKey);
           }
           return decide(true);
         }
@@ -8494,7 +8487,8 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
     const releaseMatchesClick = (entry) => entry?.offButton == null || !!entry.offButton !== clickOnVoice;
     const latest = latestVoiceReleaseRef.current;
     latestVoiceReleaseRef.current = null;
-    if (latest && !latest.cancelled && latest.activation === voiceActivationRef.current && pointsMatch(latest.x, latest.y, event.clientX, event.clientY)) {
+    const pendingMatchesClick = (entry) => !!entry && entry.released === true && entry.pendingClick && pointsMatch(entry.x, entry.y, event.clientX, event.clientY);
+    if (latest && !latest.cancelled && latest.activation === voiceActivationRef.current && pointsMatch(latest.x, latest.y, event.clientX, event.clientY) && ![...cancelled.values()].some(pendingMatchesClick)) {
       return acceptMatchedSuccess(latest.key);
     }
     if (latest && cancelled.has(latest.key) && releaseMatchesClick(cancelled.get(latest.key))) {
