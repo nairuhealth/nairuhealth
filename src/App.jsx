@@ -275,10 +275,11 @@ function subscribeScrollerScroll(scroller, note) {
 function useCompactBodyMap() {
   const svgRef = useRef(null);
   const [compact, setCompact] = useState(null);
+  const [heldCompact, setHeldCompact] = useState(null);
   const compactRef = useRef(compact);
-  compactRef.current = compact;
+  compactRef.current = heldCompact == null ? compact : heldCompact;
   const committedCompact = useRef(compact);
-  committedCompact.current = compact;
+  if (heldCompact == null) committedCompact.current = compact;
   const pendingFocusKey = useRef("");
   const pendingFocusOrigin = useRef(null);
   const pendingFocusScroll = useRef(false);
@@ -331,6 +332,7 @@ function useCompactBodyMap() {
     let pressScrolledAway = false;
     const onPressesEnded = (scrolled) => {
       if (scrolled) pressScrolledAway = true;
+      setHeldCompact(null);
       releaseSettling.current = true;
       afterActivation(() => {
         if (scrollerPresses.size > 0) {
@@ -686,18 +688,19 @@ function useCompactBodyMap() {
       pendingFocusKey.current = key;
       pendingFocusOrigin.current = control;
     };
-    const holdQueuedLayout = (event) => {
-      if (event.button != null && event.button !== 0) return;
-      if (event.isPrimary === false) return;
+    const holdQueuedLayout = () => {
+      if (!scrollerPressHeld()) return;
       if (compactRef.current === committedCompact.current) return;
       pendingCompact.current = compactRef.current;
-      compactRef.current = committedCompact.current;
+      const keep = committedCompact.current;
+      compactRef.current = keep;
       pendingFocusKey.current = "";
       pendingFocusOrigin.current = null;
-      setCompact(committedCompact.current);
+      setHeldCompact(keep);
+      setCompact(keep);
     };
     map.addEventListener("pointerdown", onLabelDown);
-    window.addEventListener("pointerdown", holdQueuedLayout, true);
+    window.addEventListener("pointerdown", holdQueuedLayout);
     window.addEventListener("focusin", trackPendingFocus, true);
     window.addEventListener("pointermove", onLabelMove, true);
     window.addEventListener("pointerup", finishLabel, true);
@@ -716,7 +719,7 @@ function useCompactBodyMap() {
       labelPresses.clear();
       pressInterrupts.delete(interruptLabels);
       map.removeEventListener("pointerdown", onLabelDown);
-      window.removeEventListener("pointerdown", holdQueuedLayout, true);
+      window.removeEventListener("pointerdown", holdQueuedLayout);
       window.removeEventListener("focusin", trackPendingFocus, true);
       window.removeEventListener("pointermove", onLabelMove, true);
       window.removeEventListener("pointerup", finishLabel, true);
@@ -725,6 +728,7 @@ function useCompactBodyMap() {
     };
   }, []);
   useLayoutEffect(() => {
+    if (heldCompact != null) return;
     const liveWidth = svgRef.current?.getBoundingClientRect().width ?? 0;
     const live = liveWidth > 0 ? liveWidth < 400 : pendingCompact.current;
     if (releaseSettling.current && live != null && live !== compactRef.current) {
@@ -792,8 +796,8 @@ function useCompactBodyMap() {
     }
     if (!keepScroll) revealControl(button);
     finishSettle();
-  }, [compact]);
-  return [svgRef, compact];
+  }, [compact, heldCompact]);
+  return [svgRef, heldCompact == null ? compact : heldCompact];
 }
 
 /* ---------------------------------------------------------------
@@ -7807,6 +7811,10 @@ export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, 
   const scrollSettling = useRef(false);
   const scrollKeep = useRef(false);
   const [scrollLayout, setScrollLayout] = useState({ docked: false, width: 0, height: 0, focusTick: 0, reveal: true });
+  const [heldDock, setHeldDock] = useState(null);
+  const committedDock = useRef(scrollLayout.docked);
+  const queuedDock = useRef(null);
+  if (heldDock == null) committedDock.current = scrollLayout.docked;
   useLayoutEffect(() => {
     const scroller = scrollRef.current;
     if (!scroller) return undefined;
@@ -7829,11 +7837,19 @@ export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, 
       releasePressScroll();
       releasePressScroll = () => {};
     };
+    const holdQueuedDock = () => {
+      if (queuedDock.current == null || queuedDock.current === committedDock.current) return;
+      const keep = committedDock.current;
+      queuedDock.current = null;
+      setHeldDock(keep);
+      setScrollLayout((prev) => (prev.docked === keep ? prev : { ...prev, docked: keep, reveal: false }));
+    };
     const onPointerDown = (event) => {
       const starting = !pointerHeld.current;
       scrollerPresses.add(pressKeyOf(event));
       pointerHeld.current = true;
       scrollSettling.current = false;
+      holdQueuedDock();
       if (!starting) return;
       clearPressScroll();
       pressOriginTop = scroller.scrollTop;
@@ -7851,6 +7867,7 @@ export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, 
       scrollerPresses.delete(key);
       pointerHeld.current = scrollerPresses.size > 0;
       if (pointerHeld.current) return;
+      setHeldDock(null);
       if (scrolledAway) scrollKeep.current = true;
       scrollSettling.current = true;
       clearPressScroll();
@@ -7917,6 +7934,7 @@ export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, 
         }
         pendingLayout.current = null;
         pendingReveal.current = false;
+        queuedDock.current = next.docked === committedDock.current ? null : next.docked;
         setScrollLayout((prev) => {
           if (prev.docked === next.docked && prev.width === next.width && prev.height === next.height && prev.reveal === false) return prev;
           return { ...next, focusTick: prev.focusTick, reveal: false };
@@ -7931,6 +7949,7 @@ export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, 
       }
       pendingLayout.current = null;
       pendingReveal.current = false;
+      queuedDock.current = next.docked === committedDock.current ? null : next.docked;
       setScrollLayout((prev) => {
         const focusTick = focusChanged ? prev.focusTick + 1 : prev.focusTick;
         if (!focusChanged && prev.docked === next.docked && prev.width === next.width && prev.height === next.height) return prev;
@@ -7959,6 +7978,7 @@ export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, 
       if (scrolledAway) scrollKeep.current = true;
       scrollSettling.current = true;
       pointerHeld.current = false;
+      setHeldDock(null);
       clearPressScroll();
       interruptHeldPresses(scrolledAway);
       afterActivation(() => finishPressLayout(scrolledAway));
@@ -8029,7 +8049,7 @@ export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, 
     if (!(active instanceof HTMLElement) || !scroller?.contains(active)) return;
     revealControl(active);
   }, [scrollLayout]);
-  const docked = scrollLayout.docked;
+  const docked = heldDock == null ? scrollLayout.docked : heldDock;
   return (
     <>
       <div className="relative flex-1 min-h-0">
