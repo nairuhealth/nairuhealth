@@ -341,6 +341,55 @@ test("a drag from Cardio onto the Respiration marker does not open Cardio", asyn
   dom.window.close();
 });
 
+test("the first diagram pointer's click stays closed after another pointer releases", async () => {
+  const dom = installDom();
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: 0, top: 0, left: 0, right: 480, bottom: 400, width: 480, height: 400, toJSON() { return this; },
+  });
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(<BodySystemMap memberId="appa" onSystemClick={(key) => opened.push(key)} />);
+  });
+  const svg = document.querySelector("svg");
+  useSvgCoordinates(svg);
+  const cardio = document.querySelector('line[data-connector-key="cardio"]');
+  const at = (type, pointerId, x, y) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: x, clientY: y, pointerId, isPrimary: true,
+  });
+  const click = (pointerId) => new dom.window.PointerEvent("click", {
+    bubbles: true, cancelable: true, detail: 1, pointerId, clientX: 244, clientY: 100.5,
+  });
+  await act(async () => {
+    cardio.dispatchEvent(at("pointerdown", 1, 244, 100.5));
+    dom.window.dispatchEvent(at("pointermove", 20, 20));
+    dom.window.dispatchEvent(at("pointerup", 1, 20, 20));
+    cardio.dispatchEvent(at("pointerdown", 2, 244, 100.5));
+    cardio.dispatchEvent(at("pointerup", 2, 244, 100.5));
+    cardio.dispatchEvent(click(1));
+  });
+  assert.deepEqual(opened, ["cardio"], "the cancelled pointer's click stays closed after the other pointer opens Cardio");
+
+  opened.length = 0;
+  await act(async () => {
+    cardio.dispatchEvent(at("pointerdown", 1, 244, 100.5));
+    cardio.dispatchEvent(at("pointerup", 1, 244, 100.5));
+    cardio.dispatchEvent(at("pointerdown", 2, 244, 100.5));
+    cardio.dispatchEvent(at("pointerup", 2, 244, 100.5));
+    cardio.dispatchEvent(click(1));
+  });
+  assert.deepEqual(opened, ["cardio", "cardio"], "the first pointer's click stays closed after both releases open Cardio");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("a layout shift under the original press point cancels a drag that returns there", async () => {
   const dom = installDom();
   let originX = 0;
@@ -4927,6 +4976,7 @@ test("an interrupted Voice press stays closed after four ordinary presses", asyn
     await new Promise((resolve) => setTimeout(resolve, 1000));
   });
   assert.equal(voice.getAttribute("data-voice-guards"), null, "the interrupted Voice guard expires while ordinary presses are down");
+  assert.equal(voice.getAttribute("data-voice-origins"), "1", "ordinary presses leave the interrupted Voice origin in place");
   await act(async () => {
     voice.dispatchEvent(at("pointerup", 5, point));
     voice.dispatchEvent(new dom.window.PointerEvent("click", {
@@ -5282,14 +5332,18 @@ test("repeated abandoned Voice presses retire their cancellation records", async
       dom.window.dispatchEvent(new dom.window.Event("blur"));
     }
     const guards = Number(voice.getAttribute("data-voice-guards"));
+    const origins = Number(voice.getAttribute("data-voice-origins"));
     assert.ok(guards > 0 && guards <= 4, "abandoned Voice presses keep a bounded cancellation set");
+    assert.ok(origins > 0 && origins <= 4, "abandoned Voice presses keep a bounded origin set");
     voice.dispatchEvent(anonymousClick());
   });
   assert.deepEqual(opened, [], "an abandoned Voice press keeps the assistant closed");
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 1000));
   });
+  const retained = Number(voice.getAttribute("data-voice-origins"));
   assert.equal(voice.getAttribute("data-voice-guards"), null, "abandoned Voice presses leave no cancellation records behind");
+  assert.ok(retained > 0 && retained <= 4, "expired Voice guards leave a bounded origin set");
   await act(async () => {
     voice.dispatchEvent(voiceAt("pointerdown", 20));
     voice.dispatchEvent(voiceAt("pointerup", 20));

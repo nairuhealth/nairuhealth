@@ -3913,18 +3913,26 @@ export function BodySystemMap({ memberId, onSystemClick }) {
       }
       presses.set(pressKeyOf(event), state);
     };
-    let gestureClickBlock = null;
-    const retireGestureClick = () => {
-      if (!gestureClickBlock) return;
-      window.removeEventListener("click", gestureClickBlock, true);
-      gestureClickBlock = null;
+    const gestureClickBlocks = new Map();
+    const gestureKey = (pointerId) => (pointerId == null || pointerId === 0 ? "pointer" : pointerId);
+    const retireGestureClick = (key) => {
+      if (key == null) {
+        gestureClickBlocks.forEach((block) => window.removeEventListener("click", block, true));
+        gestureClickBlocks.clear();
+        return;
+      }
+      const block = gestureClickBlocks.get(key);
+      if (!block) return;
+      window.removeEventListener("click", block, true);
+      gestureClickBlocks.delete(key);
     };
     const onFreshPointerDown = (event) => {
       if (event.button != null && event.button !== 0) return;
-      retireGestureClick();
+      retireGestureClick(gestureKey(event.pointerId));
     };
     const suppressGestureClick = (state) => {
-      retireGestureClick();
+      const key = gestureKey(state.pointerId);
+      retireGestureClick(key);
       const block = (clickEvent) => {
         if (clickEvent.detail === 0) return;
         const node = clickEvent.target;
@@ -3936,10 +3944,10 @@ export function BodySystemMap({ memberId, onSystemClick }) {
         clickEvent.preventDefault();
         clickEvent.stopPropagation();
       };
-      gestureClickBlock = block;
+      gestureClickBlocks.set(key, block);
       window.addEventListener("click", block, true);
       setTimeout(() => {
-        if (gestureClickBlock === block) retireGestureClick();
+        if (gestureClickBlocks.get(key) === block) retireGestureClick(key);
       }, 0);
     };
     const onUp = (event) => {
@@ -7992,6 +8000,16 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
     voicePressEpochRef.current.set(key, next);
   };
   const voiceButton = () => footerRef.current?.querySelector('button[aria-label="Voice assistant"]');
+  const syncVoiceOrigins = () => {
+    const button = voiceButton();
+    if (!button) return;
+    let count = 0;
+    voiceOriginRef.current.forEach((entry) => {
+      if (entry.onVoice === true) count += 1;
+    });
+    if (count === 0) button.removeAttribute("data-voice-origins");
+    else button.setAttribute("data-voice-origins", String(count));
+  };
   const syncVoiceBlock = () => {
     const button = voiceButton();
     const current = voiceBlockRef.current;
@@ -8032,6 +8050,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
     latestVoiceReleaseRef.current = null;
     voiceSuccessRef.current.clear();
     voiceOriginRef.current.clear();
+    syncVoiceOrigins();
     syncVoiceBlock();
   };
   const retireExpiredVoiceCancellations = () => {
@@ -8124,6 +8143,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
     const ownsGuard = !!entry && entry.epoch === endingEpoch;
     const finish = () => {
       voiceOriginRef.current.delete(key);
+      syncVoiceOrigins();
       releaseVoiceEpoch(key);
     };
     const beganOnVoice = () => trackedVoice || ownsGuard || voiceOriginRef.current.get(key)?.onVoice === true;
@@ -8407,10 +8427,14 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       voiceOriginRef.current.delete(key);
       voiceOriginRef.current.set(key, { onVoice, epoch: voicePressEpochRef.current.get(key) ?? 0 });
       const ordinaryOrigins = [];
+      const voiceOrigins = [];
       voiceOriginRef.current.forEach((entry, originKey) => {
-        if (entry.onVoice !== true) ordinaryOrigins.push(originKey);
+        if (entry.onVoice === true) voiceOrigins.push(originKey);
+        else ordinaryOrigins.push(originKey);
       });
       while (ordinaryOrigins.length > 4) voiceOriginRef.current.delete(ordinaryOrigins.shift());
+      while (voiceOrigins.length > 4) voiceOriginRef.current.delete(voiceOrigins.shift());
+      syncVoiceOrigins();
       if (onVoice) voicePointersRef.current.add(key);
       const starting = !pointerHeld.current;
       scrollerPresses.add(pressKeyOf(event));
