@@ -10801,6 +10801,27 @@ test("a moving wheel drops a deferred opener reveal and a clamped wheel keeps it
     });
     assert.equal(document.activeElement, vision, "a clamped wheel keeps focus on the opener");
     assert.ok(scroller.scrollTop > 0, "a clamped wheel still reveals the opener after scrolling settles");
+
+    scroller.scrollTop = 0;
+    const press = (type) => new dom.window.PointerEvent(type, {
+      bubbles: true, button: 0, buttons: type === "pointerdown" ? 1 : 0, pointerId: 9, isPrimary: true, pointerType: "touch",
+    });
+    await act(async () => {
+      scroller.dispatchEvent(press("pointerdown"));
+      vision.focus();
+      wheel(scroller);
+      scroller.dispatchEvent(press("pointerup"));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    assert.equal(scroller.scrollTop, 0, "the focus reveal waits while the wheel has not moved");
+    await act(async () => {
+      scroller.scrollTop = 80;
+      scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+      scroller.dispatchEvent(new dom.window.Event("scrollend", { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    assert.equal(scroller.scrollTop, 80, "a wheel that moves after the release retry is queued keeps that offset");
+    assert.equal(document.activeElement, vision, "focus stays on the opener after that wheel");
     await act(async () => { root.unmount(); });
   } finally {
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;

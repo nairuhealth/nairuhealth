@@ -288,9 +288,9 @@ function nativeScrollHeld() {
   return nativeScrollers.size > 0 || scrollTakeovers > 0 || nativeTouchContacts.size > 0;
 }
 
-function releaseNativeScrollHold() {
+function releaseNativeScrollHold(moved) {
   if (nativeScrollers.size > 0 || scrollTakeovers > 0 || nativeTouchContacts.size > 0) return;
-  nativeScrollEnded.forEach((notify) => notify());
+  nativeScrollEnded.forEach((notify) => notify(!!moved));
 }
 
 let gestureScrollMovedFlag = false;
@@ -334,11 +334,11 @@ function cancelDeferredRevealWatch() {
 function holdDeferredReveal(el) {
   deferredReveal = el;
   if (!nativeScrollHeld() || deferredRevealWatch) return;
-  deferredRevealWatch = () => {
+  deferredRevealWatch = (movedDuringHold) => {
     if (nativeScrollHeld()) return;
     cancelDeferredRevealWatch();
     releaseGestureScrollWatch();
-    if (gestureScrollMoved()) {
+    if (movedDuringHold || gestureScrollMoved()) {
       deferredReveal = null;
       return;
     }
@@ -353,18 +353,19 @@ function settleNativeScroller(scroller) {
   nativeScrollTimers.delete(scroller);
   const endingWheel = wheelScrollActive && nativeScrollers.size === 1 && nativeScrollers.has(scroller);
   nativeScrollers.delete(scroller);
-  if (endingWheel && gestureScrollMoved()) {
+  const moved = endingWheel && gestureScrollMoved();
+  if (moved) {
     deferredReveal = null;
     cancelDeferredRevealWatch();
   }
+  if (nativeScrollers.size === 0) wheelScrollActive = false;
+  if (nativeScrollers.size === 0 && nativeTouchContacts.size === 0) nativeScrollGesture = false;
+  releaseNativeScrollHold(moved);
   if (endingWheel) {
     releaseGestureScrollWatch();
     gestureScrollOrigin = null;
     gestureScrollMovedFlag = false;
   }
-  if (nativeScrollers.size === 0) wheelScrollActive = false;
-  if (nativeScrollers.size === 0 && nativeTouchContacts.size === 0) nativeScrollGesture = false;
-  releaseNativeScrollHold();
 }
 
 function clearScrollTakeover() {
@@ -9255,16 +9256,16 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       if (!keep && nativeScrollHeld()) {
         scrollSettling.current = false;
         if (nativeRevealRetry) return;
-        nativeRevealRetry = () => {
+        nativeRevealRetry = (movedDuringHold) => {
           if (nativeScrollHeld()) return;
           releaseNativeRevealRetry();
           if (!layoutCurrent || !scroller.isConnected) return;
-          const moved = gestureScrollMoved();
-          finishPressLayout(moved);
+          finishPressLayout(!!movedDuringHold || gestureScrollMoved());
         };
         nativeScrollEnded.add(nativeRevealRetry);
         return;
       }
+      if (keep) scrollKeep.current = true;
       releaseNativeRevealRetry();
       cancelDeferredRevealWatch();
       releaseGestureScrollWatch();
