@@ -8311,8 +8311,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
         consumeReleased(id, cancelled.get(id));
         return decide(true);
       }
-      const armed = voiceArmedRef.current.has(id);
-      if (matchedSuccess || latestSuccess || armed) {
+      if (matchedSuccess || latestSuccess) {
         voiceArmedRef.current.delete(id);
         return decide(false);
       }
@@ -8326,7 +8325,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       const y = event.clientY;
       for (const [key, entry] of cancelled) {
         if (entry.released !== true || !entry.pendingClick) continue;
-        if ((!!entry.offButton) === offButton) {
+        if ((!!entry.offButton) === offButton && pointsMatch(entry.x, entry.y, x, y)) {
           const dx = (Number.isFinite(entry.x) ? entry.x : x) - x;
           const dy = (Number.isFinite(entry.y) ? entry.y : y) - y;
           const dist = dx * dx + dy * dy;
@@ -8372,6 +8371,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
     };
     const acceptMatchedSuccess = (successKey) => {
       voiceSuccessRef.current.delete(successKey);
+      voiceArmedRef.current.delete(successKey);
       if (latestVoiceReleaseRef.current?.key === successKey && latestVoiceReleaseRef.current.cancelled === false) {
         latestVoiceReleaseRef.current = null;
       }
@@ -8405,6 +8405,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
         let successDist = Infinity;
         for (const [key, entry] of voiceSuccessRef.current) {
           if (entry.activation !== voiceActivationRef.current || entry.offButton) continue;
+          if (!pointsMatch(entry.x, entry.y, event.clientX, event.clientY)) continue;
           const dist = distanceTo(entry);
           if (dist < successDist) {
             successDist = dist;
@@ -8421,10 +8422,8 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
             if (pointsMatch(voiceSuccessRef.current.get(successKey)?.x, voiceSuccessRef.current.get(successKey)?.y, event.clientX, event.clientY)) return acceptMatchedSuccess(successKey);
             return decide(true);
           }
-          if (success && recorded?.key === successKey && recorded.cancelled === false && recorded.activation === success.activation) {
-            voiceSuccessRef.current.delete(successKey);
-            latestVoiceReleaseRef.current = null;
-            return decide(false);
+          if (success && recorded?.key === successKey && recorded.cancelled === false && recorded.activation === success.activation && pointsMatch(success.x, success.y, event.clientX, event.clientY)) {
+            return acceptMatchedSuccess(successKey);
           }
           return decide(true);
         }

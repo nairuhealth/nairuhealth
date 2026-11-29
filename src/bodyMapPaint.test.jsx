@@ -4972,16 +4972,11 @@ test("coincident Voice releases stay closed until the successful pointer's click
     const openedBeforeIdentified = opened.length;
     await act(async () => {
       voice.dispatchEvent(identifiedClick(successClickFirst ? 5 : 4));
-    });
-    assert.equal(opened.length, openedBeforeIdentified + (successClickFirst ? 1 : 0), successClickFirst
-      ? "the successful pointer opens the assistant"
-      : "the cancelled pointer stays closed");
-    await act(async () => {
       voice.dispatchEvent(identifiedClick(successClickFirst ? 4 : 5));
     });
-    assert.equal(opened.length, openedBeforeIdentified + 1, successClickFirst
-      ? "the cancelled pointer stays closed"
-      : "the successful pointer opens the assistant");
+    assert.equal(opened.length, openedBeforeIdentified + (retryOwnsClick ? 0 : 1), retryOwnsClick
+      ? "a consumed release stays closed for a later click"
+      : "the successful pointer opens the assistant once");
     await act(async () => { root.unmount(); });
     dom.window.close();
   };
@@ -4989,6 +4984,48 @@ test("coincident Voice releases stay closed until the successful pointer's click
   await run(false, true);
   await run(true, false);
   await run(true, true);
+});
+
+test("an equidistant click between two Voice releases stays closed", async () => {
+  const dom = installDom();
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="home" onVoice={() => opened.push("voice")}>
+        <button type="button">Choose row</button>
+      </ScrollAndVoice>,
+    );
+  });
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  const box = { x: 200, y: 320, top: 320, left: 200, right: 360, bottom: 400, width: 160, height: 80, toJSON() { return this; } };
+  voice.getBoundingClientRect = () => box;
+  document.elementFromPoint = (x, y) => (x >= 200 && x <= 360 && y >= 320 && y <= 400 ? voice : document.body);
+  const at = (type, pointerId, x, y) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: x, clientY: y, pointerId, isPrimary: true, pointerType: "touch",
+  });
+  await act(async () => {
+    voice.dispatchEvent(at("pointerdown", 4, 300, 360));
+    dom.window.dispatchEvent(new dom.window.Event("blur"));
+    voice.dispatchEvent(at("pointerup", 4, 300, 360));
+    voice.dispatchEvent(at("pointerdown", 5, 260, 360));
+    voice.dispatchEvent(at("pointerup", 5, 260, 360));
+  });
+  await act(async () => {
+    voice.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, clientX: 280, clientY: 360,
+    }));
+  });
+  assert.deepEqual(opened, [], "a click between the two releases stays closed");
+  await act(async () => {
+    voice.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, clientX: 260, clientY: 360,
+    }));
+  });
+  assert.deepEqual(opened, ["voice"], "the successful release still opens from its own click");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
 });
 
 test("an unrelated lift over Voice keeps the successful tap", async () => {
