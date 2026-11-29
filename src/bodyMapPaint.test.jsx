@@ -433,6 +433,59 @@ test("the first diagram pointer's click stays closed after another pointer relea
   dom.window.close();
 });
 
+test("an interrupted diagram press keeps the completed release's click closed", async () => {
+  const dom = installDom();
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: 0, top: 0, left: 0, right: 480, bottom: 400, width: 480, height: 400, toJSON() { return this; },
+  });
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="member" onVoice={() => {}}>
+        <BodySystemMap memberId="appa" onSystemClick={(key) => opened.push(key)} />
+      </ScrollAndVoice>,
+    );
+  });
+  const cardio = document.querySelector('line[data-connector-key="cardio"]');
+  useSvgCoordinates(cardio.ownerSVGElement);
+  const at = (type, pointerId, x, y) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: x, clientY: y, pointerId, isPrimary: true,
+  });
+  const anonymous = () => new dom.window.MouseEvent("click", {
+    bubbles: true, cancelable: true, detail: 1, clientX: 244, clientY: 100.5,
+  });
+  const identified = (pointerId) => new dom.window.PointerEvent("click", {
+    bubbles: true, cancelable: true, detail: 1, pointerId, clientX: 244, clientY: 100.5,
+  });
+  await act(async () => {
+    cardio.dispatchEvent(at("pointerdown", 1, 244, 100.5));
+    dom.window.dispatchEvent(new dom.window.Event("blur"));
+    cardio.dispatchEvent(at("pointerdown", 2, 244, 100.5));
+    cardio.dispatchEvent(at("pointerup", 2, 244, 100.5));
+  });
+  assert.deepEqual(opened, ["cardio"], "the completed release opens Cardio once");
+  await act(async () => {
+    cardio.dispatchEvent(anonymous());
+    cardio.dispatchEvent(identified(2));
+  });
+  assert.deepEqual(opened, ["cardio"], "the interrupted click and the completed click both stay closed");
+  await act(async () => {
+    cardio.dispatchEvent(at("pointerdown", 3, 244, 100.5));
+    cardio.dispatchEvent(at("pointerup", 3, 244, 100.5));
+  });
+  assert.deepEqual(opened, ["cardio", "cardio"], "a later press opens Cardio after both follow-up clicks");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("a layout shift under the original press point cancels a drag that returns there", async () => {
   const dom = installDom();
   let originX = 0;
@@ -5346,6 +5399,57 @@ test("an expired Voice guard stays closed when the captured release lands outsid
     }));
   });
   assert.deepEqual(opened, ["voice"], "a fresh Voice press opens the assistant once");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("a delayed anonymous click stays closed after an outside Voice release expires", async () => {
+  const dom = installDom();
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="home" onVoice={() => opened.push("voice")}>
+        <button type="button">Choose row</button>
+      </ScrollAndVoice>,
+    );
+  });
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  const box = { x: 200, y: 320, top: 320, left: 200, right: 320, bottom: 400, width: 120, height: 80, toJSON() { return this; } };
+  voice.getBoundingClientRect = () => box;
+  document.elementFromPoint = (x, y) => (x < 220 || y < 340 ? document.body : voice);
+  const at = (type, pointerId, x, y) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: x, clientY: y, pointerId, isPrimary: true, pointerType: "touch",
+  });
+  await act(async () => {
+    voice.dispatchEvent(at("pointerdown", 4, 260, 360));
+    voice.dispatchEvent(at("pointerup", 4, 20, 20));
+  });
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  });
+  await act(async () => {
+    voice.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, clientX: 20, clientY: 20,
+    }));
+  });
+  assert.deepEqual(opened, [], "the expired outside release keeps the anonymous click closed");
+  await act(async () => {
+    voice.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 0, clientX: 20, clientY: 20,
+    }));
+  });
+  assert.deepEqual(opened, ["voice"], "a keyboard activation still opens the assistant");
+  opened.length = 0;
+  await act(async () => {
+    voice.dispatchEvent(at("pointerdown", 5, 260, 360));
+    voice.dispatchEvent(at("pointerup", 5, 260, 360));
+    voice.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, clientX: 260, clientY: 360,
+    }));
+  });
+  assert.deepEqual(opened, ["voice"], "a fresh tap opens the assistant after the expired outside release");
 
   await act(async () => { root.unmount(); });
   dom.window.close();

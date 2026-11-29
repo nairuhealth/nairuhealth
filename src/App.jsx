@@ -3837,44 +3837,29 @@ export function BodySystemMap({ memberId, onSystemClick }) {
       }
       return null;
     };
-    const onInterruptedClick = (clickEvent) => {
-      if (clickEvent.detail === 0) return;
-      const node = clickEvent.target;
-      const hit = node && typeof node.closest === "function"
-        ? node.closest("line[data-connector-key], circle[data-marker-key]")
-        : null;
-      const key = chooseInterrupted(clickEvent);
-      const identified = guardPointer(clickEvent) == null
-        && hit
-        && [...interruptedClicks.values()].some((guard) => guard.state.hit === hit && guard.state.pointerId != null);
-      if (key == null && !identified) return;
-      clickEvent.preventDefault();
-      clickEvent.stopPropagation();
-      if (key != null) {
-        const guard = interruptedClicks.get(key);
-        const heldKey = guard?.state?.pointerId == null ? "pointer" : guard.state.pointerId;
-        if (!pointerPressHeld(heldKey)) dropInterruptedClick(key);
-      }
+    const gestureClickBlocks = new Map();
+    let diagramClickListening = false;
+    const gestureKey = (pointerId) => (pointerId == null || pointerId === 0 ? "pointer" : pointerId);
+    const syncDiagramClick = () => {
+      const needed = interruptedClicks.size > 0 || gestureClickBlocks.size > 0;
+      if (needed === diagramClickListening) return;
+      if (needed) window.addEventListener("click", onDiagramClick, true);
+      else window.removeEventListener("click", onDiagramClick, true);
+      diagramClickListening = needed;
     };
-    let interruptedListening = false;
     const dropInterruptedClick = (key) => {
       const guard = interruptedClicks.get(key);
       if (!guard) return;
       clearTimeout(guard.timer);
       interruptedClicks.delete(key);
-      if (interruptedClicks.size > 0 || !interruptedListening) return;
-      window.removeEventListener("click", onInterruptedClick, true);
-      interruptedListening = false;
+      syncDiagramClick();
     };
     const armInterruptedClick = (state, ttl = 0) => {
       const key = interruptedKey(state);
       dropInterruptedClick(key);
-      if (!interruptedListening) {
-        window.addEventListener("click", onInterruptedClick, true);
-        interruptedListening = true;
-      }
       const timer = ttl == null ? 0 : setTimeout(() => dropInterruptedClick(key), ttl);
       interruptedClicks.set(key, { state, timer });
+      syncDiagramClick();
     };
     const onDown = (event) => {
       if (event.button !== 0 || event.isPrimary === false) return;
@@ -3913,25 +3898,30 @@ export function BodySystemMap({ memberId, onSystemClick }) {
       }
       presses.set(pressKeyOf(event), state);
     };
-    const gestureClickBlocks = new Map();
-    let gestureClickListener = false;
-    const gestureKey = (pointerId) => (pointerId == null || pointerId === 0 ? "pointer" : pointerId);
-    const releaseGestureListener = () => {
-      if (!gestureClickListener || gestureClickBlocks.size > 0) return;
-      window.removeEventListener("click", onGestureClick, true);
-      gestureClickListener = false;
-    };
-    const onGestureClick = (clickEvent) => {
+    const onDiagramClick = (clickEvent) => {
       if (clickEvent.detail === 0) return;
       const node = clickEvent.target;
       if (!node || typeof node.closest !== "function") return;
       const hit = node.closest("line[data-connector-key], circle[data-marker-key]");
       if (!hit || !svg.contains(hit)) return;
       const clickPointer = clickEvent.pointerId;
+      const identified = clickPointer != null && clickPointer !== 0;
+      const interruptedOwner = chooseInterrupted(clickEvent);
+      const anonymousInterrupted = !identified && [...interruptedClicks.values()].some((guard) => guard.state.hit === hit && guard.state.pointerId != null);
+      if (interruptedOwner != null || anonymousInterrupted) {
+        clickEvent.preventDefault();
+        clickEvent.stopPropagation();
+        if (interruptedOwner != null) {
+          const guard = interruptedClicks.get(interruptedOwner);
+          const heldKey = guard?.state?.pointerId == null ? "pointer" : guard.state.pointerId;
+          if (!pointerPressHeld(heldKey)) dropInterruptedClick(interruptedOwner);
+        }
+        return;
+      }
       let matched = null;
       for (const [key, state] of gestureClickBlocks) {
         if (!state?.hit) continue;
-        if (clickPointer != null && clickPointer !== 0 && state.pointerId != null && clickPointer !== state.pointerId) continue;
+        if (identified && state.pointerId != null && clickPointer !== state.pointerId) continue;
         matched = key;
         break;
       }
@@ -3939,12 +3929,12 @@ export function BodySystemMap({ memberId, onSystemClick }) {
       clickEvent.preventDefault();
       clickEvent.stopPropagation();
       gestureClickBlocks.delete(matched);
-      releaseGestureListener();
+      syncDiagramClick();
     };
     const retireGestureClick = (key) => {
       if (key == null) gestureClickBlocks.clear();
       else gestureClickBlocks.delete(key);
-      releaseGestureListener();
+      syncDiagramClick();
     };
     const onFreshPointerDown = (event) => {
       if (event.button != null && event.button !== 0) return;
@@ -3959,9 +3949,7 @@ export function BodySystemMap({ memberId, onSystemClick }) {
         if (oldest === key) break;
         gestureClickBlocks.delete(oldest);
       }
-      if (gestureClickListener) return;
-      window.addEventListener("click", onGestureClick, true);
-      gestureClickListener = true;
+      syncDiagramClick();
     };
     const onUp = (event) => {
       const state = presses.get(pressKeyOf(event));
@@ -8323,6 +8311,21 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
     if (!clickOnVoice) {
       const pendingKey = closestPending(true);
       if (pendingKey != null) return consumePending(pendingKey);
+      const recorded = latestVoiceReleaseRef.current;
+      let successKey = null;
+      for (const [key, entry] of voiceSuccessRef.current) {
+        if (entry.activation !== voiceActivationRef.current || entry.cancelled !== false) continue;
+        successKey = key;
+        break;
+      }
+      const latestSuccess = !!(recorded && recorded.cancelled === false && recorded.activation === voiceActivationRef.current);
+      if (successKey == null && !latestSuccess) return decide(true);
+      if (successKey != null) {
+        voiceSuccessRef.current.delete(successKey);
+        voiceArmedRef.current.delete(successKey);
+      }
+      if (latestSuccess) latestVoiceReleaseRef.current = null;
+      return decide(false);
     } else {
       const button = voiceButton();
       const box = button && typeof button.getBoundingClientRect === "function" ? button.getBoundingClientRect() : null;
