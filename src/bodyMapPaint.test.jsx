@@ -5428,6 +5428,54 @@ test("a different Voice pointer opens before the cancellation expires", async ()
   dom.window.close();
 });
 
+test("two older Voice cancellations leave the fresh anonymous click", async () => {
+  const dom = installDom();
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="home" onVoice={() => opened.push("voice")}>
+        <button type="button">Choose row</button>
+      </ScrollAndVoice>,
+    );
+  });
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  const box = { x: 200, y: 320, top: 320, left: 200, right: 320, bottom: 400, width: 120, height: 80, toJSON() { return this; } };
+  voice.getBoundingClientRect = () => box;
+  const point = { x: 260, y: 360 };
+  document.elementFromPoint = (x, y) => (x < 220 || y < 340 ? document.body : voice);
+  const at = (type, pointerId) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: point.x, clientY: point.y, pointerId, isPrimary: true, pointerType: "touch",
+  });
+  const anonymousClick = () => new dom.window.MouseEvent("click", {
+    bubbles: true, cancelable: true, detail: 1, clientX: point.x, clientY: point.y,
+  });
+  const interrupt = async (pointerId) => {
+    await act(async () => {
+      voice.dispatchEvent(at("pointerdown", pointerId));
+      dom.window.dispatchEvent(new dom.window.Event("blur"));
+    });
+    await act(async () => {
+      voice.dispatchEvent(at("pointerup", pointerId));
+    });
+  };
+  await interrupt(4);
+  await interrupt(5);
+  await act(async () => {
+    voice.dispatchEvent(anonymousClick());
+  });
+  assert.deepEqual(opened, [], "the consumed anonymous click stays closed");
+  await act(async () => {
+    voice.dispatchEvent(at("pointerdown", 6));
+    voice.dispatchEvent(at("pointerup", 6));
+    voice.dispatchEvent(anonymousClick());
+  });
+  assert.deepEqual(opened, ["voice"], "the fresh tap opens from a single anonymous click");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("a Voice cancellation that lands after the tap expires and a later tap opens", async () => {
   const dom = installDom();
   const opened = [];

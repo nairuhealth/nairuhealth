@@ -8543,7 +8543,10 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       if (pendingKey != null && pointsMatch(cancelled.get(pendingKey)?.x, cancelled.get(pendingKey)?.y, event.clientX, event.clientY)) return consumePending(pendingKey);
       const successKey = matchedSuccessKey();
       if (successKey == null) return decide(true);
-      if (liveCancellationMatches()) return decide(true);
+      if (liveCancellationMatches()) {
+        if (successOutlastsCancellation(successKey)) return acceptMatchedSuccess(successKey);
+        return decide(true);
+      }
       return acceptMatchedSuccess(successKey);
     } else {
       const button = voiceButton();
@@ -8569,7 +8572,10 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
             successKey = key;
           }
         }
-        if (successKey != null && liveCancellationMatches()) return decide(true);
+        if (successKey != null && liveCancellationMatches()) {
+          if (successOutlastsCancellation(successKey)) return acceptMatchedSuccess(successKey);
+          return decide(true);
+        }
         const pendingDist = pendingKey == null ? Infinity : distanceTo(cancelled.get(pendingKey));
         if (pendingKey != null && successKey != null && pendingDist === successDist) {
           const pending = cancelled.get(pendingKey);
@@ -8578,6 +8584,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
             if (pointsMatch(voiceSuccessRef.current.get(successKey)?.x, voiceSuccessRef.current.get(successKey)?.y, event.clientX, event.clientY)) return acceptMatchedSuccess(successKey);
             return decide(true);
           }
+          if (successOutlastsCancellation(successKey)) return acceptMatchedSuccess(successKey);
           return decide(true);
         }
         if (pendingKey != null && pendingDist < successDist) return consumePending(pendingKey);
