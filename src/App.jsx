@@ -8103,6 +8103,17 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       return;
     }
     if (!entry && !trackedVoice) {
+      const retiringEpoch = endingEpoch ?? 0;
+      voiceCancelledRef.current.set(key, { released: true, epoch: retiringEpoch });
+      boundReleasedVoice();
+      syncVoiceBlock();
+      const retiringKey = key;
+      setTimeout(() => {
+        const current = voiceCancelledRef.current.get(retiringKey);
+        if (!current || current.released !== true || current.epoch !== retiringEpoch) return;
+        releaseVoiceCancellation(retiringKey);
+      }, 0);
+      noteRelease(true);
       dropUnconsumedVoiceSuccess();
       finish();
       return;
