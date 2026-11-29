@@ -350,6 +350,17 @@ function cancelDeferredRevealWatch() {
   deferredRevealWatch = null;
 }
 
+function settleDeferredReveal(moved, preserveOffset) {
+  const queuedAfterSwipe = deferredRevealSealedSwipe;
+  const swipeMoved = !!(moved || gestureScrollMoved());
+  cancelDeferredRevealWatch();
+  if (preserveOffset || (!queuedAfterSwipe && swipeMoved)) {
+    deferredReveal = null;
+    return;
+  }
+  flushDeferredReveal();
+}
+
 let deferredRevealSealedSwipe = false;
 
 function holdDeferredReveal(el) {
@@ -358,14 +369,8 @@ function holdDeferredReveal(el) {
   if (!nativeScrollHeld() || deferredRevealWatch) return;
   deferredRevealWatch = (movedDuringHold) => {
     if (nativeScrollHeld()) return;
-    cancelDeferredRevealWatch();
-    const queuedAfterSwipe = deferredRevealSealedSwipe;
     releaseGestureScrollWatch();
-    if (!queuedAfterSwipe && (movedDuringHold || gestureScrollMoved())) {
-      deferredReveal = null;
-      return;
-    }
-    flushDeferredReveal();
+    settleDeferredReveal(movedDuringHold, false);
   };
   nativeScrollEnded.add(deferredRevealWatch);
 }
@@ -9375,7 +9380,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
         releaseKeepsOffset = true;
       }
       releaseNativeRevealRetry();
-      cancelDeferredRevealWatch();
+      settleDeferredReveal(scrolledAway, keep);
       if (!keyboardActivationHeld()) endGestureTracking();
       const rect = scroller.getBoundingClientRect();
       const height = availableScrollportHeight(scroller, rect);
@@ -9387,8 +9392,6 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       const reveal = pendingReveal.current;
       pendingLayout.current = null;
       pendingReveal.current = false;
-      if (keep) deferredReveal = null;
-      else flushDeferredReveal();
       const focusedInside = document.activeElement instanceof HTMLElement && scroller.contains(document.activeElement);
       setScrollLayout((prev) => {
         const same = prev.docked === live.docked && prev.width === live.width && prev.height === live.height;
