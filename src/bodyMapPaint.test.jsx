@@ -3542,6 +3542,109 @@ test("a second Voice press keeps the original pointer closed after a keyboard mo
   dom.window.close();
 });
 
+test("a completed Voice press opens when its click has no pointer id", async () => {
+  const dom = installDom();
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  function Harness() {
+    const [page, setPage] = useState("home");
+    return (
+      <>
+        <button type="button" aria-label="Open member" onClick={() => setPage("member")}>Open member</button>
+        <button type="button" aria-label="Open home" onClick={() => setPage("home")}>Open home</button>
+        <ScrollAndVoice scrollKey="home" screenKey={page} onVoice={() => opened.push("voice")}>
+          <button type="button">{page}</button>
+        </ScrollAndVoice>
+      </>
+    );
+  }
+  await act(async () => { root.render(<Harness />); });
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  const opener = document.querySelector('button[aria-label="Open member"]');
+  const home = document.querySelector('button[aria-label="Open home"]');
+  const at = (type, pointerId) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: 270, clientY: 360, pointerId, isPrimary: true,
+  });
+  const anonymousClick = () => new dom.window.MouseEvent("click", {
+    bubbles: true, cancelable: true, detail: 1, clientX: 270, clientY: 360,
+  });
+  await act(async () => {
+    voice.dispatchEvent(at("pointerdown", 4));
+  });
+  await act(async () => {
+    opener.focus();
+    opener.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    opener.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true, detail: 0 }));
+  });
+  await act(async () => {
+    voice.dispatchEvent(at("pointerup", 4));
+    voice.dispatchEvent(anonymousClick());
+  });
+  assert.equal(document.querySelector("[data-app-scroll] button").textContent, "member", "the keyboard opened the member screen");
+  assert.deepEqual(opened, [], "the interrupted Voice click stays closed");
+  await act(async () => {
+    voice.dispatchEvent(new dom.window.PointerEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, pointerId: 4, clientX: 270, clientY: 360,
+    }));
+  });
+  assert.deepEqual(opened, ["voice"], "the consumed pointer leaves the next click open");
+  opened.length = 0;
+  await act(async () => {
+    voice.dispatchEvent(at("pointerdown", 6));
+  });
+  await act(async () => {
+    home.focus();
+    home.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    home.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true, detail: 0 }));
+  });
+  await act(async () => {
+    voice.dispatchEvent(at("pointerdown", 5));
+    voice.dispatchEvent(at("pointerup", 5));
+    voice.dispatchEvent(anonymousClick());
+  });
+  assert.equal(document.querySelector("[data-app-scroll] button").textContent, "home", "the keyboard returned home");
+  assert.deepEqual(opened, ["voice"], "a completed press opens Voice while another cancelled pointer is still down");
+  opened.length = 0;
+  await act(async () => {
+    voice.dispatchEvent(at("pointerup", 6));
+    voice.dispatchEvent(anonymousClick());
+  });
+  assert.deepEqual(opened, [], "the delayed click from the other cancelled pointer stays closed");
+  await act(async () => {
+    voice.dispatchEvent(at("pointerdown", 7));
+  });
+  await act(async () => {
+    opener.focus();
+    opener.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    opener.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true, detail: 0 }));
+  });
+  await act(async () => {
+    opener.dispatchEvent(at("pointerup", 7));
+    voice.dispatchEvent(anonymousClick());
+  });
+  assert.deepEqual(opened, ["voice"], "a Voice click opens after the cancelled pointer lifts away from the button");
+  opened.length = 0;
+  await act(async () => {
+    voice.dispatchEvent(at("pointerdown", 8));
+  });
+  await act(async () => {
+    home.focus();
+    home.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    home.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true, detail: 0 }));
+  });
+  await act(async () => {
+    voice.dispatchEvent(at("pointercancel", 8));
+    voice.dispatchEvent(new dom.window.PointerEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, pointerId: 8, clientX: 270, clientY: 360,
+    }));
+  });
+  assert.equal(document.querySelector("[data-app-scroll] button").textContent, "home", "the keyboard returned home again");
+  assert.deepEqual(opened, ["voice"], "a Voice click opens after the cancelled pointer is cancelled");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("an interrupted press on a label's text does not open that system", async () => {
   const dom = installDom();
   dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
