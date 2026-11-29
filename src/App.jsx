@@ -754,9 +754,9 @@ function useCompactBodyMap() {
         const widthNow = svg.getBoundingClientRect().width;
         const live = widthNow > 0 ? widthNow < 400 : null;
         const queued = pendingCompact.current;
-        if (live == null && queued == null) return;
         const next = live != null ? live : queued;
         pendingCompact.current = null;
+        setHeldCompact(null);
         if (next == null || next === compactRef.current) return;
         releaseSettling.current = true;
         commitCompact(next);

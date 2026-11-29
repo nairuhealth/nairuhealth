@@ -5857,6 +5857,73 @@ test("a pointer release while Space is held keeps the original system button", a
   dom.window.close();
 });
 
+test("a queued resize stays pinned until Space is released after the pointer", async () => {
+  const dom = installDom();
+  let width = 480;
+  const observers = [];
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: 0, top: 0, left: 0, right: width, bottom: 300, width, height: 300, toJSON() { return this; },
+  });
+  dom.window.ResizeObserver = class {
+    constructor(callback) {
+      this.callback = callback;
+      observers.push(this);
+    }
+    observe(target) {
+      this.target = target;
+      this.callback([{ target, contentRect: target.getBoundingClientRect() }]);
+    }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="member" onVoice={() => {}}>
+        <BodySystemMap memberId="appa" onSystemClick={(key) => opened.push(key)} />
+      </ScrollAndVoice>,
+    );
+  });
+  const svg = document.querySelector("svg");
+  const scroller = document.querySelector("[data-app-scroll]");
+  const vision = svg.querySelector('button[data-system-key="vision"]');
+  assert.ok(vision, "the wide map shows the Vision button");
+  vision.focus();
+  const notify = () => {
+    observers.forEach((observer) => observer.callback([{ target: observer.target, contentRect: observer.target.getBoundingClientRect() }]));
+  };
+  width = 320;
+  await act(async () => {
+    notify();
+    vision.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: " ", bubbles: true }));
+    scroller.dispatchEvent(pointerEvent(dom, "pointerdown", 4));
+  });
+  assert.equal(svg.contains(vision), true, "the queued resize stays on the wide Vision button once the pointer is down");
+  await act(async () => {
+    dom.window.dispatchEvent(pointerEvent(dom, "pointerup", 4));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.equal(svg.contains(vision), true, "releasing the pointer while Space is held keeps the pinned Vision button");
+  assert.deepEqual(opened, []);
+  await act(async () => {
+    vision.dispatchEvent(new dom.window.KeyboardEvent("keyup", { key: " ", bubbles: true }));
+    vision.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true, detail: 0 }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.deepEqual(opened, ["vision"], "releasing Space opens the original system once");
+  assert.equal(svg.contains(vision), false, "the compact breakpoint applies once Space and the pointer are both released");
+  const listVision = [...document.querySelectorAll("button")].find((button) => button.getAttribute("data-system-key") === "vision" && !button.closest("svg"));
+  assert.ok(listVision, "the compact list shows Vision after the pin clears");
+  width = 480;
+  await act(async () => { notify(); });
+  const wideVision = document.querySelector("svg")?.querySelector('button[data-system-key="vision"]');
+  assert.ok(wideVision, "a later resize clears the pin and shows the wide Vision button");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("closing a system detail leaves the page still while another finger is down", async () => {
   const dom = installDom();
   const width = 320;
