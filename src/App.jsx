@@ -8125,7 +8125,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
     };
     const capturedOnVoice = targetOnButton && event.type !== "pointercancel";
     if (event.type === "pointercancel" || !onButton) {
-      if ((trackedVoice || ownsGuard) && capturedOnVoice) rememberCancelledRelease();
+      if (capturedOnVoice && (trackedVoice || ownsGuard || !entry)) rememberCancelledRelease();
       else if (ownsGuard) dropVoiceCancellation(key);
       dropUnconsumedVoiceSuccess();
       finish();
