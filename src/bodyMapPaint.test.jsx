@@ -5058,13 +5058,23 @@ test("coincident Voice releases stay closed until the successful pointer's click
     await act(async () => {
       voice.dispatchEvent(anonymousClick());
     });
-    assert.deepEqual(opened, [], "the coincident click stays closed and leaves the successful release");
-    const openedBeforeIdentified = opened.length;
-    await act(async () => {
-      voice.dispatchEvent(identifiedClick(successClickFirst ? 5 : 4));
-      voice.dispatchEvent(identifiedClick(successClickFirst ? 4 : 5));
-    });
-    assert.equal(opened.length, openedBeforeIdentified + 1, "the successful pointer opens the assistant once");
+    if (successReleasesFirst) {
+      assert.deepEqual(opened, [], "the newer cancellation keeps the anonymous click closed");
+      const openedBeforeIdentified = opened.length;
+      await act(async () => {
+        voice.dispatchEvent(identifiedClick(successClickFirst ? 5 : 4));
+        voice.dispatchEvent(identifiedClick(successClickFirst ? 4 : 5));
+      });
+      assert.equal(opened.length, openedBeforeIdentified + 1, "the successful pointer opens the assistant once");
+    } else {
+      assert.deepEqual(opened, ["voice"], "the newer press opens from the anonymous click");
+      const openedBeforeIdentified = opened.length;
+      await act(async () => {
+        voice.dispatchEvent(identifiedClick(successClickFirst ? 5 : 4));
+        voice.dispatchEvent(identifiedClick(successClickFirst ? 4 : 5));
+      });
+      assert.equal(opened.length, openedBeforeIdentified, "the anonymous click is the single open");
+    }
     await act(async () => { root.unmount(); });
     dom.window.close();
   };
@@ -5370,7 +5380,7 @@ test("a reused pointer after an expired Voice guard keeps the later tap", async 
   dom.window.close();
 });
 
-test("a same-point Voice retry leaves the successful pointer's click", async () => {
+test("a different Voice pointer opens before the cancellation expires", async () => {
   const dom = installDom();
   const opened = [];
   const root = createRoot(document.getElementById("root"));
@@ -5406,13 +5416,7 @@ test("a same-point Voice retry leaves the successful pointer's click", async () 
   await act(async () => {
     voice.dispatchEvent(anonymousClick());
   });
-  assert.deepEqual(opened, [], "the cancelled click stays closed and leaves the successful release");
-  await act(async () => {
-    voice.dispatchEvent(new dom.window.PointerEvent("click", {
-      bubbles: true, cancelable: true, detail: 1, pointerId: 5, clientX: point.x, clientY: point.y, pointerType: "touch",
-    }));
-  });
-  assert.deepEqual(opened, ["voice"], "the successful pointer's own click opens the assistant");
+  assert.deepEqual(opened, ["voice"], "the different pointer's anonymous click opens the assistant");
   await act(async () => {
     voice.dispatchEvent(new dom.window.PointerEvent("click", {
       bubbles: true, cancelable: true, detail: 1, pointerId: 4, clientX: point.x, clientY: point.y, pointerType: "touch",
@@ -5681,13 +5685,7 @@ test("a moved Voice button leaves the successful click after an off-button cance
       bubbles: true, cancelable: true, detail: 1, clientX: 20, clientY: 20,
     }));
   });
-  assert.deepEqual(opened, [], "the anonymous click stays closed while the cancellation and the success both match");
-  await act(async () => {
-    voice.dispatchEvent(new dom.window.PointerEvent("click", {
-      bubbles: true, cancelable: true, detail: 1, pointerId: 5, clientX: 20, clientY: 20, pointerType: "touch",
-    }));
-  });
-  assert.deepEqual(opened, ["voice"], "the successful pointer's own click opens the assistant");
+  assert.deepEqual(opened, ["voice"], "the different pointer's anonymous click opens the assistant");
 
   await act(async () => { root.unmount(); });
   dom.window.close();
@@ -6313,13 +6311,13 @@ test("a fractional cancelled Voice release leaves the later successful click", a
       bubbles: true, cancelable: true, detail: 1, clientX: 260.8, clientY: 360,
     }));
   });
-  assert.deepEqual(opened, [], "the cancelled release stays closed and leaves the later tap");
+  assert.deepEqual(opened, ["voice"], "the later press opens from the anonymous click");
   await act(async () => {
     voice.dispatchEvent(new dom.window.PointerEvent("click", {
-      bubbles: true, cancelable: true, detail: 1, pointerId: 40, clientX: 260, clientY: 360, pointerType: "touch",
+      bubbles: true, cancelable: true, detail: 1, pointerId: 4, clientX: 260.8, clientY: 360, pointerType: "touch",
     }));
   });
-  assert.deepEqual(opened, ["voice"], "the successful pointer's own click opens the assistant");
+  assert.deepEqual(opened, ["voice"], "the cancelled release stays closed");
 
   await act(async () => { root.unmount(); });
   dom.window.close();

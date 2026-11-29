@@ -8033,6 +8033,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
   const voiceSuccessTimers = useRef(new Map());
   const voiceClearedRef = useRef(new Set());
   const voiceOutsidePointsRef = useRef([]);
+  const voiceGestureOrderRef = useRef(0);
   const voiceOriginRef = useRef(new Map());
   const voiceRejectedRef = useRef(new Set());
   const voiceEvictedHeldRef = useRef(new Set());
@@ -8302,9 +8303,14 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
         offButton: !onButton,
         x: event.clientX,
         y: event.clientY,
+        order: voiceGestureOrderRef.current += 1,
       };
       latestVoiceReleaseRef.current = release;
       if (!cancelled) rememberVoiceSuccess(key, release);
+      else {
+        const entry = voiceCancelledRef.current.get(key);
+        if (entry) entry.order = release.order;
+      }
     };
     const rememberCancelledRelease = () => {
       clearAbandonedVoiceTimer(key);
@@ -8503,9 +8509,31 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
     };
     const coordinateSuppressionLive = (point) => Number.isFinite(point?.expiresAt) && point.expiresAt > Date.now();
     const outsideHit = voiceOutsidePointsRef.current.some((point) => coordinateSuppressionLive(point) && pointsMatch(point.x, point.y, event.clientX, event.clientY));
+    const successOutlastsCancellation = (successKey) => {
+      const stored = voiceSuccessRef.current.get(successKey);
+      const recorded = latestVoiceReleaseRef.current;
+      const success = successLive(stored) ? stored : (recorded && recorded.key === successKey && successLive(recorded) ? recorded : null);
+      if (!success || !Number.isFinite(success.expiresAt)) return false;
+      for (const [key, entry] of cancelled) {
+        if (key === successKey) continue;
+        if (entry.released !== true || !entry.pendingClick) continue;
+        if (Number.isFinite(entry.expiresAt) && entry.expiresAt <= Date.now()) continue;
+        if (!pointsMatch(entry.x, entry.y, event.clientX, event.clientY)) continue;
+        if (Number.isFinite(success.order) && Number.isFinite(entry.order)) {
+          if (success.order <= entry.order) return false;
+          continue;
+        }
+        if (!Number.isFinite(entry.expiresAt) || success.expiresAt <= entry.expiresAt) return false;
+      }
+      return true;
+    };
     if (outsideHit) {
       voiceOutsidePointsRef.current = voiceOutsidePointsRef.current.filter((point) => !pointsMatch(point.x, point.y, event.clientX, event.clientY));
-      if (matchedSuccessKey() != null) return decide(true);
+      const successKey = matchedSuccessKey();
+      if (successKey != null) {
+        if (successOutlastsCancellation(successKey)) return acceptMatchedSuccess(successKey);
+        return decide(true);
+      }
       const pendingKey = closestPending(true) ?? closestPending(false);
       if (pendingKey != null && pointsMatch(cancelled.get(pendingKey)?.x, cancelled.get(pendingKey)?.y, event.clientX, event.clientY)) return consumePending(pendingKey);
       return decide(true);
