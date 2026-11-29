@@ -429,10 +429,6 @@ function useCompactBodyMap() {
       const direct = activationTarget(event);
       const target = direct || labelAt(event.clientX, event.clientY);
       if (!target) return;
-      if (!previous) {
-        const stale = labelGuards.get(pressKey);
-        if (stale) armLabelSuppress(stale.source, stale.pointerId, 0);
-      }
       const box = target.getBoundingClientRect();
       const scroller = target.closest("[data-app-scroll]");
       const state = {
@@ -498,9 +494,11 @@ function useCompactBodyMap() {
       notePointer(state, event);
     };
     const finishLabel = (event) => {
-      const state = labelPresses.get(event.pointerId == null ? "pointer" : event.pointerId);
+      const pressKey = event.pointerId == null ? "pointer" : event.pointerId;
+      const state = labelPresses.get(pressKey);
       if (!state) return;
-      labelPresses.delete(event.pointerId == null ? "pointer" : event.pointerId);
+      dropLabelGuard(pressKey);
+      labelPresses.delete(pressKey);
       state.unlistenScroll();
       notePointer(state, event);
       const drop = () => releaseMarker(state);
@@ -615,7 +613,7 @@ function useCompactBodyMap() {
       if (key == null && !identified) return;
       clickEvent.preventDefault();
       clickEvent.stopPropagation();
-      if (key != null) dropLabelGuard(key);
+      if (key != null && !labelPresses.has(key)) dropLabelGuard(key);
     };
     const dropLabelGuard = (key) => {
       const guard = labelGuards.get(key);
@@ -3689,7 +3687,11 @@ export function BodySystemMap({ memberId, onSystemClick }) {
       if (key == null && !identified) return;
       clickEvent.preventDefault();
       clickEvent.stopPropagation();
-      if (key != null) dropInterruptedClick(key);
+      if (key != null) {
+        const guard = interruptedClicks.get(key);
+        const heldKey = guard?.state?.pointerId == null ? "pointer" : guard.state.pointerId;
+        if (!presses.has(heldKey)) dropInterruptedClick(key);
+      }
     };
     let interruptedListening = false;
     const dropInterruptedClick = (key) => {
@@ -3712,7 +3714,6 @@ export function BodySystemMap({ memberId, onSystemClick }) {
       interruptedClicks.set(key, { state, timer });
     };
     const onDown = (event) => {
-      const pointerKey = event.pointerId == null ? "pointer" : String(event.pointerId);
       if (event.button !== 0 || event.isPrimary === false) return;
       const node = event.target;
       if (!node || typeof node.closest !== "function") return;
@@ -3722,8 +3723,6 @@ export function BodySystemMap({ memberId, onSystemClick }) {
       const point = svgLocalPoint(svg, event);
       const resolved = point ? bodyMapHit(point) : null;
       if (!resolved) return;
-      const stale = [...interruptedClicks.entries()].filter(([key]) => key.startsWith(`${pointerKey}:`));
-      stale.forEach(([, guard]) => armInterruptedClick(guard.state, 0));
       const scroller = svg.closest("[data-app-scroll]");
       const state = {
         key: resolved.system.key,
@@ -3783,6 +3782,8 @@ export function BodySystemMap({ memberId, onSystemClick }) {
     const onUp = (event) => {
       const state = presses.get(pressKeyOf(event));
       if (!state) return;
+      const endPointer = event.pointerId == null ? "pointer" : String(event.pointerId);
+      [...interruptedClicks.keys()].filter((key) => key.startsWith(`${endPointer}:`)).forEach((key) => dropInterruptedClick(key));
       presses.delete(pressKeyOf(event));
       state.unwatch();
       state.unwatch = () => {};
@@ -7892,27 +7893,27 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       }
       return blocked;
     };
+    const releaseHeldGuard = (key) => voicePointersRef.current.has(key);
     if (id != null && id !== 0) {
       if (latestVoiceReleaseRef.current?.key === id) latestVoiceReleaseRef.current = null;
       if (!cancelled.has(id)) return decide(false);
-      cancelled.delete(id);
+      if (!releaseHeldGuard(id)) cancelled.delete(id);
       return decide(true);
     }
     const latest = latestVoiceReleaseRef.current;
     latestVoiceReleaseRef.current = null;
     if (latest && !latest.cancelled) return decide(false);
     if (latest && cancelled.has(latest.key)) {
-      cancelled.delete(latest.key);
+      if (!releaseHeldGuard(latest.key)) cancelled.delete(latest.key);
       return decide(true);
     }
     for (const [key, entry] of cancelled) {
       if (!entry.released) continue;
-      cancelled.delete(key);
+      if (!releaseHeldGuard(key)) cancelled.delete(key);
       return decide(true);
     }
     for (const [key, entry] of cancelled) {
-      if (entry.released || !voicePointersRef.current.has(key)) continue;
-      cancelled.delete(key);
+      if (entry.released || !releaseHeldGuard(key)) continue;
       return decide(true);
     }
     return decide(false);

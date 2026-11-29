@@ -2015,6 +2015,62 @@ test("a reused pointer suppresses the interrupted label click and the new press 
   dom.window.close();
 });
 
+test("a reused label pointer keeps the interrupted click closed after the timer", async () => {
+  const dom = installDom();
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: 0, top: 0, left: 0, right: 480, bottom: 300, width: 480, height: 300, toJSON() { return this; },
+  });
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.tagName === "BUTTON" && this.getAttribute("data-system-key") === "vision") {
+      return { x: 220, y: 40, top: 40, left: 220, right: 300, bottom: 64, width: 80, height: 24, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="member" onVoice={() => {}}>
+        <BodySystemMap memberId="appa" onSystemClick={(key) => opened.push(key)} />
+      </ScrollAndVoice>,
+    );
+  });
+  const label = document.querySelector('button[data-system-key="vision"]');
+  const at = (type) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: 250, clientY: 50, pointerId: 1, isPrimary: true,
+  });
+  const identifiedClick = () => new dom.window.PointerEvent("click", {
+    bubbles: true, cancelable: true, detail: 1, pointerId: 1, clientX: 250, clientY: 50,
+  });
+  await act(async () => {
+    label.dispatchEvent(at("pointerdown"));
+    dom.window.dispatchEvent(new dom.window.Event("blur"));
+    label.dispatchEvent(at("pointerdown"));
+  });
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  await act(async () => {
+    label.dispatchEvent(identifiedClick());
+    label.dispatchEvent(identifiedClick());
+  });
+  assert.deepEqual(opened, [], "the interrupted click stays closed after the timer while the new press is held");
+  await act(async () => {
+    dom.window.dispatchEvent(at("pointerup"));
+    label.dispatchEvent(identifiedClick());
+  });
+  assert.deepEqual(opened, ["vision"], "the new press opens the label once after it lifts");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("a reused pointer's identified click opens the label without waiting", async () => {
   const dom = installDom();
   dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
@@ -2150,6 +2206,57 @@ test("a reused pointer suppresses the interrupted connector click and the new pr
     vision.dispatchEvent(unnamedClick());
   });
   assert.deepEqual(opened, ["vision"], "the new press on that pointer opens the connector once");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("a reused connector pointer keeps the interrupted click closed after the timer", async () => {
+  const dom = installDom();
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: 0, top: 0, left: 0, right: 480, bottom: 400, width: 480, height: 400, toJSON() { return this; },
+  });
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="member" onVoice={() => {}}>
+        <BodySystemMap memberId="appa" onSystemClick={(key) => opened.push(key)} />
+      </ScrollAndVoice>,
+    );
+  });
+  const vision = document.querySelector('line[data-connector-key="vision"]');
+  useSvgCoordinates(vision.ownerSVGElement);
+  const at = (type) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: 280, clientY: 39, pointerId: 1, isPrimary: true,
+  });
+  const identifiedClick = () => new dom.window.PointerEvent("click", {
+    bubbles: true, cancelable: true, detail: 1, pointerId: 1, clientX: 280, clientY: 39,
+  });
+  await act(async () => {
+    vision.dispatchEvent(at("pointerdown"));
+    dom.window.dispatchEvent(new dom.window.Event("blur"));
+    vision.dispatchEvent(at("pointerdown"));
+  });
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  await act(async () => {
+    vision.dispatchEvent(identifiedClick());
+    vision.dispatchEvent(identifiedClick());
+  });
+  assert.deepEqual(opened, [], "the interrupted click stays closed after the timer while the new press is held");
+  await act(async () => {
+    dom.window.dispatchEvent(at("pointerup"));
+    vision.dispatchEvent(identifiedClick());
+  });
+  assert.deepEqual(opened, ["vision"], "the new press opens the connector once after it lifts");
 
   await act(async () => { root.unmount(); });
   dom.window.close();
@@ -3688,9 +3795,10 @@ test("a reused Voice pointer keeps the interrupted click closed until the new pr
   await act(async () => {
     voice.dispatchEvent(at("pointerdown", 4));
     voice.dispatchEvent(identifiedClick(4));
+    voice.dispatchEvent(identifiedClick(4));
   });
   assert.equal(document.querySelector("[data-app-scroll] button").textContent, "member", "the keyboard opened the member screen");
-  assert.deepEqual(opened, [], "the interrupted pointer's identified click stays closed while the new press is held");
+  assert.deepEqual(opened, [], "both interrupted clicks with that pointer id stay closed while the new press is held");
   await act(async () => {
     voice.dispatchEvent(at("pointerup", 4));
     voice.dispatchEvent(identifiedClick(4));
@@ -3704,9 +3812,10 @@ test("a reused Voice pointer keeps the interrupted click closed until the new pr
   await act(async () => {
     voice.dispatchEvent(at("pointerdown", 4));
     voice.dispatchEvent(anonymousClick());
+    voice.dispatchEvent(anonymousClick());
   });
   assert.equal(document.querySelector("[data-app-scroll] button").textContent, "home", "the keyboard returned home");
-  assert.deepEqual(opened, [], "the interrupted pointer's click without a pointer id stays closed while the new press is held");
+  assert.deepEqual(opened, [], "both interrupted clicks without a pointer id stay closed while the new press is held");
   await act(async () => {
     voice.dispatchEvent(at("pointerup", 4));
     voice.dispatchEvent(anonymousClick());
