@@ -4347,7 +4347,8 @@ test("a Voice release that produces no click keeps the interrupted click closed"
     row.dispatchEvent(rowAt("pointerdown", 9));
     voice.dispatchEvent(anonymousClick());
   });
-  assert.deepEqual(opened, [], "a new press keeps the interrupted click closed after a Voice release with no click");
+  assert.deepEqual(opened, ["voice"], "an unrelated press leaves the successful Voice click, and that click opens the assistant");
+  opened.length = 0;
   await act(async () => {
     voice.dispatchEvent(voiceAt("pointerdown", 8));
     voice.dispatchEvent(voiceAt("pointerdown", 7));
@@ -4941,11 +4942,66 @@ test("a delayed Voice click stays open after another pointer presses", async () 
     row.dispatchEvent(at("pointerdown", 9, 20, 20));
   });
   await act(async () => {
-    voice.dispatchEvent(new dom.window.PointerEvent("click", {
-      bubbles: true, cancelable: true, detail: 1, pointerId: 5, clientX: 260, clientY: 360, pointerType: "touch",
+    voice.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, clientX: 260, clientY: 360,
     }));
   });
   assert.deepEqual(opened, ["voice"], "the successful pointer's delayed click opens the assistant");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("repeated clickless Voice releases keep a bounded success set", async () => {
+  const dom = installDom();
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="home" onVoice={() => opened.push("voice")}>
+        <button type="button">Choose row</button>
+      </ScrollAndVoice>,
+    );
+  });
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  const box = { x: 200, y: 320, top: 320, left: 200, right: 420, bottom: 400, width: 220, height: 80, toJSON() { return this; } };
+  voice.getBoundingClientRect = () => box;
+  document.elementFromPoint = (x, y) => (x >= 200 && x <= 420 && y >= 320 && y <= 400 ? voice : document.body);
+  const at = (type, pointerId, x) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: x, clientY: 360, pointerId, isPrimary: true, pointerType: "touch",
+  });
+  const clickAt = (x) => new dom.window.MouseEvent("click", {
+    bubbles: true, cancelable: true, detail: 1, clientX: x, clientY: 360,
+  });
+  await act(async () => {
+    for (let pointerId = 1; pointerId <= 6; pointerId += 1) {
+      const x = 200 + pointerId * 20;
+      voice.dispatchEvent(at("pointerdown", pointerId, x));
+      voice.dispatchEvent(at("pointerup", pointerId, x));
+    }
+  });
+  await act(async () => {
+    voice.dispatchEvent(clickAt(220));
+  });
+  assert.deepEqual(opened, [], "the retired clickless release stays closed");
+  await act(async () => {
+    voice.dispatchEvent(clickAt(320));
+  });
+  assert.deepEqual(opened, ["voice"], "a recent clickless release opens the assistant");
+  opened.length = 0;
+  await act(async () => {
+    voice.dispatchEvent(at("pointerdown", 8, 300));
+    voice.dispatchEvent(at("pointerup", 8, 300));
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    voice.dispatchEvent(clickAt(300));
+  });
+  assert.deepEqual(opened, [], "an expired Voice release stays closed");
+  await act(async () => {
+    voice.dispatchEvent(at("pointerdown", 9, 340));
+    voice.dispatchEvent(at("pointerup", 9, 340));
+    voice.dispatchEvent(clickAt(340));
+  });
+  assert.deepEqual(opened, ["voice"], "a fresh Voice press opens the assistant");
 
   await act(async () => { root.unmount(); });
   dom.window.close();
@@ -9445,6 +9501,51 @@ test("a daily tip waits until a More or Voice press finishes", async () => {
   assert.equal(document.activeElement, document.querySelector('button[aria-label="Voice assistant"]'), "dismissing the tip returns to the Voice button");
   await act(async () => { voiceRoot.unmount(); });
   voiceDom.window.close();
+});
+
+test("a daily tip waits while a Voice release awaits its click", async () => {
+  const dom = installDom();
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) {
+      const box = target.getBoundingClientRect();
+      this.callback([{ target, contentRect: box }]);
+    }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => { root.render(<App />); });
+  const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+  await act(async () => {
+    start.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  document.elementFromPoint = () => voice;
+  const voiceAt = (type) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, pointerId: 5, isPrimary: true, clientX: 270, clientY: 360,
+  });
+  await act(async () => {
+    voice.dispatchEvent(voiceAt("pointerdown"));
+    await new Promise((resolve) => setTimeout(resolve, 700));
+  });
+  assert.equal(document.querySelector("[aria-label=\"Today's Health Tip\"]"), null, "the tip stays closed while Voice is held");
+  await act(async () => {
+    voice.dispatchEvent(voiceAt("pointerup"));
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  });
+  assert.equal(document.querySelector("[aria-label=\"Today's Health Tip\"]"), null, "the tip stays closed while the Voice release awaits its click");
+  await act(async () => {
+    voice.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, clientX: 270, clientY: 360,
+    }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.ok(document.querySelector("[role='dialog'][aria-label='Voice assistant']"), "the delayed Voice click opens the assistant");
+  assert.equal(document.querySelector("[aria-label=\"Today's Health Tip\"]"), null, "the tip stays closed after the Voice click");
+  await act(async () => { root.unmount(); });
+  dom.window.close();
 });
 
 test("a daily tip waits for a footer press when ResizeObserver is missing", async () => {

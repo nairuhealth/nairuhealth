@@ -241,20 +241,44 @@ function homeEditorFocused() {
   return type === "text" || type === "search" || type === "email" || type === "url" || type === "tel" || type === "password" || type === "number" || type === "date" || type === "datetime-local" || type === "time" || type === "month" || type === "week";
 }
 
+const pendingVoiceSuccesses = new Set();
+const pendingVoiceSuccessEnded = new Set();
+
+function voiceSuccessAwaiting() {
+  return pendingVoiceSuccesses.size > 0;
+}
+
+function notePendingVoiceSuccess(key) {
+  pendingVoiceSuccesses.add(key);
+}
+
+function finishPendingVoiceSuccess(key) {
+  if (!pendingVoiceSuccesses.delete(key)) return;
+  if (pendingVoiceSuccesses.size === 0) pendingVoiceSuccessEnded.forEach((notify) => notify());
+}
+
+function clearPendingVoiceSuccesses() {
+  if (pendingVoiceSuccesses.size === 0) return;
+  pendingVoiceSuccesses.clear();
+  pendingVoiceSuccessEnded.forEach((notify) => notify());
+}
+
 function timedSheetHeld() {
-  return scrollerPressHeld() || keyboardActivationHeld() || homeEditorFocused();
+  return scrollerPressHeld() || keyboardActivationHeld() || homeEditorFocused() || voiceSuccessAwaiting();
 }
 
 function subscribeTimedSheetRetry(retry) {
   const afterRelease = () => afterActivation(retry);
   scrollerPressEnded.add(afterRelease);
   keyboardActivationEnded.add(afterRelease);
+  pendingVoiceSuccessEnded.add(afterRelease);
   const onFocus = () => afterActivation(retry);
   document.addEventListener("focusout", onFocus);
   document.addEventListener("focusin", onFocus);
   return () => {
     scrollerPressEnded.delete(afterRelease);
     keyboardActivationEnded.delete(afterRelease);
+    pendingVoiceSuccessEnded.delete(afterRelease);
     document.removeEventListener("focusout", onFocus);
     document.removeEventListener("focusin", onFocus);
   };
@@ -8006,7 +8030,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
   const voiceBlockRef = useRef(null);
   const latestVoiceReleaseRef = useRef(null);
   const voiceSuccessRef = useRef(new Map());
-  const voiceArmedRef = useRef(new Set());
+  const voiceSuccessTimers = useRef(new Map());
   const voiceClearedRef = useRef(new Set());
   const voiceOutsidePointsRef = useRef([]);
   const voiceOriginRef = useRef(new Map());
@@ -8098,8 +8122,10 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
     voiceCancelledRef.current.clear();
     voicePressEpochRef.current.clear();
     latestVoiceReleaseRef.current = null;
+    voiceSuccessTimers.current.forEach((timer) => clearTimeout(timer));
+    voiceSuccessTimers.current.clear();
     voiceSuccessRef.current.clear();
-    voiceArmedRef.current.clear();
+    pendingVoiceSuccesses.clear();
     voiceClearedRef.current.clear();
     voiceOutsidePointsRef.current = [];
     voiceOriginRef.current.clear();
@@ -8150,27 +8176,54 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       dropVoiceCancellation(dropped);
     }
   };
-  const dropUnconsumedVoiceSuccess = () => {
-    voiceActivationRef.current += 1;
-    voiceSuccessRef.current.clear();
-    voiceArmedRef.current.clear();
-    voiceClearedRef.current.clear();
-    if (latestVoiceReleaseRef.current?.cancelled === false) latestVoiceReleaseRef.current = null;
+  const clearVoiceSuccessTimer = (key) => {
+    const timer = voiceSuccessTimers.current.get(key);
+    if (timer == null) return;
+    clearTimeout(timer);
+    voiceSuccessTimers.current.delete(key);
   };
-  const dropVoiceSuccess = (key) => {
-    voiceSuccessRef.current.delete(key);
-    voiceArmedRef.current.delete(key);
+  const retireVoiceSuccess = (key) => {
+    clearVoiceSuccessTimer(key);
     voiceClearedRef.current.delete(key);
+    const removed = voiceSuccessRef.current.delete(key);
     if (latestVoiceReleaseRef.current?.key === key && latestVoiceReleaseRef.current.cancelled === false) {
       latestVoiceReleaseRef.current = null;
     }
+    if (removed) finishPendingVoiceSuccess(key);
   };
-  const sealVoiceSuccesses = () => {
-    voiceSuccessRef.current.forEach((entry) => {
-      entry.identifiedOnly = true;
-    });
-    const latest = latestVoiceReleaseRef.current;
-    if (latest && latest.cancelled === false) latest.identifiedOnly = true;
+  const dropUnconsumedVoiceSuccess = () => {
+    voiceActivationRef.current += 1;
+    voiceSuccessTimers.current.forEach((timer) => clearTimeout(timer));
+    voiceSuccessTimers.current.clear();
+    voiceSuccessRef.current.clear();
+    voiceClearedRef.current.clear();
+    if (latestVoiceReleaseRef.current?.cancelled === false) latestVoiceReleaseRef.current = null;
+    clearPendingVoiceSuccesses();
+  };
+  const dropVoiceSuccess = (key) => {
+    retireVoiceSuccess(key);
+  };
+  const boundVoiceSuccesses = () => {
+    while (voiceSuccessRef.current.size > 4) {
+      const oldest = voiceSuccessRef.current.keys().next().value;
+      retireVoiceSuccess(oldest);
+    }
+  };
+  const rememberVoiceSuccess = (key, release) => {
+    clearVoiceSuccessTimer(key);
+    voiceSuccessRef.current.delete(key);
+    const expiresAt = Date.now() + 1000;
+    release.expiresAt = expiresAt;
+    voiceSuccessRef.current.set(key, release);
+    notePendingVoiceSuccess(key);
+    const timer = setTimeout(() => {
+      voiceSuccessTimers.current.delete(key);
+      const current = voiceSuccessRef.current.get(key);
+      if (!current || current.expiresAt !== expiresAt) return;
+      retireVoiceSuccess(key);
+    }, 1000);
+    voiceSuccessTimers.current.set(key, timer);
+    boundVoiceSuccesses();
   };
   const supersedePendingVoiceClick = (key) => {
     const entry = voiceCancelledRef.current.get(key);
@@ -8251,8 +8304,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       };
       latestVoiceReleaseRef.current = release;
       if (!cancelled) {
-        voiceSuccessRef.current.set(key, release);
-        voiceArmedRef.current.add(key);
+        rememberVoiceSuccess(key, release);
         if (Number.isFinite(event.clientX) && Number.isFinite(event.clientY)) {
           voiceOutsidePointsRef.current = voiceOutsidePointsRef.current.filter(
             (point) => !pointsMatch(point.x, point.y, event.clientX, event.clientY),
@@ -8290,9 +8342,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       abandonedVoiceTimers.current.set(key, timer);
     };
     const dropEndingVoiceSuccess = () => {
-      voiceSuccessRef.current.delete(key);
-      const recorded = latestVoiceReleaseRef.current;
-      if (recorded?.key === key && recorded.cancelled === false) latestVoiceReleaseRef.current = null;
+      retireVoiceSuccess(key);
     };
     const capturedOnVoice = targetOnButton && event.type !== "pointercancel";
     const originKnown = voiceOriginRef.current.has(key);
@@ -8300,7 +8350,6 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       if (voiceEvictedHeldRef.current.has(key) || (capturedOnVoice && (beganOnVoice() || !originKnown))) rememberCancelledRelease();
       else if (ownsGuard) {
         dropVoiceCancellation(key);
-        if (event.type === "pointercancel") voiceArmedRef.current.delete(key);
       }
       dropEndingVoiceSuccess();
       finish();
@@ -8370,22 +8419,26 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       releaseVoiceEpoch(key);
       voiceOutsidePointsRef.current = voiceOutsidePointsRef.current.filter((point) => point.key !== key);
     };
+    const successLive = (entry) => {
+      if (!entry || entry.cancelled !== false) return false;
+      if (entry.activation !== voiceActivationRef.current) return false;
+      if (Number.isFinite(entry.expiresAt) && entry.expiresAt <= Date.now()) return false;
+      return true;
+    };
     if (id != null && id !== 0) {
       if (voiceRejectedRef.current.has(id) || voiceEvictedHeldRef.current.has(id)) return decide(true);
       const success = voiceSuccessRef.current.get(id);
       const recorded = latestVoiceReleaseRef.current;
-      const activation = voiceActivationRef.current;
       const atRelease = (entry) => !!entry && pointsMatch(entry.x, entry.y, event.clientX, event.clientY);
-      const matchedSuccess = !!(success && success.cancelled === false && success.activation === activation && atRelease(success));
-      const latestSuccess = !!(recorded && recorded.key === id && recorded.cancelled === false && recorded.activation === activation && atRelease(recorded));
+      const matchedSuccess = !!(successLive(success) && atRelease(success));
+      const latestSuccess = !!(recorded && recorded.key === id && successLive(recorded) && atRelease(recorded));
       if (cancelled.has(id)) {
         consumeReleased(id, cancelled.get(id));
         return decide(true);
       }
+      if (success && !successLive(success)) retireVoiceSuccess(id);
       if (matchedSuccess || latestSuccess) {
-        voiceSuccessRef.current.delete(id);
-        voiceArmedRef.current.delete(id);
-        if (recorded?.key === id) latestVoiceReleaseRef.current = null;
+        retireVoiceSuccess(id);
         return decide(false);
       }
       return decide(true);
@@ -8426,7 +8479,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       let successKey = null;
       let best = Infinity;
       for (const [key, entry] of voiceSuccessRef.current) {
-        if (entry.activation !== voiceActivationRef.current || entry.cancelled !== false || entry.identifiedOnly) continue;
+        if (!successLive(entry)) continue;
         if (!pointsMatch(entry.x, entry.y, event.clientX, event.clientY)) continue;
         const dist = releaseDistance(entry);
         if (dist < best) {
@@ -8435,7 +8488,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
         } else if (dist === best && key !== successKey) successKey = null;
       }
       const recorded = latestVoiceReleaseRef.current;
-      if (recorded && recorded.cancelled === false && !recorded.identifiedOnly && recorded.activation === voiceActivationRef.current && pointsMatch(recorded.x, recorded.y, event.clientX, event.clientY)) {
+      if (recorded && successLive(recorded) && pointsMatch(recorded.x, recorded.y, event.clientX, event.clientY)) {
         const dist = releaseDistance(recorded);
         if (dist < best) successKey = recorded.key;
         else if (dist === best && recorded.key !== successKey) successKey = null;
@@ -8443,11 +8496,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       return successKey;
     };
     const acceptMatchedSuccess = (successKey) => {
-      voiceSuccessRef.current.delete(successKey);
-      voiceArmedRef.current.delete(successKey);
-      if (latestVoiceReleaseRef.current?.key === successKey && latestVoiceReleaseRef.current.cancelled === false) {
-        latestVoiceReleaseRef.current = null;
-      }
+      retireVoiceSuccess(successKey);
       return decide(false);
     };
     const outsideHit = voiceOutsidePointsRef.current.some((point) => pointsMatch(point.x, point.y, event.clientX, event.clientY));
@@ -8477,7 +8526,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
         let successKey = null;
         let successDist = Infinity;
         for (const [key, entry] of voiceSuccessRef.current) {
-          if (entry.activation !== voiceActivationRef.current || entry.offButton || entry.identifiedOnly) continue;
+          if (!successLive(entry) || entry.offButton) continue;
           if (!pointsMatch(entry.x, entry.y, event.clientX, event.clientY)) continue;
           const dist = distanceTo(entry);
           if (dist < successDist) {
@@ -8503,7 +8552,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
     const latest = latestVoiceReleaseRef.current;
     latestVoiceReleaseRef.current = null;
     const pendingMatchesClick = (entry) => !!entry && entry.released === true && entry.pendingClick && pointsMatch(entry.x, entry.y, event.clientX, event.clientY);
-    if (latest && !latest.cancelled && !latest.identifiedOnly && latest.activation === voiceActivationRef.current && pointsMatch(latest.x, latest.y, event.clientX, event.clientY) && ![...cancelled.values()].some(pendingMatchesClick)) {
+    if (latest && successLive(latest) && pointsMatch(latest.x, latest.y, event.clientX, event.clientY) && ![...cancelled.values()].some(pendingMatchesClick)) {
       return acceptMatchedSuccess(latest.key);
     }
     if (latest && cancelled.has(latest.key) && releaseMatchesClick(cancelled.get(latest.key))) {
@@ -8584,7 +8633,6 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
     };
     const onPointerDown = (event) => {
       retireExpiredVoiceCancellations();
-      sealVoiceSuccesses();
       const key = pressKeyOf(event);
       dropVoiceSuccess(key);
       const target = eventElement(event);
@@ -8769,7 +8817,6 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
     };
     window.addEventListener("blur", onBlur);
     document.addEventListener("visibilitychange", onVisibility);
-    window.addEventListener("pointerdown", sealVoiceSuccesses, true);
     scroller.addEventListener("pointerdown", onPointerDown);
     footerRef.current?.addEventListener("pointerdown", onPointerDown);
     document.addEventListener("pointerdown", onSheetPointerDown, true);
@@ -8790,7 +8837,6 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       pointerHeld.current = false;
       window.removeEventListener("blur", onBlur);
       document.removeEventListener("visibilitychange", onVisibility);
-      window.removeEventListener("pointerdown", sealVoiceSuccesses, true);
       observer?.disconnect();
       window.removeEventListener("resize", update);
       clearPressScroll();
