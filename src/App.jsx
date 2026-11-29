@@ -325,6 +325,17 @@ function gestureScrollMoved() {
   return origin.scroller.scrollTop !== origin.top || origin.scroller.scrollLeft !== origin.left;
 }
 
+let releaseKeepsOffset = false;
+
+function releaseKeepsOffsetNow(scrolledAtLift) {
+  if (scrolledAtLift || gestureScrollMoved()) releaseKeepsOffset = true;
+  return releaseKeepsOffset;
+}
+
+function clearReleaseKeepsOffset() {
+  releaseKeepsOffset = false;
+}
+
 function cancelDeferredRevealWatch() {
   if (!deferredRevealWatch) return;
   nativeScrollEnded.delete(deferredRevealWatch);
@@ -834,10 +845,11 @@ function useCompactBodyMap() {
         const width = svg.getBoundingClientRect().width;
         const measured = width > 0 ? width < 400 : pendingCompact.current;
         if (pendingCompact.current == null) pendingCompact.current = measured;
-        const scrolledAway = pressScrolledAway;
+        const scrolledAway = releaseKeepsOffsetNow(pressScrolledAway);
         pressScrolledAway = false;
         if (scrolledAway) pendingFocusScroll.current = true;
         queueMicrotask(() => {
+          if (releaseKeepsOffsetNow(false)) pendingFocusScroll.current = true;
           if (scrollerPresses.size > 0 || keyboardActivationHeld()) {
             releaseSettling.current = false;
             return;
@@ -849,7 +861,10 @@ function useCompactBodyMap() {
           const next = live != null ? live : queued;
           if (next == null || next === compactRef.current) {
             releaseSettling.current = false;
-            if (next == null || next === committedCompact.current) pendingFocusScroll.current = false;
+            if (next == null || next === committedCompact.current) {
+              pendingFocusScroll.current = false;
+              clearReleaseKeepsOffset();
+            }
             return;
           }
           commitCompact(next);
@@ -1172,7 +1187,10 @@ function useCompactBodyMap() {
         pendingCompact.current = null;
         setHeldCompact(null);
         if (next == null || next === compactRef.current) {
-          if (next == null || next === committedCompact.current) pendingFocusScroll.current = false;
+          if (next == null || next === committedCompact.current) {
+            pendingFocusScroll.current = false;
+            clearReleaseKeepsOffset();
+          }
           return;
         }
         releaseSettling.current = true;
@@ -1310,10 +1328,11 @@ function useCompactBodyMap() {
     }
     const key = pendingFocusKey.current;
     const origin = pendingFocusOrigin.current;
-    const keepScroll = pendingFocusScroll.current;
+    const keepScroll = pendingFocusScroll.current || releaseKeepsOffset;
     pendingFocusKey.current = "";
     pendingFocusOrigin.current = null;
     pendingFocusScroll.current = false;
+    clearReleaseKeepsOffset();
     if (!key || !svgRef.current?.parentElement) {
       finishSettle();
       return;
@@ -9217,6 +9236,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       noteGestureOrigin(scroller);
       pressScrolled = false;
       scrollKeep.current = false;
+      clearReleaseKeepsOffset();
       releasePressScroll = subscribeScrollerScroll(scroller, notePressScroll);
     };
     const onPointerEnd = (event) => {
@@ -9251,8 +9271,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
         scrollSettling.current = false;
         return;
       }
-      const movedSincePress = gestureScrollMoved();
-      const keep = scrollKeep.current || scrolledAway || movedSincePress;
+      const keep = scrollKeep.current || releaseKeepsOffsetNow(scrolledAway);
       if (!keep && nativeScrollHeld()) {
         scrollSettling.current = false;
         if (nativeRevealRetry) return;
@@ -9265,7 +9284,10 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
         nativeScrollEnded.add(nativeRevealRetry);
         return;
       }
-      if (keep) scrollKeep.current = true;
+      if (keep) {
+        scrollKeep.current = true;
+        releaseKeepsOffset = true;
+      }
       releaseNativeRevealRetry();
       cancelDeferredRevealWatch();
       releaseGestureScrollWatch();

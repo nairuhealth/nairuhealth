@@ -9352,6 +9352,71 @@ test("a settled Space press leaves the next breakpoint free to reveal the replac
   dom.window.close();
 });
 
+test("a queued breakpoint keeps the offset when the page moves after pointerup", async () => {
+  const dom = installDom();
+  let width = 480;
+  const observers = [];
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: 0, top: 0, left: 0, right: width, bottom: 300, width, height: 300, toJSON() { return this; },
+  });
+  dom.window.ResizeObserver = class {
+    constructor(callback) {
+      this.callback = callback;
+      observers.push(this);
+    }
+    observe(target) {
+      this.target = target;
+      this.callback([{ target, contentRect: target.getBoundingClientRect() }]);
+    }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.hasAttribute("data-app-scroll")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: 200, width: 320, height: 200, toJSON() { return this; } };
+    }
+    if (this.tagName === "BUTTON" && this.getAttribute("data-system-key") && !this.closest("svg")) {
+      const scroller = this.closest("[data-app-scroll]");
+      const top = 420 - (scroller?.scrollTop || 0);
+      return { x: 20, y: top, top, left: 20, right: 200, bottom: top + 40, width: 180, height: 40, toJSON() { return this; } };
+    }
+    return { x: 16, y: 16, top: 16, left: 16, right: 120, bottom: 48, width: 104, height: 32, toJSON() { return this; } };
+  };
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="member" onVoice={() => {}}>
+        <BodySystemMap memberId="appa" onSystemClick={() => {}} />
+      </ScrollAndVoice>,
+    );
+  });
+  const svg = document.querySelector("svg");
+  const scroller = document.querySelector("[data-app-scroll]");
+  const vision = svg.querySelector('button[data-system-key="vision"]');
+  const notify = () => {
+    observers.forEach((observer) => observer.callback([{ target: observer.target, contentRect: observer.target.getBoundingClientRect() }]));
+  };
+  await act(async () => { vision.focus(); });
+  scroller.scrollTop = 0;
+  await act(async () => {
+    scroller.dispatchEvent(pointerEvent(dom, "pointerdown", 6));
+    width = 320;
+    notify();
+  });
+  assert.equal(svg.contains(vision), true, "the queued breakpoint keeps the wide Vision button while the pointer is down");
+  await act(async () => {
+    dom.window.dispatchEvent(pointerEvent(dom, "pointerup", 6));
+    scroller.scrollTop = 80;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  const listVision = [...document.querySelectorAll("button")].find((button) => button.getAttribute("data-system-key") === "vision" && !button.closest("svg"));
+  assert.ok(listVision, "the queued breakpoint shows Vision in the compact list");
+  assert.equal(document.activeElement, listVision, "the queued breakpoint moves the keyboard to the replacement Vision button");
+  assert.equal(scroller.scrollTop, 80, "the queued breakpoint keeps the offset from after pointerup");
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("Space after pointerup keeps the scrolled page when the breakpoint settles", async () => {
   const dom = installDom();
   let width = 480;
@@ -10802,10 +10867,12 @@ test("a moving wheel drops a deferred opener reveal and a clamped wheel keeps it
     assert.equal(document.activeElement, vision, "a clamped wheel keeps focus on the opener");
     assert.ok(scroller.scrollTop > 0, "a clamped wheel still reveals the opener after scrolling settles");
 
-    scroller.scrollTop = 0;
+    const hearing = [...document.querySelectorAll("button")].find((button) => button.getAttribute("data-system-key") === "hearing" && !button.closest("svg"));
     const press = (type) => new dom.window.PointerEvent(type, {
       bubbles: true, button: 0, buttons: type === "pointerdown" ? 1 : 0, pointerId: 9, isPrimary: true, pointerType: "touch",
     });
+    await act(async () => { hearing.focus(); });
+    scroller.scrollTop = 0;
     await act(async () => {
       scroller.dispatchEvent(press("pointerdown"));
       vision.focus();
@@ -10822,6 +10889,23 @@ test("a moving wheel drops a deferred opener reveal and a clamped wheel keeps it
     });
     assert.equal(scroller.scrollTop, 80, "a wheel that moves after the release retry is queued keeps that offset");
     assert.equal(document.activeElement, vision, "focus stays on the opener after that wheel");
+
+    await act(async () => { hearing.focus(); });
+    scroller.scrollTop = 0;
+    await act(async () => {
+      scroller.dispatchEvent(press("pointerdown"));
+      vision.focus();
+      wheel(scroller);
+      scroller.dispatchEvent(press("pointerup"));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    assert.equal(scroller.scrollTop, 0, "a still wheel keeps the queued reveal waiting");
+    await act(async () => {
+      scroller.dispatchEvent(new dom.window.Event("scrollend", { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    assert.equal(document.activeElement, vision, "a still wheel keeps focus on the opener");
+    assert.ok(scroller.scrollTop > 0, "a still wheel reveals the opener after scrolling settles");
     await act(async () => { root.unmount(); });
   } finally {
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
