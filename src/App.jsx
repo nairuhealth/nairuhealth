@@ -8433,7 +8433,8 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       const matchedSuccess = !!(successLive(success) && atRelease(success));
       const latestSuccess = !!(recorded && recorded.key === id && successLive(recorded) && atRelease(recorded));
       if (cancelled.has(id)) {
-        consumeReleased(id, cancelled.get(id));
+        const entry = cancelled.get(id);
+        if (pointsMatch(entry?.x, entry?.y, event.clientX, event.clientY)) consumeReleased(id, entry);
         return decide(true);
       }
       if (success && !successLive(success)) retireVoiceSuccess(id);
@@ -8554,6 +8555,28 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       if (exactKey == null) return decide(true);
       return consumePending(exactKey);
     };
+    const ambiguousSharedPixel = () => {
+      let approximateSuccess = false;
+      const noteSuccess = (entry) => {
+        if (!successLive(entry) || !pointsMatch(entry.x, entry.y, event.clientX, event.clientY)) return false;
+        if (clickIsExact(entry)) return true;
+        approximateSuccess = true;
+        return false;
+      };
+      for (const [, entry] of voiceSuccessRef.current) {
+        if (noteSuccess(entry)) return false;
+      }
+      if (noteSuccess(latestVoiceReleaseRef.current)) return false;
+      if (!approximateSuccess) return false;
+      for (const [, entry] of cancelled) {
+        if (entry.released !== true || !entry.pendingClick) continue;
+        if (Number.isFinite(entry.expiresAt) && entry.expiresAt <= Date.now()) continue;
+        if (!pointsMatch(entry.x, entry.y, event.clientX, event.clientY) || clickIsExact(entry)) continue;
+        return true;
+      }
+      return false;
+    };
+    if (ambiguousSharedPixel()) return decide(true);
     if (outsideHit) {
       voiceOutsidePointsRef.current = voiceOutsidePointsRef.current.filter((point) => !pointsMatch(point.x, point.y, event.clientX, event.clientY));
       const successKey = matchedSuccessKey();
