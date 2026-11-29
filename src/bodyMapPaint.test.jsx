@@ -368,6 +368,76 @@ test("a batched move that returns to its screen point does not open the connecto
   dom.window.close();
 });
 
+test("a drag off a diagram target that returns stays closed", async () => {
+  const dom = installDom();
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: 0, top: 0, left: 0, right: 480, bottom: 400, width: 480, height: 400, toJSON() { return this; },
+  });
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(<BodySystemMap memberId="appa" onSystemClick={(key) => opened.push(key)} />);
+  });
+  const svg = document.querySelector("svg");
+  useSvgCoordinates(svg);
+  const vision = document.querySelector('line[data-connector-key="vision"]');
+  const marker = document.querySelector('circle[data-marker-key="vision"]');
+  const at = (type, x, y) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: x, clientY: y, pointerId: 1, isPrimary: true,
+  });
+  await act(async () => {
+    vision.dispatchEvent(at("pointerdown", 280, 39));
+    dom.window.dispatchEvent(at("pointermove", 20, 300));
+    dom.window.dispatchEvent(at("pointermove", 280, 39));
+    dom.window.dispatchEvent(at("pointerup", 280, 39));
+  });
+  assert.deepEqual(opened, [], "a drag off the connector and back stays closed");
+
+  const batched = at("pointermove", 280, 39);
+  batched.getCoalescedEvents = () => [
+    { clientX: 20, clientY: 300 },
+    { clientX: 280, clientY: 39 },
+  ];
+  await act(async () => {
+    vision.dispatchEvent(at("pointerdown", 280, 39));
+    dom.window.dispatchEvent(batched);
+    dom.window.dispatchEvent(at("pointerup", 280, 39));
+  });
+  assert.deepEqual(opened, [], "a coalesced drag off the connector and back stays closed");
+
+  await act(async () => {
+    vision.dispatchEvent(at("pointerdown", 280, 39));
+    dom.window.dispatchEvent(at("pointermove", 281, 39));
+    dom.window.dispatchEvent(at("pointerup", 281, 39));
+  });
+  assert.deepEqual(opened, ["vision"], "a one-pixel move that stays on the connector opens it");
+
+  opened.length = 0;
+  await act(async () => {
+    marker.dispatchEvent(at("pointerdown", 192, 38));
+    dom.window.dispatchEvent(at("pointermove", 20, 300));
+    dom.window.dispatchEvent(at("pointermove", 192, 38));
+    dom.window.dispatchEvent(at("pointerup", 192, 38));
+  });
+  assert.deepEqual(opened, [], "a drag off the marker and back stays closed");
+
+  await act(async () => {
+    marker.dispatchEvent(at("pointerdown", 192, 38));
+    dom.window.dispatchEvent(at("pointermove", 193, 38));
+    dom.window.dispatchEvent(at("pointerup", 193, 38));
+  });
+  assert.deepEqual(opened, ["vision"], "a one-pixel move that stays on the marker opens it");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("a press in the empty corner of a rounded label does not open it after a resize", async () => {
   const dom = installDom();
   let width = 320;
@@ -1625,6 +1695,53 @@ test("a reused pointer suppresses the interrupted label click and the new press 
     label.dispatchEvent(unnamedClick());
   });
   assert.deepEqual(opened, ["vision"], "the new press on that pointer opens the label once");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("a reused pointer's identified click opens the label without waiting", async () => {
+  const dom = installDom();
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: 0, top: 0, left: 0, right: 480, bottom: 300, width: 480, height: 300, toJSON() { return this; },
+  });
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.tagName === "BUTTON" && this.getAttribute("data-system-key") === "vision") {
+      return { x: 220, y: 40, top: 40, left: 220, right: 300, bottom: 64, width: 80, height: 24, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="member" onVoice={() => {}}>
+        <BodySystemMap memberId="appa" onSystemClick={(key) => opened.push(key)} />
+      </ScrollAndVoice>,
+    );
+  });
+  const label = document.querySelector('button[data-system-key="vision"]');
+  const at = (type) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: 250, clientY: 50, pointerId: 1, isPrimary: true,
+  });
+  const identifiedClick = () => new dom.window.PointerEvent("click", {
+    bubbles: true, cancelable: true, detail: 1, pointerId: 1, clientX: 250, clientY: 50,
+  });
+  await act(async () => {
+    label.dispatchEvent(at("pointerdown"));
+    dom.window.dispatchEvent(new dom.window.Event("blur"));
+    label.dispatchEvent(at("pointerdown"));
+    label.dispatchEvent(identifiedClick());
+    dom.window.dispatchEvent(at("pointerup"));
+    label.dispatchEvent(identifiedClick());
+  });
+  assert.deepEqual(opened, ["vision"], "the click before the lift stays closed and the new pointer's click opens the label once");
 
   await act(async () => { root.unmount(); });
   dom.window.close();

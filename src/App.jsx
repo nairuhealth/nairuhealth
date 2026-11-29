@@ -586,7 +586,9 @@ function useCompactBodyMap() {
     const onLabelGuardClick = (clickEvent) => {
       if (clickEvent.detail === 0) return;
       const source = clickEvent.currentTarget;
-      if (completedLabel && completedLabel.source === source && guardPointer(clickEvent) == null) {
+      const clickPointer = guardPointer(clickEvent);
+      const completedPointer = completedLabel && completedLabel.pointerId == null ? null : completedLabel?.pointerId;
+      if (completedLabel && completedLabel.source === source && (clickPointer == null || clickPointer === completedPointer)) {
         completedLabel = null;
         return;
       }
@@ -3666,6 +3668,7 @@ export function BodySystemMap({ memberId, onSystemClick }) {
         hit,
         pointerId: event.pointerId,
         moved: false,
+        leftTarget: false,
       };
       if (scroller) {
         state.unwatch = subscribeScrollerScroll(scroller, () => {
@@ -3709,7 +3712,7 @@ export function BodySystemMap({ memberId, onSystemClick }) {
       const releasePoint = svgLocalPoint(svg, event);
       const resolvedRelease = !stationary && releasePoint ? bodyMapHit(releasePoint) : null;
       const differentSystem = !!(resolvedRelease && resolvedRelease.system.key !== state.key);
-      const stillOnShape = !differentSystem && (stationary || selectionContainsPoint(state, releasePoint));
+      const stillOnShape = !state.leftTarget && !differentSystem && (stationary || selectionContainsPoint(state, releasePoint));
       const inView = !hasPoint || releaseOnVisibleSvg(svg, event);
       const selector = state.kind === "marker"
         ? `circle[data-marker-key="${state.key}"]`
@@ -3721,14 +3724,16 @@ export function BodySystemMap({ memberId, onSystemClick }) {
       openResolved(state.key);
     };
     const markMoved = (state, event) => {
-      if (!state || state.moved) return;
+      if (!state || state.leftTarget) return;
       const samples = typeof event.getCoalescedEvents === "function" ? event.getCoalescedEvents() : null;
-      const points = samples && samples.length ? samples : [event];
-      state.moved = points.some((sample) => (
-        Number.isFinite(sample.clientX)
-        && Number.isFinite(sample.clientY)
-        && (sample.clientX !== state.x || sample.clientY !== state.y)
-      ));
+      const points = samples && samples.length ? [...samples, event] : [event];
+      points.forEach((sample) => {
+        if (!Number.isFinite(sample.clientX) || !Number.isFinite(sample.clientY)) return;
+        if (sample.clientX === state.x && sample.clientY === state.y) return;
+        state.moved = true;
+        const local = svgLocalPoint(svg, sample);
+        if (local && !selectionContainsPoint(state, local)) state.leftTarget = true;
+      });
     };
     const onMove = (event) => {
       markMoved(presses.get(pressKeyOf(event)), event);
