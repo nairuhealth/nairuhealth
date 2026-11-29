@@ -5918,6 +5918,48 @@ test("a retired evicted Voice release leaves the fresh pointer's click", async (
   dom.window.close();
 });
 
+test("a fractional retired Voice release leaves the fresh pointer's click", async () => {
+  const dom = installDom();
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="home" onVoice={() => opened.push("voice")}>
+        <button type="button">Choose row</button>
+      </ScrollAndVoice>,
+    );
+  });
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  const box = { x: 200, y: 320, top: 320, left: 200, right: 360, bottom: 400, width: 160, height: 80, toJSON() { return this; } };
+  voice.getBoundingClientRect = () => box;
+  document.elementFromPoint = () => voice;
+  const at = (type, pointerId, x, y) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: x, clientY: y, pointerId, isPrimary: true, pointerType: "touch",
+  });
+  await act(async () => {
+    for (let pointerId = 1; pointerId <= 9; pointerId += 1) voice.dispatchEvent(at("pointerdown", pointerId, 260, 360));
+    dom.window.dispatchEvent(new dom.window.Event("blur"));
+  });
+  await act(async () => {
+    voice.dispatchEvent(at("pointerdown", 40, 260, 360));
+    voice.dispatchEvent(at("pointerup", 40, 260, 360));
+    voice.dispatchEvent(at("pointerup", 1, 260.8, 360));
+    voice.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, clientX: 260, clientY: 360,
+    }));
+  });
+  assert.deepEqual(opened, [], "the fractional retired release stays closed and leaves the fresh tap");
+  await act(async () => {
+    voice.dispatchEvent(new dom.window.PointerEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, pointerId: 40, clientX: 260, clientY: 360, pointerType: "touch",
+    }));
+  });
+  assert.deepEqual(opened, ["voice"], "the fresh pointer's own click opens the assistant");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("an evicted Voice press stays closed when its release arrives", async () => {
   const dom = installDom();
   const opened = [];

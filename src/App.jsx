@@ -8453,10 +8453,10 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       if (geometryKnown) {
         const pendingKey = closestPending(false);
         const distanceTo = (point) => {
-          const px = Number.isFinite(point?.x) ? point.x : event.clientX;
-          const py = Number.isFinite(point?.y) ? point.y : event.clientY;
-          const dx = px - event.clientX;
-          const dy = py - event.clientY;
+          const px = Number.isFinite(point?.x) ? Math.trunc(point.x) : Math.trunc(event.clientX);
+          const py = Number.isFinite(point?.y) ? Math.trunc(point.y) : Math.trunc(event.clientY);
+          const dx = px - Math.trunc(event.clientX);
+          const dy = py - Math.trunc(event.clientY);
           return dx * dx + dy * dy;
         };
         let successKey = null;
