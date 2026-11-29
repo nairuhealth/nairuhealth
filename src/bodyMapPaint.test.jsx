@@ -4280,11 +4280,62 @@ test("repeated clickless Voice releases retire their cancellation records", asyn
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
-  assert.equal(voice.getAttribute("data-voice-guards"), null, "the interrupted releases leave no cancellation records behind");
+  const remaining = Number(voice.getAttribute("data-voice-guards"));
+  assert.ok(remaining > 0 && remaining <= 4, "cancelled Voice pointers keep their records through the next turn");
   await act(async () => {
     voice.dispatchEvent(anonymousClick());
   });
-  assert.deepEqual(opened, ["voice"], "a click after those releases opens the assistant once");
+  assert.deepEqual(opened, [], "a later click from a cancelled pointer stays closed");
+  await act(async () => {
+    voice.dispatchEvent(voiceAt("pointerdown", 20));
+    voice.dispatchEvent(voiceAt("pointerup", 20));
+    voice.dispatchEvent(anonymousClick());
+  });
+  assert.deepEqual(opened, ["voice"], "a fresh Voice press opens the assistant once");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("a cancelled Voice pointer stays closed after a different pointer starts", async () => {
+  const dom = installDom();
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="home" onVoice={() => opened.push("voice")}>
+        <button type="button">Choose row</button>
+      </ScrollAndVoice>,
+    );
+  });
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  const box = { x: 200, y: 320, top: 320, left: 200, right: 320, bottom: 400, width: 120, height: 80, toJSON() { return this; } };
+  voice.getBoundingClientRect = () => box;
+  const at = (type, pointerId, x, y) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: x, clientY: y, pointerId, isPrimary: true, pointerType: "touch",
+  });
+  const click = (pointerId, x, y) => new dom.window.PointerEvent("click", {
+    bubbles: true, cancelable: true, detail: 1, pointerId, clientX: x, clientY: y, pointerType: "touch",
+  });
+  await act(async () => {
+    voice.dispatchEvent(at("pointerdown", 4, 260, 360));
+    voice.dispatchEvent(at("pointerup", 4, 20, 20));
+  });
+  await act(async () => {
+    voice.dispatchEvent(at("pointerdown", 5, 260, 360));
+  });
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  await act(async () => {
+    voice.dispatchEvent(click(4, 20, 20));
+  });
+  assert.deepEqual(opened, [], "the cancelled pointer stays closed while a different pointer is held");
+  await act(async () => {
+    voice.dispatchEvent(at("pointerup", 5, 260, 360));
+    voice.dispatchEvent(click(5, 260, 360));
+  });
+  assert.deepEqual(opened, ["voice"], "the other Voice pointer opens the assistant once");
 
   await act(async () => { root.unmount(); });
   dom.window.close();

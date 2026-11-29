@@ -640,6 +640,28 @@ test("a real pointer press across the map breakpoint opens the system detail", {
     await c("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
     const afterTap = await waitFor(async () => evaluate("window.__voiceOpens === 1 ? 1 : null"), "voice tap");
     assert.equal(afterTap, 1, "a touch that stays on Voice opens the assistant");
+    const corner = await evaluate(`(() => {
+      const button = document.querySelector('button[aria-label="Voice assistant"]');
+      const box = button.getBoundingClientRect();
+      const x = Math.round(box.left + 1);
+      const y = Math.round(box.top + 1);
+      const hit = document.elementFromPoint(x, y);
+      const onVoice = !!(hit && hit.closest('button[aria-label="Voice assistant"]') === button);
+      return { x, y, onVoice, insideBox: x >= box.left && x <= box.right && y >= box.top && y <= box.bottom };
+    })()`);
+    assert.equal(corner.insideBox, true, "the sample sits inside the Voice button's box");
+    assert.equal(corner.onVoice, false, "the rounded corner is outside the Voice button");
+    await evaluate("window.__voiceOpens = 0");
+    await c("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: voicePoint.x, y: voicePoint.y, id: 1 }] });
+    await c("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: corner.x, y: corner.y, id: 1 }] });
+    await c("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const afterCorner = await evaluate("window.__voiceOpens || 0");
+    assert.equal(afterCorner, 0, "a captured release in the rounded corner keeps the assistant closed");
+    await c("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: voicePoint.x, y: voicePoint.y, id: 1 }] });
+    await c("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    const afterCornerTap = await waitFor(async () => evaluate("window.__voiceOpens === 1 ? 1 : null"), "voice tap after the corner");
+    assert.equal(afterCornerTap, 1, "a touch that stays on Voice opens the assistant after the corner release");
   } finally {
     if (ws && ws.readyState !== WebSocket.CLOSED) ws.close();
     await stopChrome(chrome);

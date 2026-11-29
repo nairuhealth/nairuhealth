@@ -8058,18 +8058,21 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
     voiceActivationRef.current += 1;
     if (latestVoiceReleaseRef.current?.cancelled === false) latestVoiceReleaseRef.current = null;
   };
-  const supersedePendingVoiceClicks = () => {
-    const pending = [];
-    voiceCancelledRef.current.forEach((entry, key) => {
-      if (entry.pendingClick) pending.push(key);
-    });
-    pending.forEach((key) => dropVoiceCancellation(key));
+  const supersedePendingVoiceClick = (key) => {
+    const entry = voiceCancelledRef.current.get(key);
+    if (entry?.pendingClick) dropVoiceCancellation(key);
   };
   const releaseLandsOnVoice = (button, event) => {
-    if (!button || typeof button.getBoundingClientRect !== "function") return true;
+    if (!button) return true;
     const x = event.clientX;
     const y = event.clientY;
     if (!Number.isFinite(x) || !Number.isFinite(y)) return true;
+    const doc = button.ownerDocument;
+    if (doc && typeof doc.elementFromPoint === "function") {
+      const hit = doc.elementFromPoint(x, y);
+      if (hit) return hit === button || button.contains(hit);
+    }
+    if (typeof button.getBoundingClientRect !== "function") return true;
     const box = button.getBoundingClientRect();
     const width = box.right - box.left;
     const height = box.bottom - box.top;
@@ -8269,7 +8272,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
         ? target.closest('button[aria-label="Voice assistant"]')
         : null;
       const onVoice = !!(voice && footerRef.current?.contains(voice) && (event.button == null || event.button === 0));
-      if (onVoice) supersedePendingVoiceClicks();
+      if (onVoice) supersedePendingVoiceClick(key);
       noteVoiceEpoch(key, onVoice);
       if (onVoice) voicePointersRef.current.add(key);
       const starting = !pointerHeld.current;
