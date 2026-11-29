@@ -501,7 +501,9 @@ function useCompactBodyMap() {
       const pressKey = event.pointerId == null ? "pointer" : event.pointerId;
       const state = labelPresses.get(pressKey);
       if (!state) return;
-      dropLabelGuard(pressKey);
+      const releasedControl = state.clickSource || state.target;
+      const guard = labelGuards.get(pressKey);
+      if (!guard || guard.source === releasedControl) dropLabelGuard(pressKey);
       labelPresses.delete(pressKey);
       state.unlistenScroll();
       notePointer(state, event);
