@@ -796,6 +796,8 @@ test("a real pointer press across the map breakpoint opens the system detail", {
       })()`);
       assert.equal(placed.docked, "false", "Voice is still floating when the swipe reaches the floating clearance");
       assert.ok(placed.top > placed.unpaddedMax, `the saved offset exceeds the unpadded maximum (${placed.top} past ${placed.unpaddedMax})`);
+      const beforeSettle = await evaluate(`document.querySelector("[data-app-scroll]").scrollTop`);
+      assert.ok(Math.abs(beforeSettle - placed.top) < 1, "the offset is captured before the swipe settles");
       await evaluate(`(() => {
         const scroller = document.querySelector("[data-app-scroll]");
         const touch = new Touch({ identifier: 7, target: scroller, clientX: 24, clientY: 24 });
@@ -814,20 +816,37 @@ test("a real pointer press across the map breakpoint opens the system detail", {
       })()`);
       assert.equal(settled.docked, "true", "the queued dock applies when the swipe settles");
       assert.ok(settled.padding >= 90, "the settled dock keeps the clearance under the swipe");
-      assert.ok(Math.abs(settled.top - placed.top) < 1, `the swipe that ends in the floating clearance keeps its offset (${settled.top} from ${placed.top}, docked ${settled.docked}, padding ${settled.padding})`);
-      await evaluate(`(() => {
-        const voice = document.querySelector('button[aria-label="Voice assistant"]');
-        const rect = voice.getBoundingClientRect();
-        const point = { clientX: rect.left + 12, clientY: rect.top + 12 };
-        voice.dispatchEvent(new PointerEvent("pointerdown", {
-          bubbles: true, cancelable: true, pointerId: 8, pointerType: "touch", isPrimary: true, button: 0, ...point,
-        }));
-        voice.dispatchEvent(new PointerEvent("pointerup", {
-          bubbles: true, cancelable: true, pointerId: 8, pointerType: "touch", isPrimary: true, button: 0, ...point,
-        }));
+      assert.ok(Math.abs(settled.top - beforeSettle) < 1, `the swipe that ends in the floating clearance keeps its offset (${settled.top} from ${beforeSettle}, docked ${settled.docked}, padding ${settled.padding})`);
+      const opensBefore = await evaluate("window.__voiceOpens || 0");
+      const tapPoint = await evaluate(`(() => {
+        const button = document.querySelector('button[aria-label="Voice assistant"]');
+        const box = button.getBoundingClientRect();
+        return { x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) };
       })()`);
-      await new Promise((resolve) => setTimeout(resolve, 80));
-      const tapped = await evaluate(`(() => {
+      await c("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: tapPoint.x, y: tapPoint.y, id: 9 }] });
+      await c("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      const opened = await waitFor(async () => evaluate(`(() => {
+        const dialog = document.querySelector('[role="dialog"][aria-label="Voice dialog"]');
+        return dialog && (window.__voiceOpens || 0) > ${opensBefore} ? window.__voiceOpens : null;
+      })()`), "voice dialog");
+      assert.ok(opened > opensBefore, "the complete Voice tap opens the assistant");
+      const whileOpen = await evaluate(`(() => {
+        const scroller = document.querySelector("[data-app-scroll]");
+        const voice = document.querySelector('button[aria-label="Voice assistant"]');
+        return {
+          top: scroller.scrollTop,
+          docked: voice.getAttribute("data-voice-docked"),
+          padding: parseFloat(getComputedStyle(scroller).paddingBottom) || 0,
+          dialog: !!document.querySelector('[role="dialog"][aria-label="Voice dialog"]'),
+        };
+      })()`);
+      assert.equal(whileOpen.dialog, true, "the Voice dialog stays open");
+      assert.equal(whileOpen.docked, "true", "Voice stays docked while its dialog is open");
+      assert.ok(whileOpen.padding >= 90, "the open dialog keeps the retained clearance");
+      assert.ok(Math.abs(whileOpen.top - beforeSettle) < 1, `the open dialog keeps the swipe offset (${whileOpen.top} from ${beforeSettle})`);
+      await evaluate(`document.querySelector('[aria-label="Close voice"]').click()`);
+      await waitFor(async () => evaluate(`document.querySelector('[role="dialog"][aria-label="Voice dialog"]') ? null : "closed"`), "voice dialog closed");
+      const afterClose = await evaluate(`(() => {
         const scroller = document.querySelector("[data-app-scroll]");
         const voice = document.querySelector('button[aria-label="Voice assistant"]');
         return {
@@ -836,9 +855,9 @@ test("a real pointer press across the map breakpoint opens the system detail", {
           padding: parseFloat(getComputedStyle(scroller).paddingBottom) || 0,
         };
       })()`);
-      assert.equal(tapped.docked, "true", "the voice button stays docked after the tap");
-      assert.ok(tapped.padding >= 90, "the tap leaves the retained clearance in place");
-      assert.ok(Math.abs(tapped.top - settled.top) < 1, `the tap on Voice keeps the swipe offset (${tapped.top} from ${settled.top})`);
+      assert.equal(afterClose.docked, "true", "Voice stays docked after its dialog closes");
+      assert.ok(afterClose.padding >= 90, "closing the dialog keeps the retained clearance");
+      assert.ok(Math.abs(afterClose.top - beforeSettle) < 1, `closing the dialog keeps the swipe offset (${afterClose.top} from ${beforeSettle})`);
     });
   } finally {
     if (ws && ws.readyState !== WebSocket.CLOSED) ws.close();

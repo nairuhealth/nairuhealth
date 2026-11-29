@@ -9393,10 +9393,43 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
     };
     let layoutCurrent = true;
     let nativeRevealRetry = null;
+    let nativeLayoutRetry = null;
     const releaseNativeRevealRetry = () => {
       if (!nativeRevealRetry) return;
       nativeScrollEnded.delete(nativeRevealRetry);
       nativeRevealRetry = null;
+    };
+    const releaseNativeLayoutRetry = () => {
+      if (!nativeLayoutRetry) return;
+      nativeScrollEnded.delete(nativeLayoutRetry);
+      nativeLayoutRetry = null;
+    };
+    const ensureNativeLayoutRetry = () => {
+      if (nativeLayoutRetry) return;
+      nativeLayoutRetry = () => {
+        if (!layoutCurrent || !scroller.isConnected) {
+          releaseNativeLayoutRetry();
+          return;
+        }
+        if (nativeScrollHeld() || pointerHeld.current) return;
+        releaseNativeLayoutRetry();
+        const layout = pendingLayout.current;
+        if (!layout) return;
+        pendingLayout.current = null;
+        setKeptClearance(layout.docked ? clearanceThatKeepsOffset(scroller) : 0);
+        queuedDock.current = layout.docked === committedDock.current ? null : layout.docked;
+        setScrollLayout((prev) => {
+          if (prev.docked === layout.docked && prev.width === layout.width && prev.height === layout.height && prev.reveal === false) return prev;
+          return {
+            docked: layout.docked,
+            width: layout.width,
+            height: layout.height,
+            focusTick: prev.focusTick,
+            reveal: false,
+          };
+        });
+      };
+      nativeScrollEnded.add(nativeLayoutRetry);
     };
     const finishPressLayout = (scrolledAway) => {
       if (!layoutCurrent || !scroller.isConnected) return;
@@ -9481,10 +9514,12 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
         if (!inside) return;
         if (pointerHeld.current || scrollSettling.current || nativeScrollHeld()) {
           pendingLayout.current = next;
+          if (!pointerHeld.current && nativeScrollHeld()) ensureNativeLayoutRetry();
           return;
         }
         pendingLayout.current = null;
         pendingReveal.current = false;
+        releaseNativeLayoutRetry();
         queuedDock.current = next.docked === committedDock.current ? null : next.docked;
         retainClearance(next.docked);
         setScrollLayout((prev) => {
@@ -9497,10 +9532,12 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       if (pointerHeld.current || (nativeScrollHeld() && !focusChanged) || (scrollSettling.current && !focusChanged)) {
         pendingLayout.current = next;
         if (pointerHeld.current && focusChanged && inside && !scrollKeep.current) pendingReveal.current = true;
+        if (!pointerHeld.current && nativeScrollHeld()) ensureNativeLayoutRetry();
         return;
       }
       pendingLayout.current = null;
       pendingReveal.current = false;
+      releaseNativeLayoutRetry();
       queuedDock.current = next.docked === committedDock.current ? null : next.docked;
       retainClearance(next.docked);
       setScrollLayout((prev) => {
@@ -9613,6 +9650,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       window.removeEventListener("pointerup", onPointerEnd);
       window.removeEventListener("pointercancel", onPointerEnd);
       window.removeEventListener("pointermove", onVoicePointerMove, true);
+      releaseNativeLayoutRetry();
     };
   }, [scrollKey]);
   useLayoutEffect(() => {
