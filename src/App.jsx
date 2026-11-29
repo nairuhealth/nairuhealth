@@ -8194,13 +8194,14 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       consumeReleased(id, cancelled.get(id));
       return decide(true);
     }
-    if (!releaseLandsOnVoice(voiceButton(), event)) {
+    const clickOnVoice = releaseLandsOnVoice(voiceButton(), event);
+    const closestPending = (offButton) => {
       let pendingKey = null;
       let best = Infinity;
       const x = event.clientX;
       const y = event.clientY;
       for (const [key, entry] of cancelled) {
-        if (entry.released !== true || !entry.pendingClick || !entry.offButton) continue;
+        if (entry.released !== true || !entry.pendingClick || !!entry.offButton !== offButton) continue;
         const dx = (Number.isFinite(entry.x) ? entry.x : x) - x;
         const dy = (Number.isFinite(entry.y) ? entry.y : y) - y;
         const dist = dx * dx + dy * dy;
@@ -8209,21 +8210,35 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
           pendingKey = key;
         }
       }
-      if (pendingKey != null) {
-        if (latestVoiceReleaseRef.current?.key === pendingKey) latestVoiceReleaseRef.current = null;
-        consumeReleased(pendingKey, cancelled.get(pendingKey));
-        return decide(true);
+      return pendingKey;
+    };
+    const consumePending = (pendingKey) => {
+      if (latestVoiceReleaseRef.current?.key === pendingKey) latestVoiceReleaseRef.current = null;
+      consumeReleased(pendingKey, cancelled.get(pendingKey));
+      return decide(true);
+    };
+    if (!clickOnVoice) {
+      const pendingKey = closestPending(true);
+      if (pendingKey != null) return consumePending(pendingKey);
+    } else {
+      const button = voiceButton();
+      const box = button && typeof button.getBoundingClientRect === "function" ? button.getBoundingClientRect() : null;
+      const geometryKnown = !!box && (box.right - box.left) > 0 && (box.bottom - box.top) > 0;
+      if (geometryKnown) {
+        const pendingKey = closestPending(false);
+        if (pendingKey != null) return consumePending(pendingKey);
       }
     }
+    const releaseMatchesClick = (entry) => entry?.offButton == null || !!entry.offButton !== clickOnVoice;
     const latest = latestVoiceReleaseRef.current;
     latestVoiceReleaseRef.current = null;
     if (latest && !latest.cancelled && latest.activation === voiceActivationRef.current) return decide(false);
-    if (latest && cancelled.has(latest.key)) {
+    if (latest && cancelled.has(latest.key) && releaseMatchesClick(cancelled.get(latest.key))) {
       consumeReleased(latest.key, cancelled.get(latest.key));
       return decide(true);
     }
     for (const [key, entry] of cancelled) {
-      if (!entry.released) continue;
+      if (!entry.released || !releaseMatchesClick(entry)) continue;
       consumeReleased(key, entry);
       return decide(true);
     }
