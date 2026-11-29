@@ -8141,11 +8141,16 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       syncVoiceBlock();
       noteRelease(true);
     };
+    const dropEndingVoiceSuccess = () => {
+      voiceSuccessRef.current.delete(key);
+      const recorded = latestVoiceReleaseRef.current;
+      if (recorded?.key === key && recorded.cancelled === false) latestVoiceReleaseRef.current = null;
+    };
     const capturedOnVoice = targetOnButton && event.type !== "pointercancel";
     if (event.type === "pointercancel" || !onButton) {
       if (capturedOnVoice && (trackedVoice || ownsGuard || !entry)) rememberCancelledRelease();
       else if (ownsGuard) dropVoiceCancellation(key);
-      dropUnconsumedVoiceSuccess();
+      dropEndingVoiceSuccess();
       finish();
       return;
     }
@@ -8255,8 +8260,9 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
           }
         }
         const pendingDist = pendingKey == null ? Infinity : distanceTo(cancelled.get(pendingKey));
+        if (pendingKey != null && successKey != null && pendingDist === successDist) return decide(true);
         if (pendingKey != null && pendingDist < successDist) return consumePending(pendingKey);
-        if (successKey != null && successDist <= pendingDist) {
+        if (successKey != null && successDist < pendingDist) {
           voiceSuccessRef.current.delete(successKey);
           const recorded = latestVoiceReleaseRef.current;
           if (recorded?.key === successKey && !recorded.cancelled) latestVoiceReleaseRef.current = null;
