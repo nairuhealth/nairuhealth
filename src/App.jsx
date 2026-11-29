@@ -8121,7 +8121,14 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
     const rememberCancelledRelease = () => {
       clearAbandonedVoiceTimer(key);
       const retiringEpoch = endingEpoch ?? 0;
-      voiceCancelledRef.current.set(key, { released: true, epoch: retiringEpoch, pendingClick: true });
+      voiceCancelledRef.current.set(key, {
+        released: true,
+        epoch: retiringEpoch,
+        pendingClick: true,
+        offButton: !onButton,
+        x: event.clientX,
+        y: event.clientY,
+      });
       boundReleasedVoice();
       syncVoiceBlock();
       noteRelease(true);
@@ -8189,10 +8196,17 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
     }
     if (!releaseLandsOnVoice(voiceButton(), event)) {
       let pendingKey = null;
+      let best = Infinity;
+      const x = event.clientX;
+      const y = event.clientY;
       for (const [key, entry] of cancelled) {
-        if (entry.released === true && entry.pendingClick) {
+        if (entry.released !== true || !entry.pendingClick || !entry.offButton) continue;
+        const dx = (Number.isFinite(entry.x) ? entry.x : x) - x;
+        const dy = (Number.isFinite(entry.y) ? entry.y : y) - y;
+        const dist = dx * dx + dy * dy;
+        if (dist < best) {
+          best = dist;
           pendingKey = key;
-          break;
         }
       }
       if (pendingKey != null) {

@@ -4341,6 +4341,59 @@ test("a delayed corner click stays closed and the later tap still opens Voice", 
   dom.window.close();
 });
 
+test("an older on-button Voice cancellation stays closed when a newer off-button click arrives first", async () => {
+  const dom = installDom();
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="home" onVoice={() => opened.push("voice")}>
+        <button type="button">Choose row</button>
+      </ScrollAndVoice>,
+    );
+  });
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  const box = { x: 200, y: 320, top: 320, left: 200, right: 320, bottom: 400, width: 120, height: 80, toJSON() { return this; } };
+  voice.getBoundingClientRect = () => box;
+  const corner = { x: 201, y: 321 };
+  const center = { x: 260, y: 360 };
+  document.elementFromPoint = (x, y) => (x < 220 || y < 340 ? document.body : voice);
+  const at = (type, pointerId, point) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: point.x, clientY: point.y, pointerId, isPrimary: true, pointerType: "touch",
+  });
+  const anonymousClick = (point) => new dom.window.MouseEvent("click", {
+    bubbles: true, cancelable: true, detail: 1, clientX: point.x, clientY: point.y,
+  });
+  await act(async () => {
+    voice.dispatchEvent(at("pointerdown", 4, center));
+    dom.window.dispatchEvent(new dom.window.Event("blur"));
+  });
+  await act(async () => {
+    voice.dispatchEvent(at("pointerup", 4, center));
+  });
+  await act(async () => {
+    voice.dispatchEvent(at("pointerdown", 5, center));
+    voice.dispatchEvent(at("pointerup", 5, corner));
+  });
+  await act(async () => {
+    voice.dispatchEvent(anonymousClick(corner));
+  });
+  assert.deepEqual(opened, [], "the newer off-button click stays closed");
+  await act(async () => {
+    voice.dispatchEvent(anonymousClick(center));
+  });
+  assert.deepEqual(opened, [], "the older on-button click stays closed after the off-button click");
+  await act(async () => {
+    voice.dispatchEvent(at("pointerdown", 6, center));
+    voice.dispatchEvent(at("pointerup", 6, center));
+    voice.dispatchEvent(anonymousClick(center));
+  });
+  assert.deepEqual(opened, ["voice"], "a later tap opens the assistant once");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("a cancelled Voice pointer stays closed after a different pointer starts", async () => {
   const dom = installDom();
   const opened = [];
