@@ -556,6 +556,14 @@ function consumeDetachedParent(scroller) {
   if (detachedParentSurface && detachedParentSurface.isConnected && scroller === detachedParentSurface) clearDetachedParentTakeover();
 }
 
+function wheelFollowsSettlingDescendant(scroller) {
+  if (!scroller || nativeScrollers.has(scroller) || typeof scroller.contains !== "function") return false;
+  for (const descendant of nativeScrollers) {
+    if (descendant !== scroller && scroller.contains(descendant)) return true;
+  }
+  return false;
+}
+
 function noteUserWheel(event) {
   if (!event || event.ctrlKey) return;
   if (!event.deltaX && !event.deltaY) return;
@@ -563,7 +571,8 @@ function noteUserWheel(event) {
   const scroller = wheelScrollSurface(event);
   if (!scroller) return;
   const keptParent = !!(detachedParentSurface && detachedParentSurface.isConnected && scroller === detachedParentSurface);
-  if ((nativeScrollGesture || scrollTakeovers > 0) && !keptParent) return;
+  const followsDescendant = wheelFollowsSettlingDescendant(scroller);
+  if ((nativeScrollGesture || scrollTakeovers > 0) && !keptParent && !followsDescendant) return;
   const heldOrigin = gestureScrollOrigin && nativeScrollers.has(gestureScrollOrigin.scroller);
   const starting = !wheelScrollActive || !gestureScrollOrigin || (!heldOrigin && gestureScrollOrigin.scroller !== scroller);
   rememberScrollOffset(scroller);
