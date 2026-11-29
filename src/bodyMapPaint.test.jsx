@@ -4737,24 +4737,30 @@ test("coincident Voice releases stay closed until the successful pointer's click
       await releaseInterrupted();
       await releaseSuccess();
     }
+    const retryOwnsClick = !successReleasesFirst;
     await act(async () => {
       voice.dispatchEvent(anonymousClick());
     });
-    assert.deepEqual(opened, [], "the first coincident click stays closed");
-    await act(async () => {
-      voice.dispatchEvent(anonymousClick());
-    });
-    assert.deepEqual(opened, [], "the second coincident click stays closed");
+    if (retryOwnsClick) {
+      assert.deepEqual(opened, ["voice"], "the same-point retry opens from a click without a pointer id");
+    } else {
+      assert.deepEqual(opened, [], "the first coincident click stays closed");
+      await act(async () => {
+        voice.dispatchEvent(anonymousClick());
+      });
+      assert.deepEqual(opened, [], "the second coincident click stays closed");
+    }
+    const openedBeforeIdentified = opened.length;
     await act(async () => {
       voice.dispatchEvent(identifiedClick(successClickFirst ? 5 : 4));
     });
-    assert.deepEqual(opened, successClickFirst ? ["voice"] : [], successClickFirst
+    assert.equal(opened.length, openedBeforeIdentified + (successClickFirst ? 1 : 0), successClickFirst
       ? "the successful pointer opens the assistant"
       : "the cancelled pointer stays closed");
     await act(async () => {
       voice.dispatchEvent(identifiedClick(successClickFirst ? 4 : 5));
     });
-    assert.deepEqual(opened, ["voice"], successClickFirst
+    assert.equal(opened.length, openedBeforeIdentified + 1, successClickFirst
       ? "the cancelled pointer stays closed"
       : "the successful pointer opens the assistant");
     await act(async () => { root.unmount(); });
@@ -4892,7 +4898,7 @@ test("a reused pointer that lifts over Voice keeps the other pointer's tap", asy
   dom.window.close();
 });
 
-test("abandoned Voice origins stay bounded and a recent press stays closed", async () => {
+test("an interrupted Voice press stays closed after four ordinary presses", async () => {
   const dom = installDom();
   const opened = [];
   const root = createRoot(document.getElementById("root"));
@@ -4904,6 +4910,7 @@ test("abandoned Voice origins stay bounded and a recent press stays closed", asy
     );
   });
   const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  const row = [...document.querySelectorAll("button")].find((button) => button.textContent === "Choose row");
   const box = { x: 200, y: 320, top: 320, left: 200, right: 320, bottom: 400, width: 120, height: 80, toJSON() { return this; } };
   voice.getBoundingClientRect = () => box;
   const point = { x: 260, y: 360 };
@@ -4911,30 +4918,30 @@ test("abandoned Voice origins stay bounded and a recent press stays closed", asy
   const at = (type, pointerId, place) => new dom.window.PointerEvent(type, {
     bubbles: true, button: 0, clientX: place.x, clientY: place.y, pointerId, isPrimary: true, pointerType: "touch",
   });
-  const anonymousClick = () => new dom.window.MouseEvent("click", {
-    bubbles: true, cancelable: true, detail: 1, clientX: point.x, clientY: point.y,
-  });
   await act(async () => {
-    for (let pointerId = 1; pointerId <= 12; pointerId += 1) {
-      voice.dispatchEvent(at("pointerdown", pointerId, point));
-      dom.window.dispatchEvent(new dom.window.Event("blur"));
+    voice.dispatchEvent(at("pointerdown", 5, point));
+    dom.window.dispatchEvent(new dom.window.Event("blur"));
+    for (let pointerId = 6; pointerId <= 9; pointerId += 1) {
+      row.dispatchEvent(at("pointerdown", pointerId, { x: 20, y: 20 }));
     }
     await new Promise((resolve) => setTimeout(resolve, 1000));
   });
-  assert.equal(voice.getAttribute("data-voice-guards"), null, "abandoned Voice presses leave no cancellation records behind");
+  assert.equal(voice.getAttribute("data-voice-guards"), null, "the interrupted Voice guard expires while ordinary presses are down");
   await act(async () => {
-    voice.dispatchEvent(at("pointerup", 1, point));
+    voice.dispatchEvent(at("pointerup", 5, point));
+    voice.dispatchEvent(new dom.window.PointerEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, pointerId: 5, clientX: point.x, clientY: point.y, pointerType: "touch",
+    }));
+  });
+  assert.deepEqual(opened, [], "the original pointer stays closed after the guard expires");
+  await act(async () => {
     voice.dispatchEvent(at("pointerdown", 20, point));
     voice.dispatchEvent(at("pointerup", 20, point));
-    voice.dispatchEvent(anonymousClick());
+    voice.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, clientX: point.x, clientY: point.y,
+    }));
   });
-  assert.deepEqual(opened, ["voice"], "the oldest abandoned press leaves the later tap open");
-  opened.length = 0;
-  await act(async () => {
-    voice.dispatchEvent(at("pointerup", 12, point));
-    voice.dispatchEvent(anonymousClick());
-  });
-  assert.deepEqual(opened, [], "a recent abandoned press stays closed after its guard expires");
+  assert.deepEqual(opened, ["voice"], "a fresh tap opens the assistant");
 
   await act(async () => { root.unmount(); });
   dom.window.close();
@@ -4980,7 +4987,7 @@ test("a reused pointer after an expired Voice guard keeps the later tap", async 
   dom.window.close();
 });
 
-test("a coincident Voice cancellation expires and a later tap at that point opens", async () => {
+test("a same-point Voice retry opens from a click without a pointer id", async () => {
   const dom = installDom();
   const opened = [];
   const root = createRoot(document.getElementById("root"));
@@ -5016,16 +5023,56 @@ test("a coincident Voice cancellation expires and a later tap at that point open
   await act(async () => {
     voice.dispatchEvent(anonymousClick());
   });
-  assert.deepEqual(opened, [], "the coincident click stays closed");
+  assert.deepEqual(opened, ["voice"], "the same-point retry opens from a click without a pointer id");
   await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 1000));
+    voice.dispatchEvent(new dom.window.PointerEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, pointerId: 4, clientX: point.x, clientY: point.y, pointerType: "touch",
+    }));
+  });
+  assert.deepEqual(opened, ["voice"], "the interrupted gesture stays closed");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("a Voice cancellation that lands after the tap expires and a later tap opens", async () => {
+  const dom = installDom();
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="home" onVoice={() => opened.push("voice")}>
+        <button type="button">Choose row</button>
+      </ScrollAndVoice>,
+    );
+  });
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  const box = { x: 200, y: 320, top: 320, left: 200, right: 320, bottom: 400, width: 120, height: 80, toJSON() { return this; } };
+  voice.getBoundingClientRect = () => box;
+  const point = { x: 260, y: 360 };
+  document.elementFromPoint = (x, y) => (x < 220 || y < 340 ? document.body : voice);
+  const at = (type, pointerId) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: point.x, clientY: point.y, pointerId, isPrimary: true, pointerType: "touch",
+  });
+  const anonymousClick = () => new dom.window.MouseEvent("click", {
+    bubbles: true, cancelable: true, detail: 1, clientX: point.x, clientY: point.y,
   });
   await act(async () => {
+    voice.dispatchEvent(at("pointerdown", 4));
+    dom.window.dispatchEvent(new dom.window.Event("blur"));
+    voice.dispatchEvent(at("pointerdown", 5));
+    voice.dispatchEvent(at("pointerup", 5));
+    voice.dispatchEvent(at("pointerup", 4));
+    voice.dispatchEvent(anonymousClick());
+  });
+  assert.deepEqual(opened, [], "the interrupted release keeps the anonymous click closed");
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 1000));
     voice.dispatchEvent(at("pointerdown", 6));
     voice.dispatchEvent(at("pointerup", 6));
     voice.dispatchEvent(anonymousClick());
   });
-  assert.deepEqual(opened, ["voice"], "a later tap at the same point opens the assistant");
+  assert.deepEqual(opened, ["voice"], "the cancellation expires and a later tap at that point opens");
 
   await act(async () => { root.unmount(); });
   dom.window.close();

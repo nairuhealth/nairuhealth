@@ -8288,11 +8288,17 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
         const pendingDist = pendingKey == null ? Infinity : distanceTo(cancelled.get(pendingKey));
         if (pendingKey != null && successKey != null && pendingDist === successDist) {
           const pending = cancelled.get(pendingKey);
+          const success = voiceSuccessRef.current.get(successKey);
+          const recorded = latestVoiceReleaseRef.current;
           if (pending && Number.isFinite(pending.expiresAt) && pending.expiresAt <= Date.now()) {
             dropVoiceCancellation(pendingKey);
             voiceSuccessRef.current.delete(successKey);
-            const recorded = latestVoiceReleaseRef.current;
             if (recorded?.key === successKey && !recorded.cancelled) latestVoiceReleaseRef.current = null;
+            return decide(false);
+          }
+          if (success && recorded?.key === successKey && recorded.cancelled === false && recorded.activation === success.activation) {
+            voiceSuccessRef.current.delete(successKey);
+            latestVoiceReleaseRef.current = null;
             return decide(false);
           }
           return decide(true);
@@ -8400,10 +8406,11 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       noteVoiceEpoch(key, onVoice);
       voiceOriginRef.current.delete(key);
       voiceOriginRef.current.set(key, { onVoice, epoch: voicePressEpochRef.current.get(key) ?? 0 });
-      while (voiceOriginRef.current.size > 4) {
-        const oldest = voiceOriginRef.current.keys().next().value;
-        voiceOriginRef.current.delete(oldest);
-      }
+      const ordinaryOrigins = [];
+      voiceOriginRef.current.forEach((entry, originKey) => {
+        if (entry.onVoice !== true) ordinaryOrigins.push(originKey);
+      });
+      while (ordinaryOrigins.length > 4) voiceOriginRef.current.delete(ordinaryOrigins.shift());
       if (onVoice) voicePointersRef.current.add(key);
       const starting = !pointerHeld.current;
       scrollerPresses.add(pressKeyOf(event));
