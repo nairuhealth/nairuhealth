@@ -1944,7 +1944,11 @@ test("a cancelled connector release does not swallow the next activation", async
   await act(async () => {
     liver.dispatchEvent(at("pointerdown", 231.72, 147.23));
     dom.window.dispatchEvent(at("pointerup", 300, 125));
-    voice.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+    voice.dispatchEvent(at("pointerdown", 270, 360, 8));
+    voice.dispatchEvent(at("pointerup", 270, 360, 8));
+    voice.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, clientX: 270, clientY: 360,
+    }));
   });
   assert.deepEqual(opened, [], "the off-stroke release does not open the connector");
   assert.deepEqual(voiceClicks, ["voice"], "a click outside the diagram still lands when the release emits none");
@@ -1973,7 +1977,11 @@ test("a cancelled connector release does not swallow the next activation", async
     vision.dispatchEvent(at("pointerdown", 280, 39, 1));
     dom.window.dispatchEvent(new dom.window.Event("blur"));
     dom.window.dispatchEvent(at("pointerup", 280, 39, 1));
-    voice.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+    voice.dispatchEvent(at("pointerdown", 270, 360, 8));
+    voice.dispatchEvent(at("pointerup", 270, 360, 8));
+    voice.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, clientX: 270, clientY: 360,
+    }));
     vision.dispatchEvent(new dom.window.PointerEvent("click", {
       bubbles: true, cancelable: true, detail: 1, pointerId: 2, clientX: 280, clientY: 39,
     }));
@@ -4140,7 +4148,13 @@ test("a completed Voice press opens when its click has no pointer id", async () 
     opener.dispatchEvent(at("pointerup", 7));
     voice.dispatchEvent(anonymousClick());
   });
-  assert.deepEqual(opened, ["voice"], "a Voice click opens after the cancelled pointer lifts away from the button");
+  assert.deepEqual(opened, [], "a Voice click stays closed after the cancelled pointer lifts away from the button");
+  await act(async () => {
+    voice.dispatchEvent(at("pointerdown", 9));
+    voice.dispatchEvent(at("pointerup", 9));
+    voice.dispatchEvent(anonymousClick());
+  });
+  assert.deepEqual(opened, ["voice"], "a fresh tap opens after the cancelled pointer lifts away");
   opened.length = 0;
   await act(async () => {
     voice.dispatchEvent(at("pointerdown", 8));
@@ -5547,6 +5561,46 @@ test("a delayed anonymous click stays closed after an outside Voice release expi
     }));
   });
   assert.deepEqual(opened, ["voice"], "a keyboard activation still opens after the button moves");
+  opened.length = 0;
+  await act(async () => {
+    voice.dispatchEvent(at("pointerdown", 10, 20, 20));
+    voice.dispatchEvent(at("pointerup", 10, 20, 20));
+    voice.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, clientX: 20, clientY: 20,
+    }));
+  });
+  assert.deepEqual(opened, ["voice"], "a fresh tap opens after the button moves over the old release");
+
+  opened.length = 0;
+  await act(async () => {
+    voice.dispatchEvent(at("pointerdown", 11, 20, 20));
+    dom.window.dispatchEvent(new dom.window.Event("blur"));
+    voice.dispatchEvent(at("pointerup", 11, 20, 20));
+  });
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  });
+  await act(async () => {
+    voice.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, clientX: 20, clientY: 20,
+    }));
+  });
+  assert.deepEqual(opened, [], "a delayed click after an interrupted Voice release stays closed");
+  await act(async () => {
+    voice.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 0, clientX: 20, clientY: 20,
+    }));
+  });
+  assert.deepEqual(opened, ["voice"], "a keyboard activation still opens after the interrupted release expires");
+  opened.length = 0;
+  await act(async () => {
+    voice.dispatchEvent(at("pointerdown", 12, 20, 20));
+    voice.dispatchEvent(at("pointerup", 12, 20, 20));
+    voice.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, clientX: 20, clientY: 20,
+    }));
+  });
+  assert.deepEqual(opened, ["voice"], "a fresh tap opens after the interrupted release expires");
 
   await act(async () => { root.unmount(); });
   dom.window.close();
@@ -8960,15 +9014,20 @@ test("a daily tip waits until a More or Voice press finishes", async () => {
     voiceStart.dispatchEvent(new voiceDom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
   });
   const voice = document.querySelector('button[aria-label="Voice assistant"]');
-  const voiceAt = (type) => new voiceDom.window.PointerEvent(type, { bubbles: true, button: 0, pointerId: 5, isPrimary: true });
+  document.elementFromPoint = () => voice;
+  const voiceAt = (type) => new voiceDom.window.PointerEvent(type, {
+    bubbles: true, button: 0, pointerId: 5, isPrimary: true, clientX: 270, clientY: 360,
+  });
   await act(async () => {
     voice.dispatchEvent(voiceAt("pointerdown"));
     await new Promise((resolve) => setTimeout(resolve, 700));
   });
   assert.equal(document.querySelector("[aria-label=\"Today's Health Tip\"]"), null, "the tip stays closed while Voice is held");
   await act(async () => {
-    voiceDom.window.dispatchEvent(voiceAt("pointerup"));
-    voice.dispatchEvent(new voiceDom.window.MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+    voice.dispatchEvent(voiceAt("pointerup"));
+    voice.dispatchEvent(new voiceDom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, clientX: 270, clientY: 360,
+    }));
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
   assert.ok(document.querySelector("[role='dialog'][aria-label='Voice assistant']"), "the Voice press opens the assistant");
