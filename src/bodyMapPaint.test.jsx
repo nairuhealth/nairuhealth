@@ -4290,6 +4290,49 @@ test("repeated clickless Voice releases retire their cancellation records", asyn
   dom.window.close();
 });
 
+test("repeated abandoned Voice presses retire their cancellation records", async () => {
+  const dom = installDom();
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="home" onVoice={() => opened.push("voice")}>
+        <button type="button">Choose row</button>
+      </ScrollAndVoice>,
+    );
+  });
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  const voiceAt = (type, pointerId) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: 270, clientY: 360, pointerId, isPrimary: true,
+  });
+  const anonymousClick = () => new dom.window.MouseEvent("click", {
+    bubbles: true, cancelable: true, detail: 1, clientX: 270, clientY: 360,
+  });
+  await act(async () => {
+    for (let pointerId = 1; pointerId <= 12; pointerId += 1) {
+      voice.dispatchEvent(voiceAt("pointerdown", pointerId));
+      dom.window.dispatchEvent(new dom.window.Event("blur"));
+    }
+    const guards = Number(voice.getAttribute("data-voice-guards"));
+    assert.ok(guards > 0 && guards <= 4, "abandoned Voice presses keep a bounded cancellation set");
+    voice.dispatchEvent(anonymousClick());
+  });
+  assert.deepEqual(opened, [], "an abandoned Voice press keeps the assistant closed");
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  });
+  assert.equal(voice.getAttribute("data-voice-guards"), null, "abandoned Voice presses leave no cancellation records behind");
+  await act(async () => {
+    voice.dispatchEvent(voiceAt("pointerdown", 20));
+    voice.dispatchEvent(voiceAt("pointerup", 20));
+    voice.dispatchEvent(anonymousClick());
+  });
+  assert.deepEqual(opened, ["voice"], "a later Voice press opens the assistant once");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("an interrupted press on a label's text does not open that system", async () => {
   const dom = installDom();
   dom.window.SVGElement.prototype.getBoundingClientRect = () => ({

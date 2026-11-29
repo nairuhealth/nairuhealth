@@ -7975,6 +7975,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
   const releasePressRef = useRef(() => {});
   const voicePointersRef = useRef(new Set());
   const voiceCancelledRef = useRef(new Map());
+  const abandonedVoiceTimers = useRef(new Map());
   const voicePressEpochRef = useRef(new Map());
   const voiceBlockRef = useRef(null);
   const latestVoiceReleaseRef = useRef(null);
@@ -8015,13 +8016,22 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
     button.addEventListener("click", block, true);
     voiceBlockRef.current = { button, block };
   };
+  const clearAbandonedVoiceTimer = (key) => {
+    const timer = abandonedVoiceTimers.current.get(key);
+    if (timer == null) return;
+    clearTimeout(timer);
+    abandonedVoiceTimers.current.delete(key);
+  };
   const retireVoiceSuppress = () => {
+    abandonedVoiceTimers.current.forEach((timer) => clearTimeout(timer));
+    abandonedVoiceTimers.current.clear();
     voiceCancelledRef.current.clear();
     voicePressEpochRef.current.clear();
     latestVoiceReleaseRef.current = null;
     syncVoiceBlock();
   };
   const dropVoiceCancellation = (key) => {
+    clearAbandonedVoiceTimer(key);
     if (!voiceCancelledRef.current.delete(key)) return;
     if (latestVoiceReleaseRef.current?.key === key) latestVoiceReleaseRef.current = null;
     releaseVoiceEpoch(key);
@@ -8036,10 +8046,13 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
   };
   const boundReleasedVoice = () => {
     const released = [];
+    const abandoned = [];
     voiceCancelledRef.current.forEach((entry, key) => {
       if (entry.released === true) released.push(key);
+      else abandoned.push(key);
     });
     while (released.length > 4) releaseVoiceCancellation(released.shift());
+    while (abandoned.length > 4) dropVoiceCancellation(abandoned.shift());
   };
   const dropUnconsumedVoiceSuccess = () => {
     voiceActivationRef.current += 1;
@@ -8049,11 +8062,20 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
     dropUnconsumedVoiceSuccess();
     const held = voicePointersRef.current;
     if (held.size === 0) return;
-    held.forEach((key) => voiceCancelledRef.current.set(key, {
-      released: false,
-      epoch: voicePressEpochRef.current.get(key) || 0,
-    }));
+    held.forEach((key) => {
+      const epoch = voicePressEpochRef.current.get(key) || 0;
+      voiceCancelledRef.current.set(key, { released: false, epoch });
+      clearAbandonedVoiceTimer(key);
+      const timer = setTimeout(() => {
+        abandonedVoiceTimers.current.delete(key);
+        const current = voiceCancelledRef.current.get(key);
+        if (!current || current.released !== false || current.epoch !== epoch) return;
+        dropVoiceCancellation(key);
+      }, 1000);
+      abandonedVoiceTimers.current.set(key, timer);
+    });
     held.clear();
+    boundReleasedVoice();
     syncVoiceBlock();
   };
   const settleVoicePointer = (event, key, trackedVoice) => {
@@ -8099,6 +8121,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
     }
     if (entry) {
       entry.released = true;
+      clearAbandonedVoiceTimer(key);
       boundReleasedVoice();
       const retiringKey = key;
       const retiringEpoch = entry.epoch;
