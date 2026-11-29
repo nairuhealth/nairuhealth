@@ -8140,6 +8140,13 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       boundReleasedVoice();
       syncVoiceBlock();
       noteRelease(true);
+      const timer = setTimeout(() => {
+        abandonedVoiceTimers.current.delete(key);
+        const current = voiceCancelledRef.current.get(key);
+        if (!current || current.released !== true || current.epoch !== retiringEpoch || !current.pendingClick) return;
+        dropVoiceCancellation(key);
+      }, 1000);
+      abandonedVoiceTimers.current.set(key, timer);
     };
     const dropEndingVoiceSuccess = () => {
       voiceSuccessRef.current.delete(key);
@@ -8156,7 +8163,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
     }
     if (!entry && !trackedVoice) {
       rememberCancelledRelease();
-      dropUnconsumedVoiceSuccess();
+      dropEndingVoiceSuccess();
       finish();
       return;
     }
@@ -8198,6 +8205,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
     const releaseHeldGuard = (key) => voicePointersRef.current.has(key);
     const consumeReleased = (key, entry) => {
       if (entry?.released === false || releaseHeldGuard(key)) return;
+      clearAbandonedVoiceTimer(key);
       cancelled.delete(key);
       releaseVoiceEpoch(key);
     };
