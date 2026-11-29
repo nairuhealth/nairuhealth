@@ -3525,6 +3525,11 @@ function releaseCoveredByLayer(doc, event) {
   return !!top.closest("#nh-modal-root, [role='dialog']");
 }
 
+function releaseCoveredByDiagramLabel(top) {
+  if (!top || typeof top.closest !== "function") return false;
+  return !!top.closest("button.body-system-label, foreignObject, g[data-system-key]");
+}
+
 function releaseOnVisibleSvg(svg, event) {
   const x = event.clientX;
   const y = event.clientY;
@@ -3538,6 +3543,7 @@ function releaseOnVisibleSvg(svg, event) {
   const doc = svg.ownerDocument;
   const top = typeof doc?.elementFromPoint === "function" ? doc.elementFromPoint(x, y) : null;
   if (!top || typeof top.closest !== "function") return true;
+  if (releaseCoveredByDiagramLabel(top)) return false;
   return top === svg || svg.contains(top);
 }
 

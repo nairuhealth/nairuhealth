@@ -524,6 +524,63 @@ test("a drag off a diagram target that returns stays closed", async () => {
   dom.window.close();
 });
 
+test("a drag from a connector onto its label and back stays closed", async () => {
+  const dom = installDom();
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: 0, top: 0, left: 0, right: 480, bottom: 400, width: 480, height: 400, toJSON() { return this; },
+  });
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(<BodySystemMap memberId="appa" onSystemClick={(key) => opened.push(key)} />);
+  });
+  const svg = document.querySelector("svg");
+  useSvgCoordinates(svg);
+  const vision = document.querySelector('line[data-connector-key="vision"]');
+  const label = document.querySelector('button[data-system-key="vision"]');
+  assert.ok(label && svg.contains(label), "the wide map paints the Vision label over the connector cap");
+  const onLabel = (x, y) => x >= 300 && x <= 396 && y >= 32 && y <= 56;
+  document.elementFromPoint = (x, y) => (onLabel(x, y) ? label : vision);
+  const at = (type, x, y) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: x, clientY: y, pointerId: 1, isPrimary: true,
+  });
+  await act(async () => {
+    vision.dispatchEvent(at("pointerdown", 280, 39));
+    dom.window.dispatchEvent(at("pointermove", 304, 44));
+    dom.window.dispatchEvent(at("pointermove", 280, 39));
+    dom.window.dispatchEvent(at("pointerup", 280, 39));
+  });
+  assert.deepEqual(opened, [], "a drag onto the label over the connector cap and back stays closed");
+
+  const batched = at("pointermove", 280, 39);
+  batched.getCoalescedEvents = () => [
+    { clientX: 304, clientY: 44 },
+    { clientX: 280, clientY: 39 },
+  ];
+  await act(async () => {
+    vision.dispatchEvent(at("pointerdown", 280, 39));
+    dom.window.dispatchEvent(batched);
+    dom.window.dispatchEvent(at("pointerup", 280, 39));
+  });
+  assert.deepEqual(opened, [], "a coalesced drag onto the label and back stays closed");
+
+  await act(async () => {
+    vision.dispatchEvent(at("pointerdown", 280, 39));
+    dom.window.dispatchEvent(at("pointermove", 281, 39));
+    dom.window.dispatchEvent(at("pointerup", 281, 39));
+  });
+  assert.deepEqual(opened, ["vision"], "a one-pixel move that stays on the stroke opens the connector");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("a press in the empty corner of a rounded label does not open it after a resize", async () => {
   const dom = installDom();
   let width = 320;
