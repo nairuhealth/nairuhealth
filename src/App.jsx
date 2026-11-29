@@ -312,6 +312,7 @@ function armScrollFallback(scroller) {
   nativeScrollTimers.set(scroller, setTimeout(() => settleNativeScroller(scroller), 120));
 }
 
+const cancelledTouchContacts = new Set();
 let contactSettleTimer = 0;
 
 function clearContactFallback() {
@@ -320,11 +321,27 @@ function clearContactFallback() {
   contactSettleTimer = 0;
 }
 
+function releaseCancelledContacts() {
+  if (nativeScrollers.size > 0) return;
+  const ids = [...cancelledTouchContacts];
+  cancelledTouchContacts.clear();
+  clearContactFallback();
+  for (const id of ids) nativeTouchContacts.delete(id);
+  if (nativeTouchContacts.size > 0) return;
+  nativeScrollGesture = false;
+  clearScrollTakeover();
+  releaseNativeScrollHold();
+}
+
 function armContactFallback() {
   clearContactFallback();
   contactSettleTimer = setTimeout(() => {
     contactSettleTimer = 0;
     if (nativeScrollers.size > 0) return;
+    if (cancelledTouchContacts.size > 0) {
+      releaseCancelledContacts();
+      return;
+    }
     nativeTouchContacts.clear();
     nativeScrollGesture = false;
     clearScrollTakeover();
@@ -353,11 +370,12 @@ function noteNativeScroll(target) {
   nativeScrollGesture = true;
   clearScrollTakeover();
   clearContactFallback();
+  cancelledTouchContacts.clear();
   nativeScrollers.add(scroller);
   const timer = nativeScrollTimers.get(scroller);
   if (timer) clearTimeout(timer);
   nativeScrollTimers.delete(scroller);
-  if (nativeTouchContacts.size === 0 && !scrollEndSupported()) armScrollFallback(scroller);
+  if (!scrollEndSupported()) armScrollFallback(scroller);
 }
 
 function noteNativeScrollEnd(target) {
@@ -407,8 +425,19 @@ function noteTouchContactEnd(event) {
 }
 
 function noteTouchCancel(event) {
-  if (nativeScrollGesture || scrollTakeovers > 0 || nativeScrollers.size > 0) return;
-  noteTouchContactEnd(event);
+  if (!(nativeScrollGesture || scrollTakeovers > 0 || nativeScrollers.size > 0)) {
+    noteTouchContactEnd(event);
+    return;
+  }
+  const changed = event?.changedTouches;
+  if (changed && typeof changed.length === "number" && changed.length > 0) {
+    eachTouch(changed, (touch) => {
+      if (touch && touch.identifier != null) cancelledTouchContacts.add(touch.identifier);
+    });
+  } else {
+    for (const id of nativeTouchContacts) cancelledTouchContacts.add(id);
+  }
+  armContactFallback();
 }
 
 function beginScrollTakeover() {
@@ -417,7 +446,15 @@ function beginScrollTakeover() {
   const timer = setTimeout(() => {
     scrollTakeoverTimers.delete(timer);
     scrollTakeovers = Math.max(0, scrollTakeovers - 1);
-    if (nativeTouchContacts.size > 0 || nativeScrollers.size > 0) return;
+    if (nativeScrollers.size > 0) return;
+    if (cancelledTouchContacts.size > 0) {
+      releaseCancelledContacts();
+      return;
+    }
+    if (nativeTouchContacts.size > 0) {
+      armContactFallback();
+      return;
+    }
     nativeScrollGesture = false;
     releaseNativeScrollHold();
   }, 100);
@@ -431,6 +468,7 @@ function clearNativeScrollHold() {
   scrollTakeoverTimers.forEach((timer) => clearTimeout(timer));
   scrollTakeoverTimers.clear();
   nativeTouchContacts.clear();
+  cancelledTouchContacts.clear();
   clearContactFallback();
   scrollTakeovers = 0;
   nativeScrollGesture = false;

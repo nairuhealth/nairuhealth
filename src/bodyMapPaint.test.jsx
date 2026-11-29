@@ -10674,6 +10674,94 @@ test("a daily tip stays closed when touchcancel follows pointercancel during a n
   dom.window.close();
 });
 
+test("a daily tip opens after a cancelled touch that never scrolls", async () => {
+  const dom = installDom();
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) {
+      const box = target.getBoundingClientRect();
+      this.callback([{ target, contentRect: box }]);
+    }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => { root.render(<App />); });
+  const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+  await act(async () => {
+    start.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const scroller = document.querySelector("[data-app-scroll]");
+  const at = (type) => new dom.window.PointerEvent(type, { bubbles: true, button: 0, pointerId: 3, isPrimary: true, pointerType: "touch" });
+  const touch = (type, touches, changed = touches) => {
+    const event = new dom.window.Event(type, { bubbles: true });
+    Object.defineProperty(event, "touches", { value: touches });
+    Object.defineProperty(event, "changedTouches", { value: changed });
+    return event;
+  };
+  await act(async () => {
+    scroller.dispatchEvent(touch("touchstart", [{ identifier: 3 }]));
+    scroller.dispatchEvent(at("pointerdown"));
+    await new Promise((resolve) => setTimeout(resolve, 700));
+  });
+  await act(async () => {
+    scroller.dispatchEvent(at("pointercancel"));
+    scroller.dispatchEvent(touch("touchcancel", [], [{ identifier: 3 }]));
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  });
+  assert.ok(document.querySelector("[aria-label=\"Today's Health Tip\"]"), "the tip opens after a cancelled touch that produces no scroll");
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("a daily tip stays closed when a cancelled finger times out and another finger is still down", async () => {
+  const dom = installDom();
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) {
+      const box = target.getBoundingClientRect();
+      this.callback([{ target, contentRect: box }]);
+    }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => { root.render(<App />); });
+  const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+  await act(async () => {
+    start.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const scroller = document.querySelector("[data-app-scroll]");
+  const at = (type) => new dom.window.PointerEvent(type, { bubbles: true, button: 0, pointerId: 70, isPrimary: true, pointerType: "touch" });
+  const touch = (type, touches, changed = touches) => {
+    const event = new dom.window.Event(type, { bubbles: true });
+    Object.defineProperty(event, "touches", { value: touches });
+    Object.defineProperty(event, "changedTouches", { value: changed });
+    return event;
+  };
+  await act(async () => {
+    scroller.dispatchEvent(touch("touchstart", [{ identifier: 3 }]));
+    scroller.dispatchEvent(touch("touchstart", [{ identifier: 3 }, { identifier: 9 }], [{ identifier: 9 }]));
+    scroller.dispatchEvent(at("pointerdown"));
+    await new Promise((resolve) => setTimeout(resolve, 700));
+  });
+  await act(async () => {
+    scroller.dispatchEvent(at("pointercancel"));
+    scroller.dispatchEvent(touch("touchcancel", [{ identifier: 9 }], [{ identifier: 3 }]));
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  });
+  assert.equal(document.querySelector("[aria-label=\"Today's Health Tip\"]"), null, "the tip stays closed while the second finger remains down");
+  await act(async () => {
+    scroller.dispatchEvent(touch("touchend", [], [{ identifier: 9 }]));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.ok(document.querySelector("[aria-label=\"Today's Health Tip\"]"), "the tip opens once the remaining finger lifts");
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("a daily tip opens after a touch pointercancel and scrollend when the browser has no touch events", async () => {
   const dom = installDom();
   dom.window.ResizeObserver = class {
