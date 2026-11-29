@@ -556,10 +556,7 @@ function noteNativeScrollEnd(target) {
   const scroller = appScrollerOf(target);
   if (!scroller || !nativeScrollers.has(scroller)) return;
   if (nativeTouchContacts.size > 0) {
-    const timer = nativeScrollTimers.get(scroller);
-    if (timer) clearTimeout(timer);
-    nativeScrollTimers.delete(scroller);
-    nativeScrollers.delete(scroller);
+    settleNativeScroller(scroller);
     if (nativeScrollers.size === 0) armContactFallback();
     return;
   }

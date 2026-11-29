@@ -11023,6 +11023,56 @@ test("a daily tip stays closed during a wheel scroll and opens once scrolling se
   dom.window.close();
 });
 
+test("a wheel that ends during a touch leaves a later programmatic scroll free of a wheel hold", async () => {
+  const dom = installDom();
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) {
+      const box = target.getBoundingClientRect();
+      this.callback([{ target, contentRect: box }]);
+    }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => { root.render(<App />); });
+  const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+  await act(async () => {
+    start.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const scroller = document.querySelector("[data-app-scroll]");
+  const touch = (type, touches, changed = touches) => {
+    const event = new dom.window.Event(type, { bubbles: true });
+    Object.defineProperty(event, "touches", { value: touches });
+    Object.defineProperty(event, "changedTouches", { value: changed });
+    return event;
+  };
+  const pulse = () => {
+    scroller.dispatchEvent(new dom.window.WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 40 }));
+    scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+  };
+  await act(async () => {
+    const pulses = setInterval(pulse, 80);
+    pulse();
+    await new Promise((resolve) => setTimeout(resolve, 640));
+    clearInterval(pulses);
+    pulse();
+    scroller.dispatchEvent(touch("touchstart", [{ identifier: 4 }]));
+    scroller.dispatchEvent(new dom.window.Event("scrollend", { bubbles: true }));
+  });
+  assert.equal(document.querySelector("[aria-label=\"Today's Health Tip\"]"), null, "the tip stays closed while the finger is down after the wheel ends");
+  await act(async () => {
+    scroller.dispatchEvent(touch("touchend", [], [{ identifier: 4 }]));
+    scroller.scrollTop += 30;
+    scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.ok(document.querySelector("[aria-label=\"Today's Health Tip\"]"), "a programmatic scroll after the finger lifts stays free of a wheel hold");
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("a moving wheel drops a deferred opener reveal and a clamped wheel keeps it", async () => {
   const dom = installDom();
   const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
