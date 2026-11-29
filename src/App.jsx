@@ -686,7 +686,18 @@ function useCompactBodyMap() {
       pendingFocusKey.current = key;
       pendingFocusOrigin.current = control;
     };
+    const holdQueuedLayout = (event) => {
+      if (event.button != null && event.button !== 0) return;
+      if (event.isPrimary === false) return;
+      if (compactRef.current === committedCompact.current) return;
+      pendingCompact.current = compactRef.current;
+      compactRef.current = committedCompact.current;
+      pendingFocusKey.current = "";
+      pendingFocusOrigin.current = null;
+      setCompact(committedCompact.current);
+    };
     map.addEventListener("pointerdown", onLabelDown);
+    window.addEventListener("pointerdown", holdQueuedLayout, true);
     window.addEventListener("focusin", trackPendingFocus, true);
     window.addEventListener("pointermove", onLabelMove, true);
     window.addEventListener("pointerup", finishLabel, true);
@@ -705,6 +716,7 @@ function useCompactBodyMap() {
       labelPresses.clear();
       pressInterrupts.delete(interruptLabels);
       map.removeEventListener("pointerdown", onLabelDown);
+      window.removeEventListener("pointerdown", holdQueuedLayout, true);
       window.removeEventListener("focusin", trackPendingFocus, true);
       window.removeEventListener("pointermove", onLabelMove, true);
       window.removeEventListener("pointerup", finishLabel, true);
