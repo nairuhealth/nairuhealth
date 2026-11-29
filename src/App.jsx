@@ -478,6 +478,7 @@ function settleNativeScroller(scroller) {
   releaseGestureTrackingIfIdle();
   if (!gestureHoldRemains()) clearReleaseKeepsOffset();
   sealOffsetFromCancelledContacts();
+  if (nativeScrollers.size === 0) stopTouchTargetWatch();
 }
 
 function nativeScrollStillHeld() {
@@ -652,8 +653,10 @@ function watchTouchTargets() {
   const Observer = typeof window !== "undefined" ? window.MutationObserver : undefined;
   if (touchTargetObserver || typeof Observer !== "function" || typeof document === "undefined" || !document.body) return;
   touchTargetObserver = new Observer(() => {
-    if (!retireDisconnectedContacts()) return;
-    if (nativeTouchContacts.size === 0) {
+    const contactsRetired = retireDisconnectedContacts();
+    const scrollersRetired = retireDisconnectedScrollers();
+    if (!contactsRetired && !scrollersRetired) return;
+    if (contactsRetired && nativeTouchContacts.size === 0) {
       for (const scroller of [...nativeScrollers]) settleNativeScroller(scroller);
       clearScrollTakeover();
       nativeScrollGesture = false;
@@ -664,7 +667,7 @@ function watchTouchTargets() {
 }
 
 function stopTouchTargetWatch() {
-  if (touchTargets.size > 0 || !touchTargetObserver) return;
+  if (touchTargets.size > 0 || nativeScrollers.size > 0 || !touchTargetObserver) return;
   touchTargetObserver.disconnect();
   touchTargetObserver = null;
 }
@@ -674,6 +677,18 @@ function retireDisconnectedContacts() {
   for (const [id, target] of touchTargets) {
     if (target && target.isConnected === false) {
       dropTouchContact(id);
+      removed = true;
+    }
+  }
+  stopTouchTargetWatch();
+  return removed;
+}
+
+function retireDisconnectedScrollers() {
+  let removed = false;
+  for (const scroller of [...nativeScrollers]) {
+    if (!scroller || scroller.isConnected === false) {
+      settleNativeScroller(scroller);
       removed = true;
     }
   }
@@ -721,6 +736,7 @@ function noteNativeScrollEnd(target) {
 }
 
 function finishTouchContacts() {
+  retireDisconnectedScrollers();
   if (nativeTouchContacts.size > 0) return;
   clearContactFallback();
   if (nativeScrollers.size === 0 && scrollTakeovers === 0) {
