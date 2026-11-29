@@ -367,9 +367,10 @@ function rememberTouch(touch, fallback) {
   if (!touch || touch.identifier == null) return;
   const id = touch.identifier;
   const tracked = nativeTouchContacts.has(id);
+  const cancelled = cancelledTouchContacts.has(id);
   nativeTouchContacts.add(id);
   cancelledTouchContacts.delete(id);
-  if (!tracked) {
+  if (!tracked || cancelled) {
     const target = contactTarget(touch, fallback);
     if (target) touchTargets.set(id, target);
   }
@@ -9129,12 +9130,34 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       afterActivation(() => finishPressLayout(scrolledAway));
     };
     let layoutCurrent = true;
+    let nativeRevealRetry = null;
+    const releaseNativeRevealRetry = () => {
+      if (!nativeRevealRetry) return;
+      nativeScrollEnded.delete(nativeRevealRetry);
+      nativeRevealRetry = null;
+    };
     const finishPressLayout = (scrolledAway) => {
       if (!layoutCurrent || !scroller.isConnected) return;
       if (scrollerPresses.size > 0 || pointerHeld.current) {
         scrollSettling.current = false;
         return;
       }
+      const movedSincePress = scroller.scrollTop !== pressOriginTop || scroller.scrollLeft !== pressOriginLeft;
+      const keep = scrollKeep.current || scrolledAway || movedSincePress;
+      if (!keep && nativeScrollHeld()) {
+        scrollSettling.current = false;
+        if (nativeRevealRetry) return;
+        nativeRevealRetry = () => {
+          if (nativeScrollHeld()) return;
+          releaseNativeRevealRetry();
+          if (!layoutCurrent || !scroller.isConnected) return;
+          const moved = scroller.scrollTop !== pressOriginTop || scroller.scrollLeft !== pressOriginLeft;
+          finishPressLayout(moved);
+        };
+        nativeScrollEnded.add(nativeRevealRetry);
+        return;
+      }
+      releaseNativeRevealRetry();
       const rect = scroller.getBoundingClientRect();
       const height = availableScrollportHeight(scroller, rect);
       const live = {
@@ -9145,7 +9168,6 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       const reveal = pendingReveal.current;
       pendingLayout.current = null;
       pendingReveal.current = false;
-      const keep = scrollKeep.current || scrolledAway;
       if (keep) deferredReveal = null;
       else flushDeferredReveal();
       const focusedInside = document.activeElement instanceof HTMLElement && scroller.contains(document.activeElement);
@@ -9274,6 +9296,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
     window.addEventListener("pointercancel", onPointerEnd);
     return () => {
       layoutCurrent = false;
+      releaseNativeRevealRetry();
       scrollSettling.current = false;
       scrollKeep.current = false;
       pendingLayout.current = null;
