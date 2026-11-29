@@ -687,6 +687,51 @@ test("an interrupted press in a label corner still lets the next tap open", asyn
   dom.window.close();
 });
 
+test("a normal release in a label corner still lets the next tap open", async () => {
+  const dom = installDom();
+  dom.window.SVGElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.tagName.toLowerCase() === "svg") {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: 300, width: 320, height: 300, toJSON() { return this; } };
+    }
+    if (this.getAttribute("data-system-key") === "vision") {
+      return { x: 220, y: 40, top: 40, left: 220, right: 300, bottom: 64, width: 80, height: 24, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(<BodySystemMap memberId="appa" onSystemClick={(key) => opened.push(key)} />);
+  });
+  const svg = document.querySelector("svg");
+  const label = document.querySelector('g[data-system-key="vision"]');
+  assert.ok(label, "the compact map draws the Vision label");
+  const painted = (x, y) => x >= 228 && x <= 292 && y >= 48 && y <= 56;
+  document.elementFromPoint = (x, y) => (painted(x, y) ? label : svg);
+  const at = (type, x, y) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: x, clientY: y, pointerId: 1, isPrimary: true,
+  });
+  await act(async () => {
+    svg.dispatchEvent(at("pointerdown", 221, 41));
+    dom.window.dispatchEvent(at("pointerup", 221, 41));
+    label.dispatchEvent(at("pointerdown", 260, 52));
+    dom.window.dispatchEvent(at("pointerup", 260, 52));
+    label.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, clientX: 260, clientY: 52,
+    }));
+  });
+  assert.deepEqual(opened, ["vision"], "a tap with no pointer id opens the label before the corner cleanup");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("a height-only resize keeps the press on the original label", async () => {
   const dom = installDom();
   let shifted = false;

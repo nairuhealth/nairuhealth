@@ -499,7 +499,7 @@ function useCompactBodyMap() {
       if (state.cancelled || cancelled || scrolled || covered) {
         if (completedLabel && completedLabel.pointerId === state.pointerId) completedLabel = null;
         if (state.cancelled) armLabelSuppress(state.clickSource || state.target, state.pointerId);
-        else if (state.leftLabel || scrolled || covered) {
+        else if (state.hitLabel && (state.leftLabel || scrolled || covered)) {
           const suppressPointerClick = (clickEvent) => {
             if (clickEvent.detail === 0) return;
             const clickPointer = clickEvent.pointerId;
