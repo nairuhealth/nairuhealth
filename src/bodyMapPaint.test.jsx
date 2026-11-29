@@ -5924,6 +5924,60 @@ test("a queued resize stays pinned until Space is released after the pointer", a
   dom.window.close();
 });
 
+test("a keyboard-only Space press keeps the original button across a queued resize", async () => {
+  const dom = installDom();
+  let width = 480;
+  const observers = [];
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: 0, top: 0, left: 0, right: width, bottom: 300, width, height: 300, toJSON() { return this; },
+  });
+  dom.window.ResizeObserver = class {
+    constructor(callback) {
+      this.callback = callback;
+      observers.push(this);
+    }
+    observe(target) {
+      this.target = target;
+      this.callback([{ target, contentRect: target.getBoundingClientRect() }]);
+    }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="member" onVoice={() => {}}>
+        <BodySystemMap memberId="appa" onSystemClick={(key) => opened.push(key)} />
+      </ScrollAndVoice>,
+    );
+  });
+  const svg = document.querySelector("svg");
+  const vision = svg.querySelector('button[data-system-key="vision"]');
+  assert.ok(vision, "the wide map shows the Vision button");
+  vision.focus();
+  width = 320;
+  await act(async () => {
+    observers.forEach((observer) => observer.callback([{ target: observer.target, contentRect: observer.target.getBoundingClientRect() }]));
+    vision.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: " ", bubbles: true }));
+  });
+  assert.equal(svg.contains(vision), true, "Space keeps the original Vision button mounted when the resize was already queued");
+  assert.equal(document.activeElement, vision);
+  assert.deepEqual(opened, []);
+  await act(async () => {
+    vision.dispatchEvent(new dom.window.KeyboardEvent("keyup", { key: " ", bubbles: true }));
+    vision.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true, detail: 0 }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.deepEqual(opened, ["vision"], "releasing Space opens the original system once");
+  assert.equal(svg.contains(vision), false, "the compact list applies after Space activation completes");
+  const listVision = [...document.querySelectorAll("button")].find((button) => button.getAttribute("data-system-key") === "vision" && !button.closest("svg"));
+  assert.ok(listVision, "the compact list shows Vision after the keyboard activation");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("closing a system detail leaves the page still while another finger is down", async () => {
   const dom = installDom();
   const width = 320;

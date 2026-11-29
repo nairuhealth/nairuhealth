@@ -762,7 +762,10 @@ function useCompactBodyMap() {
         commitCompact(next);
       });
     };
-    const onActivationKeyDown = (event) => noteKeyboardActivation(event);
+    const onActivationKeyDown = (event) => {
+      noteKeyboardActivation(event);
+      if (activationKey(event) && keyboardActivationHeld()) pinQueuedLayout();
+    };
     const onActivationKeyUp = (event) => finishKeyboardActivation(event);
     const onActivationBlur = () => cancelKeyboardActivations();
     pressInterrupts.add(interruptLabels);
@@ -807,8 +810,7 @@ function useCompactBodyMap() {
       pendingFocusKey.current = key;
       pendingFocusOrigin.current = control;
     };
-    const holdQueuedLayout = () => {
-      if (!scrollerPressHeld()) return;
+    const pinQueuedLayout = () => {
       if (compactRef.current === committedCompact.current) return;
       pendingCompact.current = compactRef.current;
       const keep = committedCompact.current;
@@ -817,6 +819,10 @@ function useCompactBodyMap() {
       pendingFocusOrigin.current = null;
       setHeldCompact(keep);
       setCompact(keep);
+    };
+    const holdQueuedLayout = () => {
+      if (!scrollerPressHeld()) return;
+      pinQueuedLayout();
     };
     map.addEventListener("pointerdown", onLabelDown);
     window.addEventListener("pointerdown", holdQueuedLayout);
