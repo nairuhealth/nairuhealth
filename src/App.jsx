@@ -7820,38 +7820,63 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
   const seenScreen = useRef(screenKey);
   const releasePressRef = useRef(() => {});
   const voicePointersRef = useRef(new Set());
-  const voiceSuppressRef = useRef(null);
-  const retireVoiceSuppress = () => {
-    const guard = voiceSuppressRef.current;
-    if (!guard) return;
-    guard.button?.removeEventListener("click", guard.block, true);
-    voiceSuppressRef.current = null;
-  };
-  const suppressHeldVoice = () => {
-    const heldVoice = [...voicePointersRef.current];
-    if (heldVoice.length === 0) return;
-    voicePointersRef.current.clear();
-    const ids = new Set(heldVoice);
-    const button = footerRef.current?.querySelector('button[aria-label="Voice assistant"]');
+  const voiceCancelledRef = useRef(new Map());
+  const voiceBlockRef = useRef(null);
+  const voiceButton = () => footerRef.current?.querySelector('button[aria-label="Voice assistant"]');
+  const syncVoiceBlock = () => {
+    const button = voiceButton();
+    const current = voiceBlockRef.current;
+    if (voiceCancelledRef.current.size === 0) {
+      if (!current) return;
+      current.button?.removeEventListener("click", current.block, true);
+      voiceBlockRef.current = null;
+      return;
+    }
+    if (current?.button === button) return;
+    if (current) current.button?.removeEventListener("click", current.block, true);
+    if (!button) {
+      voiceBlockRef.current = null;
+      return;
+    }
     const block = (clickEvent) => {
       if (clickEvent.detail === 0) return;
+      const cancelled = voiceCancelledRef.current;
+      if (cancelled.size === 0) return;
       const id = clickEvent.pointerId;
-      if (id != null && id !== 0 && !ids.has(id)) return;
+      if (id != null && id !== 0 && !cancelled.has(id)) return;
       clickEvent.preventDefault();
       clickEvent.stopPropagation();
     };
-    retireVoiceSuppress();
-    if (button) button.addEventListener("click", block, true);
-    voiceSuppressRef.current = { ids, block, button };
+    button.addEventListener("click", block, true);
+    voiceBlockRef.current = { button, block };
+  };
+  const retireVoiceSuppress = () => {
+    voiceCancelledRef.current.clear();
+    syncVoiceBlock();
+  };
+  const dropVoiceCancellation = (key) => {
+    if (!voiceCancelledRef.current.delete(key)) return;
+    syncVoiceBlock();
+  };
+  const suppressHeldVoice = () => {
+    const held = voicePointersRef.current;
+    if (held.size === 0) return;
+    held.forEach((key) => voiceCancelledRef.current.set(key, true));
+    held.clear();
+    syncVoiceBlock();
   };
   const voiceClickBlocked = (event) => {
-    const guard = voiceSuppressRef.current;
-    if (!guard || event.detail === 0) return false;
-    const id = event.pointerId;
-    if (id != null && id !== 0 && !guard.ids.has(id)) return false;
-    event.preventDefault();
-    event.stopPropagation();
-    retireVoiceSuppress();
+    if (event.detail === 0) return false;
+    const cancelled = voiceCancelledRef.current;
+    if (cancelled.size === 0) return false;
+    const nativeId = event.nativeEvent?.pointerId;
+    const id = event.pointerId != null && event.pointerId !== 0 ? event.pointerId : nativeId;
+    if (id != null && id !== 0) {
+      if (!cancelled.has(id)) return false;
+      cancelled.delete(id);
+      syncVoiceBlock();
+      return true;
+    }
     return true;
   };
   if (heldDock == null) committedDock.current = scrollLayout.docked;
@@ -7909,7 +7934,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
         ? target.closest('button[aria-label="Voice assistant"]')
         : null;
       if (voice && footerRef.current?.contains(voice) && (event.button == null || event.button === 0)) {
-        retireVoiceSuppress();
+        dropVoiceCancellation(pressKeyOf(event));
         voicePointersRef.current.add(pressKeyOf(event));
       }
       const starting = !pointerHeld.current;

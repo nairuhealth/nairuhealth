@@ -3490,6 +3490,58 @@ test("a Voice press released after a keyboard move stays closed", async () => {
   dom.window.close();
 });
 
+test("a second Voice press keeps the original pointer closed after a keyboard move", async () => {
+  const dom = installDom();
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  function Harness() {
+    const [page, setPage] = useState("home");
+    return (
+      <>
+        <button type="button" aria-label="Open member" onClick={() => setPage("member")}>Open member</button>
+        <ScrollAndVoice scrollKey="home" screenKey={page} onVoice={() => opened.push("voice")}>
+          <button type="button">{page}</button>
+        </ScrollAndVoice>
+      </>
+    );
+  }
+  await act(async () => { root.render(<Harness />); });
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  const opener = document.querySelector('button[aria-label="Open member"]');
+  const at = (type, pointerId) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: 270, clientY: 360, pointerId, isPrimary: true,
+  });
+  await act(async () => {
+    voice.dispatchEvent(at("pointerdown", 4));
+  });
+  await act(async () => {
+    opener.focus();
+    opener.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    opener.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true, detail: 0 }));
+  });
+  await act(async () => {
+    voice.dispatchEvent(at("pointerdown", 5));
+  });
+  await act(async () => {
+    voice.dispatchEvent(at("pointerup", 4));
+    voice.dispatchEvent(new dom.window.PointerEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, pointerId: 4, clientX: 270, clientY: 360,
+    }));
+  });
+  assert.equal(document.querySelector("[data-app-scroll] button").textContent, "member", "the keyboard opened the member screen");
+  assert.deepEqual(opened, [], "the original Voice pointer stays closed after the second press");
+  await act(async () => {
+    voice.dispatchEvent(at("pointerup", 5));
+    voice.dispatchEvent(new dom.window.PointerEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, pointerId: 5, clientX: 270, clientY: 360,
+    }));
+  });
+  assert.deepEqual(opened, ["voice"], "the second Voice press still opens the assistant");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("an interrupted press on a label's text does not open that system", async () => {
   const dom = installDom();
   dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
