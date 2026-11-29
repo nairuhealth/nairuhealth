@@ -454,6 +454,8 @@ function releaseCancelledContacts() {
   nativeScrollGesture = false;
   clearScrollTakeover();
   releaseNativeScrollHold();
+  releaseGestureTrackingIfIdle();
+  if (!gestureHoldRemains()) clearReleaseKeepsOffset();
 }
 
 function armContactFallback() {
