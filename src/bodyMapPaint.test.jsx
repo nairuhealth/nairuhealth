@@ -6119,6 +6119,81 @@ test("a settled Space press leaves the next breakpoint free to reveal the replac
   dom.window.close();
 });
 
+test("Space after pointerup keeps the scrolled page when the breakpoint settles", async () => {
+  const dom = installDom();
+  let width = 480;
+  const observers = [];
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: 0, top: 0, left: 0, right: width, bottom: 300, width, height: 300, toJSON() { return this; },
+  });
+  dom.window.ResizeObserver = class {
+    constructor(callback) {
+      this.callback = callback;
+      observers.push(this);
+    }
+    observe(target) {
+      this.target = target;
+      this.callback([{ target, contentRect: target.getBoundingClientRect() }]);
+    }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.hasAttribute("data-app-scroll")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: 200, width: 320, height: 200, toJSON() { return this; } };
+    }
+    if (this.getAttribute("aria-label") === "Voice assistant") {
+      return { x: 250, y: 10, top: 10, left: 250, right: 304, bottom: 64, width: 54, height: 54, toJSON() { return this; } };
+    }
+    if (this.tagName === "BUTTON" && this.getAttribute("data-system-key") && !this.closest("svg")) {
+      const scroller = this.closest("[data-app-scroll]");
+      const top = 420 - (scroller?.scrollTop || 0);
+      return { x: 20, y: top, top, left: 20, right: 200, bottom: top + 40, width: 180, height: 40, toJSON() { return this; } };
+    }
+    return { x: 16, y: 16, top: 16, left: 16, right: 120, bottom: 48, width: 104, height: 32, toJSON() { return this; } };
+  };
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="member" onVoice={() => {}}>
+        <BodySystemMap memberId="appa" onSystemClick={() => {}} />
+      </ScrollAndVoice>,
+    );
+  });
+  const svg = document.querySelector("svg");
+  const scroller = document.querySelector("[data-app-scroll]");
+  const vision = svg.querySelector('button[data-system-key="vision"]');
+  assert.ok(vision, "the wide map shows the Vision button");
+  const notify = () => {
+    observers.forEach((observer) => observer.callback([{ target: observer.target, contentRect: observer.target.getBoundingClientRect() }]));
+  };
+  await act(async () => {
+    vision.focus();
+    scroller.dispatchEvent(pointerEvent(dom, "pointerdown", 4));
+    width = 320;
+    notify();
+    scroller.scrollTop = 80;
+  });
+  assert.equal(svg.contains(vision), true, "the wide Vision button stays mounted while the pointer holds the breakpoint");
+  await act(async () => {
+    dom.window.dispatchEvent(pointerEvent(dom, "pointerup", 4));
+    vision.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: " ", bubbles: true }));
+  });
+  assert.equal(svg.contains(vision), true, "Space after pointerup keeps the wide Vision button until the key is released");
+  assert.equal(scroller.scrollTop, 80, "Space after pointerup leaves the scrolled page in place");
+  await act(async () => {
+    vision.dispatchEvent(new dom.window.KeyboardEvent("keyup", { key: " ", bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  const listVision = [...document.querySelectorAll("button")].find((button) => button.getAttribute("data-system-key") === "vision" && !button.closest("svg"));
+  assert.ok(listVision, "releasing Space applies the compact list");
+  assert.equal(document.activeElement, listVision, "releasing Space moves the keyboard to the replacement Vision button");
+  assert.equal(scroller.scrollTop, 80, "releasing Space keeps the page where the scrolled pointer left it");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("closing a system detail leaves the page still while another finger is down", async () => {
   const dom = installDom();
   const width = 320;

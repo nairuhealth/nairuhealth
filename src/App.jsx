@@ -404,16 +404,20 @@ function useCompactBodyMap() {
       commitCompact(next);
     };
     let pressScrolledAway = false;
+    const retainFocusScroll = () => {
+      if (pressScrolledAway) pendingFocusScroll.current = true;
+      pressScrolledAway = false;
+    };
     const onPressesEnded = (scrolled) => {
       if (scrolled) pressScrolledAway = true;
       if (keyboardActivationHeld()) {
-        if (scrolled || pressScrolledAway) pendingFocusScroll.current = true;
-        pressScrolledAway = false;
+        retainFocusScroll();
         return;
       }
       releaseSettling.current = true;
       afterActivation(() => {
         if (scrollerPresses.size > 0 || keyboardActivationHeld()) {
+          retainFocusScroll();
           releaseSettling.current = false;
           return;
         }
@@ -423,7 +427,7 @@ function useCompactBodyMap() {
         if (pendingCompact.current == null) pendingCompact.current = measured;
         const scrolledAway = pressScrolledAway;
         pressScrolledAway = false;
-        pendingFocusScroll.current = !!scrolledAway;
+        if (scrolledAway) pendingFocusScroll.current = true;
         queueMicrotask(() => {
           if (scrollerPresses.size > 0 || keyboardActivationHeld()) {
             releaseSettling.current = false;
@@ -439,7 +443,6 @@ function useCompactBodyMap() {
             pendingFocusScroll.current = false;
             return;
           }
-          pendingFocusScroll.current = scrolledAway;
           commitCompact(next);
         });
       });
