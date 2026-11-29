@@ -4290,6 +4290,75 @@ test("repeated clickless Voice releases retire their cancellation records", asyn
   dom.window.close();
 });
 
+test("an interrupted Voice release stays closed on the next turn and outside the button", async () => {
+  const dom = installDom();
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="home" onVoice={() => opened.push("voice")}>
+        <button type="button">Choose row</button>
+      </ScrollAndVoice>,
+    );
+  });
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  const box = { x: 200, y: 320, top: 320, left: 200, right: 320, bottom: 400, width: 120, height: 80, toJSON() { return this; } };
+  voice.getBoundingClientRect = () => box;
+  const press = (pointerId, x, y) => new dom.window.PointerEvent("pointerdown", {
+    bubbles: true, button: 0, clientX: x, clientY: y, pointerId, isPrimary: true, pointerType: "touch",
+  });
+  const release = (pointerId, x, y) => new dom.window.PointerEvent("pointerup", {
+    bubbles: true, button: 0, clientX: x, clientY: y, pointerId, isPrimary: true, pointerType: "touch",
+  });
+  const identifiedClick = (pointerId, x, y) => new dom.window.PointerEvent("click", {
+    bubbles: true, cancelable: true, detail: 1, pointerId, clientX: x, clientY: y, pointerType: "touch",
+  });
+  const anonymousClick = (x, y) => new dom.window.MouseEvent("click", {
+    bubbles: true, cancelable: true, detail: 1, clientX: x, clientY: y,
+  });
+  const interrupt = async (pointerId, x, y) => {
+    await act(async () => {
+      voice.dispatchEvent(press(pointerId, 260, 360));
+      dom.window.dispatchEvent(new dom.window.Event("blur"));
+    });
+    await act(async () => {
+      voice.dispatchEvent(release(pointerId, x, y));
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  };
+  await interrupt(4, 260, 360);
+  await act(async () => {
+    voice.dispatchEvent(identifiedClick(4, 260, 360));
+  });
+  assert.deepEqual(opened, [], "an interrupted Voice release stays closed when its click arrives on the next turn");
+  await interrupt(5, 260, 360);
+  await act(async () => {
+    voice.dispatchEvent(anonymousClick(260, 360));
+  });
+  assert.deepEqual(opened, [], "an interrupted Voice release stays closed when the next-turn click has no pointer id");
+  await interrupt(6, 20, 20);
+  await act(async () => {
+    voice.dispatchEvent(identifiedClick(6, 20, 20));
+  });
+  assert.deepEqual(opened, [], "a captured release outside Voice stays closed when its click carries the pointer id");
+  await interrupt(7, 20, 20);
+  await act(async () => {
+    voice.dispatchEvent(anonymousClick(20, 20));
+  });
+  assert.deepEqual(opened, [], "a captured release outside Voice stays closed when its click has no pointer id");
+  await act(async () => {
+    voice.dispatchEvent(press(8, 260, 360));
+    voice.dispatchEvent(release(8, 260, 360));
+    voice.dispatchEvent(identifiedClick(8, 260, 360));
+  });
+  assert.deepEqual(opened, ["voice"], "a fresh Voice press opens the assistant once");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("repeated abandoned Voice presses retire their cancellation records", async () => {
   const dom = installDom();
   const opened = [];

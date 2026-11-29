@@ -27,6 +27,7 @@ export function chromeLaunchArgs(profile, env = process.env) {
   const args = [
     "--headless=new",
     "--disable-gpu",
+    "--window-size=1280,900",
     `--user-data-dir=${profile}`,
     "--remote-debugging-port=0",
     "about:blank",
@@ -52,6 +53,7 @@ function stopChrome(chrome) {
 test("chrome keeps its sandbox unless the run opts out", () => {
   const sandboxed = chromeLaunchArgs("/tmp/profile", {});
   assert.equal(sandboxed.includes("--no-sandbox"), false);
+  assert.ok(sandboxed.includes("--window-size=1280,900"));
   const isolated = chromeLaunchArgs("/tmp/profile", { CHROME_NO_SANDBOX: "1" });
   assert.ok(isolated.includes("--no-sandbox"));
 });
@@ -617,8 +619,10 @@ test("a real pointer press across the map breakpoint opens the system detail", {
     const voicePoint = await waitFor(async () => evaluate(`(() => {
       const button = document.querySelector('button[aria-label="Voice assistant"]');
       if (!button) return null;
+      button.scrollIntoView({ block: "center", inline: "center" });
       const box = button.getBoundingClientRect();
-      if (box.width < 8 || box.top < 0 || box.bottom > window.innerHeight) return null;
+      if (box.width < 8 || box.height < 8) return null;
+      if (box.top < 0 || box.bottom > window.innerHeight || box.left < 0 || box.right > window.innerWidth) return null;
       const x = Math.round(box.left + box.width / 2);
       const y = Math.round(box.top + box.height / 2);
       const hit = document.elementFromPoint(x, y);
