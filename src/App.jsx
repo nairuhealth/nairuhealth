@@ -317,6 +317,7 @@ function endGestureTracking() {
 function noteGestureOrigin(scroller) {
   if (!scroller) return;
   releaseGestureScrollWatch();
+  gestureOffsetSealed = false;
   gestureScrollOrigin = { scroller, top: scroller.scrollTop, left: scroller.scrollLeft };
   gestureScrollMovedFlag = false;
   gestureScrollUnwatch = subscribeScrollerScroll(scroller, () => noteGestureScroll(scroller));
@@ -330,9 +331,10 @@ function gestureScrollMoved() {
 }
 
 let releaseKeepsOffset = false;
+let gestureOffsetSealed = false;
 
 function releaseKeepsOffsetNow(scrolledAtLift) {
-  if (scrolledAtLift || gestureScrollMoved()) releaseKeepsOffset = true;
+  if (scrolledAtLift || (!gestureOffsetSealed && gestureScrollMoved())) releaseKeepsOffset = true;
   return releaseKeepsOffset;
 }
 
@@ -378,6 +380,7 @@ function settleNativeScroller(scroller) {
   releaseNativeScrollHold(moved);
   releaseGestureTrackingIfIdle();
   if (!gestureHoldRemains()) clearReleaseKeepsOffset();
+  sealOffsetFromCancelledContacts();
 }
 
 function gestureHoldRemains() {
@@ -389,6 +392,17 @@ function releaseGestureTrackingIfIdle() {
   releaseGestureScrollWatch();
   gestureScrollOrigin = null;
   gestureScrollMovedFlag = false;
+  gestureOffsetSealed = false;
+}
+
+function sealOffsetFromCancelledContacts() {
+  if (cancelledTouchContacts.size === 0) return;
+  if (keyboardActivationHeld() || scrollerPresses.size > 0 || wheelScrollActive || nativeScrollers.size > 0 || scrollTakeovers > 0) return;
+  for (const id of nativeTouchContacts) {
+    if (!cancelledTouchContacts.has(id)) return;
+  }
+  gestureOffsetSealed = true;
+  clearReleaseKeepsOffset();
 }
 
 function clearScrollTakeover() {
@@ -668,6 +682,7 @@ function clearNativeScrollHold() {
   releaseGestureScrollWatch();
   gestureScrollMovedFlag = false;
   gestureScrollOrigin = null;
+  gestureOffsetSealed = false;
 }
 
 function timedSheetHeld() {
