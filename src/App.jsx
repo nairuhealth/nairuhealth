@@ -583,12 +583,18 @@ function useCompactBodyMap() {
       }
       return null;
     };
+    const labelFromClick = (clickEvent) => {
+      const node = clickEvent.target;
+      if (!node || typeof node.closest !== "function") return null;
+      return node.closest("button[data-system-key], g[data-system-key]");
+    };
     const onLabelGuardClick = (clickEvent) => {
       if (clickEvent.detail === 0) return;
-      const source = clickEvent.currentTarget;
+      const clicked = labelFromClick(clickEvent);
+      const source = clicked || clickEvent.currentTarget;
       const clickPointer = guardPointer(clickEvent);
       const completedPointer = completedLabel && completedLabel.pointerId == null ? null : completedLabel?.pointerId;
-      if (completedLabel && completedLabel.source === source && (clickPointer == null || clickPointer === completedPointer)) {
+      if (completedLabel && clicked && completedLabel.source === clicked && (clickPointer == null || clickPointer === completedPointer)) {
         completedLabel = null;
         return;
       }
@@ -613,7 +619,10 @@ function useCompactBodyMap() {
     const armLabelSuppress = (source, pointerId, ttl = 0) => {
       const key = pointerId == null ? "pointer" : pointerId;
       dropLabelGuard(key);
-      if (!source || typeof source.addEventListener !== "function") return;
+      const label = source && typeof source.closest === "function"
+        ? source.closest("button[data-system-key], g[data-system-key]")
+        : null;
+      if (!source || label !== source || typeof source.addEventListener !== "function") return;
       if (!labelGuardSources.has(source)) {
         source.addEventListener("click", onLabelGuardClick, true);
         labelGuardSources.add(source);
