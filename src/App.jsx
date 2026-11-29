@@ -468,13 +468,25 @@ function retireCancelledContacts() {
   stopTouchTargetWatch();
 }
 
+function retireCompletedSwipeOffset() {
+  releaseGestureScrollWatch();
+  gestureScrollOrigin = null;
+  gestureScrollMovedFlag = false;
+  gestureOffsetSealed = true;
+  clearReleaseKeepsOffset();
+}
+
 function releaseCancelledContacts() {
   if (nativeScrollers.size > 0) return;
   sealOffsetFromCancelledContacts();
+  const endingCancelledSwipe = cancelledTouchContacts.size > 0;
   retireCancelledContacts();
   if (nativeTouchContacts.size > 0) return;
   nativeScrollGesture = false;
   clearScrollTakeover();
+  if (endingCancelledSwipe && keyboardActivationHeld() && scrollerPresses.size === 0 && !wheelScrollActive && scrollTakeovers === 0) {
+    retireCompletedSwipeOffset();
+  }
   releaseNativeScrollHold();
   releaseGestureTrackingIfIdle();
   if (!gestureHoldRemains()) clearReleaseKeepsOffset();
@@ -1218,6 +1230,7 @@ function useCompactBodyMap() {
       if (keyboardActivationHeld() || scrollerPressHeld()) return;
       afterActivation(() => {
         if (keyboardActivationHeld() || scrollerPresses.size > 0 || !svg.isConnected) return;
+        if (gestureOffsetSealed) pendingFocusScroll.current = false;
         if (releaseKeepsOffsetNow(pendingFocusScroll.current)) pendingFocusScroll.current = true;
         endGestureTracking();
         const widthNow = svg.getBoundingClientRect().width;
