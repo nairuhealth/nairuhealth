@@ -5742,6 +5742,48 @@ test("a stale Voice click stays closed after an off-button cancellation expires"
   dom.window.close();
 });
 
+test("a fresh Voice press opens after the same pointer's cancellation expires", async () => {
+  const dom = installDom();
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="home" onVoice={() => opened.push("voice")}>
+        <button type="button">Choose row</button>
+      </ScrollAndVoice>,
+    );
+  });
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  const box = { x: 200, y: 320, top: 320, left: 200, right: 320, bottom: 400, width: 120, height: 80, toJSON() { return this; } };
+  voice.getBoundingClientRect = () => box;
+  const point = { x: 260, y: 360 };
+  document.elementFromPoint = (x, y) => (x < 220 || y < 340 ? document.body : voice);
+  const at = (type) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: point.x, clientY: point.y, pointerId: 4, isPrimary: true, pointerType: "touch",
+  });
+  await act(async () => {
+    voice.dispatchEvent(at("pointerdown"));
+    dom.window.dispatchEvent(new dom.window.Event("blur"));
+  });
+  await act(async () => {
+    voice.dispatchEvent(at("pointerup"));
+  });
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+  });
+  await act(async () => {
+    voice.dispatchEvent(at("pointerdown"));
+    voice.dispatchEvent(at("pointerup"));
+    voice.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, clientX: point.x, clientY: point.y,
+    }));
+  });
+  assert.deepEqual(opened, ["voice"], "the first fresh click opens the assistant");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("a fresh anonymous Voice retry opens after an off-button cancellation", async () => {
   const dom = installDom();
   const opened = [];

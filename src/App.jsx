@@ -8226,6 +8226,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
     boundVoiceSuccesses();
   };
   const supersedePendingVoiceClick = (key) => {
+    voiceOutsidePointsRef.current = voiceOutsidePointsRef.current.filter((point) => point.key !== key);
     const entry = voiceCancelledRef.current.get(key);
     if (entry?.pendingClick) dropVoiceCancellation(key);
   };
