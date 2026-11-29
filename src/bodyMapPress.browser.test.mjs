@@ -731,6 +731,82 @@ test("a real pointer press across the map breakpoint opens the system detail", {
     await c("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
     const afterCornerTap = await waitFor(async () => evaluate("window.__voiceOpens === 1 ? 1 : null"), "voice tap after the corner");
     assert.equal(afterCornerTap, 1, "a touch that stays on Voice opens the assistant after the corner release");
+    await t.test("a swipe that ends in the floating clearance keeps its offset when the queued dock settles", async () => {
+      await evaluate("window.__setStageHeight(780)");
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      const floating = await evaluate(`(() => {
+        const scroller = document.querySelector("[data-app-scroll]");
+        const voice = document.querySelector('button[aria-label="Voice assistant"]');
+        scroller.scrollTop = 0;
+        return {
+          docked: voice.getAttribute("data-voice-docked"),
+          padding: parseFloat(getComputedStyle(scroller).paddingBottom) || 0,
+          frame: scroller.parentElement.getBoundingClientRect().height,
+          footer: document.querySelector("[data-app-footer]").getBoundingClientRect().height,
+        };
+      })()`);
+      assert.equal(floating.docked, "false", "the tall screen keeps the voice button floating");
+      assert.ok(floating.padding >= 90, "the floating layout keeps its bottom clearance");
+      const stageHeight = Math.ceil(floating.footer + 110);
+      await evaluate(`(() => {
+        const scroller = document.querySelector("[data-app-scroll]");
+        const rect = scroller.getBoundingClientRect();
+        scroller.dispatchEvent(new PointerEvent("pointerdown", {
+          bubbles: true, cancelable: true, pointerId: 7, pointerType: "touch", isPrimary: true, button: 0,
+          clientX: rect.left + 24, clientY: rect.top + 24,
+        }));
+        const touch = new Touch({ identifier: 7, target: scroller, clientX: rect.left + 24, clientY: rect.top + 24 });
+        scroller.dispatchEvent(new TouchEvent("touchstart", { bubbles: true, cancelable: true, touches: [touch], changedTouches: [touch] }));
+        window.__setStageHeight(${stageHeight});
+      })()`);
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      const queued = await evaluate(`(() => {
+        const scroller = document.querySelector("[data-app-scroll]");
+        const voice = document.querySelector('button[aria-label="Voice assistant"]');
+        return {
+          docked: voice.getAttribute("data-voice-docked"),
+          frame: scroller.parentElement.getBoundingClientRect().height,
+          padding: parseFloat(getComputedStyle(scroller).paddingBottom) || 0,
+        };
+      })()`);
+      assert.equal(queued.docked, "false", "the press holds the floating voice button while the short screen is queued");
+      assert.ok(queued.frame < 129, "the queued screen crosses the docking threshold");
+      assert.ok(queued.padding >= 90, "the queued dock leaves the floating clearance in place");
+      await evaluate(`(() => {
+        const scroller = document.querySelector("[data-app-scroll]");
+        scroller.dispatchEvent(new PointerEvent("pointercancel", {
+          bubbles: true, cancelable: true, pointerId: 7, pointerType: "touch", isPrimary: true, button: 0,
+        }));
+      })()`);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      const placed = await evaluate(`(() => {
+        const scroller = document.querySelector("[data-app-scroll]");
+        const max = scroller.scrollHeight - scroller.clientHeight;
+        scroller.scrollTop = max;
+        scroller.dispatchEvent(new Event("scroll", { bubbles: true }));
+        return { top: scroller.scrollTop, max, padding: parseFloat(getComputedStyle(scroller).paddingBottom) || 0 };
+      })()`);
+      assert.ok(placed.max > placed.padding, "the short screen can scroll into the floating clearance");
+      assert.ok(Math.abs(placed.top - placed.max) < 1, "the swipe ends at the bottom of the floating layout");
+      await evaluate(`(() => {
+        const scroller = document.querySelector("[data-app-scroll]");
+        const touch = new Touch({ identifier: 7, target: scroller, clientX: 24, clientY: 24 });
+        scroller.dispatchEvent(new TouchEvent("touchcancel", { bubbles: true, cancelable: true, touches: [], changedTouches: [touch] }));
+        scroller.dispatchEvent(new Event("scrollend", { bubbles: true }));
+      })()`);
+      await new Promise((resolve) => setTimeout(resolve, 950));
+      const settled = await evaluate(`(() => {
+        const scroller = document.querySelector("[data-app-scroll]");
+        const voice = document.querySelector('button[aria-label="Voice assistant"]');
+        return {
+          top: scroller.scrollTop,
+          docked: voice.getAttribute("data-voice-docked"),
+          padding: parseFloat(getComputedStyle(scroller).paddingBottom) || 0,
+        };
+      })()`);
+      assert.equal(settled.docked, "true", "the queued dock applies when the swipe settles");
+      assert.ok(Math.abs(settled.top - placed.top) < 1, `the swipe that ends in the floating clearance keeps its offset (${settled.top} from ${placed.top}, docked ${settled.docked}, padding ${settled.padding})`);
+    });
   } finally {
     if (ws && ws.readyState !== WebSocket.CLOSED) ws.close();
     await stopChrome(chrome);

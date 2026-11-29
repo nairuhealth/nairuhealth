@@ -8487,6 +8487,14 @@ function voiceCoversScrollport(height, controlHeight = VOICE_CONTROL) {
   return height < controlHeight + VOICE_SIZE + VOICE_GAP + VOICE_EDGE + VOICE_OUTLINE;
 }
 
+function clearanceThatKeepsOffset(scroller) {
+  const padding = parseFloat(getComputedStyle(scroller).paddingBottom) || 0;
+  if (padding <= 0) return 0;
+  const limit = scroller.scrollHeight - padding - scroller.clientHeight;
+  if (scroller.scrollTop <= Math.max(0, limit) + 0.5) return 0;
+  return padding;
+}
+
 function focusedControlHeight(scroller, rect) {
   const active = document.activeElement;
   if (!(active instanceof HTMLElement) || !scroller.contains(active)) return VOICE_CONTROL;
@@ -8524,6 +8532,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
   const scrollKeep = useRef(false);
   const [scrollLayout, setScrollLayout] = useState({ docked: false, width: 0, height: 0, focusTick: 0, reveal: true });
   const [heldDock, setHeldDock] = useState(null);
+  const [keptClearance, setKeptClearance] = useState(0);
   const committedDock = useRef(scrollLayout.docked);
   const queuedDock = useRef(null);
   const seenScreen = useRef(screenKey);
@@ -9391,6 +9400,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
         height,
       };
       const reveal = pendingReveal.current && !gestureMoved;
+      setKeptClearance(live.docked && gestureMoved ? clearanceThatKeepsOffset(scroller) : 0);
       pendingLayout.current = null;
       pendingReveal.current = false;
       const focusedInside = document.activeElement instanceof HTMLElement && scroller.contains(document.activeElement);
@@ -9590,7 +9600,18 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
     if (!(active instanceof HTMLElement) || !scroller?.contains(active)) return;
     revealControl(active);
   }, [scrollLayout]);
+  useLayoutEffect(() => {
+    const scroller = scrollRef.current;
+    if (!scroller || keptClearance <= 0) return undefined;
+    const releaseClearance = () => {
+      if (clearanceThatKeepsOffset(scroller) > 0) return;
+      setKeptClearance(0);
+    };
+    scroller.addEventListener("scroll", releaseClearance);
+    return () => scroller.removeEventListener("scroll", releaseClearance);
+  }, [keptClearance, scrollKey]);
   const docked = heldDock == null ? scrollLayout.docked : heldDock;
+  const reservedClearance = docked ? keptClearance : 0;
   return (
     <>
       <div className="relative flex-1 min-h-0">
@@ -9604,8 +9625,8 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
             position: "absolute",
             inset: 0,
             height: "auto",
-            paddingBottom: docked ? 0 : undefined,
-            scrollPaddingBottom: docked ? 0 : undefined,
+            paddingBottom: docked ? reservedClearance : undefined,
+            scrollPaddingBottom: docked ? reservedClearance : undefined,
           }}
         >
           {children}
