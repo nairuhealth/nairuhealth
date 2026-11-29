@@ -448,8 +448,8 @@ function armScrollFallback(scroller) {
     releaseCancelledContacts();
     if (cancelledTouchContacts.size > 0 || nativeScrollers.size > 0 || nativeTouchContacts.size > 0) {
       retireCancelledContacts();
-      settleNativeScroller(scroller);
     }
+    settleNativeScroller(scroller);
   }, 120);
   nativeScrollTimers.set(scroller, fallback);
 }
