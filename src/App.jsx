@@ -662,6 +662,10 @@ function watchTouchTargets() {
       clearScrollTakeover();
       nativeScrollGesture = false;
     }
+    if (scrollersRetired && nativeTouchContacts.size === 0 && nativeScrollers.size === 0) {
+      clearScrollTakeover();
+      nativeScrollGesture = false;
+    }
     finishTouchContacts();
   });
   touchTargetObserver.observe(document.body, { childList: true, subtree: true });
@@ -693,6 +697,7 @@ function retireDisconnectedScrollers() {
       removed = true;
     }
   }
+  if (removed && nativeScrollers.size === 0 && cancelledTouchContacts.size > 0) armContactFallback();
   stopTouchTargetWatch();
   return removed;
 }

@@ -11723,6 +11723,188 @@ test("a pointer cancel without a touch settles the queued dock when the nested s
   }
 });
 
+test("a pointer cancel on a tracked family strip resumes the queued dock when that strip leaves", async () => {
+  const dom = installDom();
+  const style = document.createElement("style");
+  style.textContent = ".nh-app-scroll { box-sizing: border-box; padding-bottom: 96px; scroll-padding-bottom: 96px; }";
+  document.head.appendChild(style);
+  let frameHeight = 400;
+  const observers = [];
+  const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; observers.push(this); }
+    observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.hasAttribute("data-app-scroll") || this.querySelector?.("[data-app-scroll]")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: frameHeight, width: 320, height: frameHeight, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  const releaseListeners = bindAppScrollListeners();
+  const root = createRoot(document.getElementById("root"));
+  try {
+    await act(async () => {
+      root.render(
+        <div style={{ height: 400, display: "flex", flexDirection: "column" }}>
+          <ScrollAndVoice className="nh-app-scroll" scrollKey="member" onVoice={() => {}}>
+            <div data-family-strip style={{ overflowX: "auto", overflowY: "hidden", width: 160, height: 40 }}>
+              <div style={{ width: 640, height: 40 }}>Family</div>
+            </div>
+            <div style={{ height: 1800 }} />
+          </ScrollAndVoice>
+        </div>,
+      );
+    });
+    const scroller = document.querySelector("[data-app-scroll]");
+    const strip = document.querySelector("[data-family-strip]");
+    const voice = document.querySelector('button[aria-label="Voice assistant"]');
+    Object.defineProperty(strip, "clientWidth", { configurable: true, value: 160 });
+    Object.defineProperty(strip, "scrollWidth", { configurable: true, value: 640 });
+    Object.defineProperty(strip, "clientHeight", { configurable: true, value: 40 });
+    Object.defineProperty(strip, "scrollHeight", { configurable: true, value: 40 });
+    const notify = () => {
+      observers.forEach((observer) => observer.callback([{ target: scroller, contentRect: scroller.getBoundingClientRect() }]));
+    };
+    assert.equal(voice.getAttribute("data-voice-docked"), "false", "the tall screen starts with the voice button floating");
+    await act(async () => {
+      strip.dispatchEvent(new dom.window.WheelEvent("wheel", { bubbles: true, cancelable: true, deltaX: 40 }));
+      frameHeight = 80;
+      notify();
+    });
+    assert.equal(voice.getAttribute("data-voice-docked"), "false", "the family strip wheel holds the voice button floating");
+    await act(async () => {
+      strip.dispatchEvent(pointerEvent(dom, "pointerdown", 9));
+      strip.dispatchEvent(pointerEvent(dom, "pointercancel", 9));
+      strip.remove();
+    });
+    assert.equal(voice.getAttribute("data-voice-docked"), "true", "removing the tracked family strip after a pointer cancel docks the voice button");
+    await act(async () => {
+      frameHeight = 400;
+      notify();
+    });
+    assert.equal(voice.getAttribute("data-voice-docked"), "false", "the tall screen floats the voice button after the pointer-cancel strip leaves");
+    await act(async () => {
+      scroller.dispatchEvent(new dom.window.WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 40 }));
+      frameHeight = 80;
+      notify();
+    });
+    assert.equal(voice.getAttribute("data-voice-docked"), "false", "the next wheel keeps the voice button floating on the same tab");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    });
+    assert.equal(voice.getAttribute("data-voice-docked"), "true", "the next wheel docks the voice button when it settles");
+    await act(async () => { root.unmount(); });
+  } finally {
+    releaseListeners();
+    dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
+    dom.window.close();
+  }
+});
+
+test("a removed family strip settles a cancelled contact and keeps a finger that stays down", async () => {
+  const dom = installDom();
+  const style = document.createElement("style");
+  style.textContent = ".nh-app-scroll { box-sizing: border-box; padding-bottom: 96px; scroll-padding-bottom: 96px; }";
+  document.head.appendChild(style);
+  let frameHeight = 400;
+  const observers = [];
+  const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; observers.push(this); }
+    observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.hasAttribute("data-app-scroll") || this.querySelector?.("[data-app-scroll]")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: frameHeight, width: 320, height: frameHeight, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  const releaseListeners = bindAppScrollListeners();
+  const root = createRoot(document.getElementById("root"));
+  const touch = (type, touches, changed = touches) => {
+    const event = new dom.window.Event(type, { bubbles: true });
+    Object.defineProperty(event, "touches", { value: touches });
+    Object.defineProperty(event, "changedTouches", { value: changed });
+    return event;
+  };
+  try {
+    await act(async () => {
+      root.render(
+        <div style={{ height: 400, display: "flex", flexDirection: "column" }}>
+          <ScrollAndVoice className="nh-app-scroll" scrollKey="member" onVoice={() => {}}>
+            <div data-family-strip style={{ overflowX: "auto", overflowY: "hidden", width: 160, height: 40 }}>
+              <div style={{ width: 640, height: 40 }}>Family</div>
+            </div>
+            <button type="button" data-stay>Stay</button>
+            <div style={{ height: 1800 }} />
+          </ScrollAndVoice>
+        </div>,
+      );
+    });
+    const scroller = document.querySelector("[data-app-scroll]");
+    const strip = document.querySelector("[data-family-strip]");
+    const stay = document.querySelector("[data-stay]");
+    const voice = document.querySelector('button[aria-label="Voice assistant"]');
+    Object.defineProperty(strip, "clientWidth", { configurable: true, value: 160 });
+    Object.defineProperty(strip, "scrollWidth", { configurable: true, value: 640 });
+    Object.defineProperty(strip, "clientHeight", { configurable: true, value: 40 });
+    Object.defineProperty(strip, "scrollHeight", { configurable: true, value: 40 });
+    const notify = () => {
+      observers.forEach((observer) => observer.callback([{ target: scroller, contentRect: scroller.getBoundingClientRect() }]));
+    };
+    assert.equal(voice.getAttribute("data-voice-docked"), "false", "the tall screen starts with the voice button floating");
+    await act(async () => {
+      stay.dispatchEvent(touch("touchstart", [{ identifier: 6, target: stay }]));
+      stay.dispatchEvent(touch("touchstart", [{ identifier: 6, target: stay }, { identifier: 7, target: stay }], [{ identifier: 7, target: stay }]));
+      strip.scrollLeft = 32;
+      strip.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+      stay.dispatchEvent(touch("touchcancel", [{ identifier: 7, target: stay }], [{ identifier: 6, target: stay }]));
+      strip.scrollLeft = 64;
+      strip.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+      frameHeight = 80;
+      notify();
+    });
+    assert.equal(voice.getAttribute("data-voice-docked"), "false", "the cancelled contact keeps the voice button floating while the family strip is tracked");
+    await act(async () => {
+      strip.remove();
+    });
+    assert.equal(voice.getAttribute("data-voice-docked"), "false", "removing the family strip keeps the voice button floating while a finger stays down");
+    await act(async () => {
+      stay.dispatchEvent(touch("touchend", [{ identifier: 6, target: stay }], [{ identifier: 7, target: stay }]));
+    });
+    assert.equal(voice.getAttribute("data-voice-docked"), "false", "the cancelled contact keeps the voice button floating after the other finger lifts");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 900));
+    });
+    assert.equal(voice.getAttribute("data-voice-docked"), "true", "the cancelled contact docks the voice button after the family strip leaves");
+    await act(async () => {
+      frameHeight = 400;
+      notify();
+    });
+    assert.equal(voice.getAttribute("data-voice-docked"), "false", "the tall screen floats the voice button after the cancelled contact settles");
+    await act(async () => {
+      scroller.dispatchEvent(new dom.window.WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 40 }));
+      frameHeight = 80;
+      notify();
+    });
+    assert.equal(voice.getAttribute("data-voice-docked"), "false", "the next wheel keeps the voice button floating on the same tab");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    });
+    assert.equal(voice.getAttribute("data-voice-docked"), "true", "the next wheel docks the voice button when it settles");
+    await act(async () => { root.unmount(); });
+  } finally {
+    releaseListeners();
+    dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
+    dom.window.close();
+  }
+});
+
 test("a touch that finishes while Space is held lets the later Space release reveal the replacement", async () => {
   const dom = installDom();
   let width = 480;
