@@ -8540,8 +8540,11 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
     }
     if (!clickOnVoice) {
       const pendingKey = closestPending(true);
-      if (pendingKey != null && pointsMatch(cancelled.get(pendingKey)?.x, cancelled.get(pendingKey)?.y, event.clientX, event.clientY)) return consumePending(pendingKey);
       const successKey = matchedSuccessKey();
+      if (pendingKey != null && pointsMatch(cancelled.get(pendingKey)?.x, cancelled.get(pendingKey)?.y, event.clientX, event.clientY)) {
+        if (successKey != null && successOutlastsCancellation(successKey)) return acceptMatchedSuccess(successKey);
+        return consumePending(pendingKey);
+      }
       if (successKey == null) return decide(true);
       if (liveCancellationMatches()) {
         if (successOutlastsCancellation(successKey)) return acceptMatchedSuccess(successKey);

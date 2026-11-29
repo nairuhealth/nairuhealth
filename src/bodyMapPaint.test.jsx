@@ -5476,6 +5476,57 @@ test("two older Voice cancellations leave the fresh anonymous click", async () =
   dom.window.close();
 });
 
+test("two older off-button Voice cancellations leave the click after Voice moves", async () => {
+  const dom = installDom();
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="home" onVoice={() => opened.push("voice")}>
+        <button type="button">Choose row</button>
+      </ScrollAndVoice>,
+    );
+  });
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  const home = { x: 200, y: 320, top: 320, left: 200, right: 320, bottom: 400, width: 120, height: 80, toJSON() { return this; } };
+  const overPoint = { x: 0, y: 0, top: 0, left: 0, right: 80, bottom: 80, width: 80, height: 80, toJSON() { return this; } };
+  voice.getBoundingClientRect = () => home;
+  document.elementFromPoint = (x, y) => (x >= 200 && x <= 320 && y >= 320 && y <= 400 ? voice : document.body);
+  const at = (type, pointerId, x, y) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: x, clientY: y, pointerId, isPrimary: true, pointerType: "touch",
+  });
+  const anonymousClick = () => new dom.window.MouseEvent("click", {
+    bubbles: true, cancelable: true, detail: 1, clientX: 20, clientY: 20,
+  });
+  const cancelOffButton = async (pointerId) => {
+    await act(async () => {
+      voice.dispatchEvent(at("pointerdown", pointerId, 260, 360));
+      voice.dispatchEvent(at("pointerup", pointerId, 20, 20));
+    });
+  };
+  await cancelOffButton(4);
+  await cancelOffButton(5);
+  await act(async () => {
+    voice.dispatchEvent(anonymousClick());
+  });
+  assert.deepEqual(opened, [], "the consumed click stays closed");
+  voice.getBoundingClientRect = () => overPoint;
+  document.elementFromPoint = (x, y) => (x >= 0 && x <= 80 && y >= 0 && y <= 80 ? voice : document.body);
+  await act(async () => {
+    voice.dispatchEvent(at("pointerdown", 6, 20, 20));
+    voice.dispatchEvent(at("pointerup", 6, 20, 20));
+  });
+  voice.getBoundingClientRect = () => home;
+  document.elementFromPoint = (x, y) => (x >= 200 && x <= 320 && y >= 320 && y <= 400 ? voice : document.body);
+  await act(async () => {
+    voice.dispatchEvent(anonymousClick());
+  });
+  assert.deepEqual(opened, ["voice"], "the newer press opens from its single click after Voice moves away");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("a Voice cancellation that lands after the tap expires and a later tap opens", async () => {
   const dom = installDom();
   const opened = [];
