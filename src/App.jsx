@@ -274,6 +274,7 @@ let scrollTakeovers = 0;
 let nativeScrollGesture = false;
 let wheelScrollActive = false;
 const wheelSurfaces = new Set();
+const touchScrollers = new Set();
 let detachedParentSurface = null;
 let detachedParentTimer = 0;
 
@@ -468,6 +469,7 @@ function settleNativeScroller(scroller) {
   nativeScrollTimers.delete(scroller);
   const endingWheel = wheelScrollActive && nativeScrollers.size === 1 && nativeScrollers.has(scroller);
   wheelSurfaces.delete(scroller);
+  touchScrollers.delete(scroller);
   nativeScrollers.delete(scroller);
   const gestureMoved = gestureScrollMoved();
   const moved = endingWheel && gestureMoved;
@@ -534,6 +536,7 @@ function armScrollFallback(scroller) {
       return;
     }
     wheelSurfaces.delete(scroller);
+    touchScrollers.delete(scroller);
     nativeScrollers.delete(scroller);
     if (wheelSurfaces.size === 0) wheelScrollActive = false;
     releaseCancelledContacts();
@@ -561,7 +564,7 @@ function consumeDetachedParent(scroller) {
 }
 
 function wheelFollowsSettlingDescendant(scroller) {
-  if (!scroller || nativeScrollers.has(scroller) || typeof scroller.contains !== "function") return false;
+  if (!scroller || typeof scroller.contains !== "function") return false;
   for (const descendant of nativeScrollers) {
     if (descendant !== scroller && scroller.contains(descendant)) return true;
   }
@@ -760,6 +763,7 @@ function noteNativeScroll(target) {
   if (wheelScrollActive && nativeTouchContacts.size === 0 && !nativeScrollGesture && scrollTakeovers === 0) {
     noteGestureScroll(scroller);
     noteScrollerMovement(scroller);
+    wheelSurfaces.add(scroller);
     nativeScrollers.add(scroller);
     consumeDetachedParent(scroller);
     watchTouchTargets();
@@ -775,7 +779,12 @@ function noteNativeScroll(target) {
   clearContactFallback();
   if (keptParent) clearDetachedParentTakeover();
   nativeScrollers.add(scroller);
+  touchScrollers.add(scroller);
   watchTouchTargets();
+  if (wheelSurfaces.has(scroller) && scrollEndSupported()) {
+    armWheelIdle(scroller);
+    return;
+  }
   const timer = nativeScrollTimers.get(scroller);
   if (timer) clearTimeout(timer);
   nativeScrollTimers.delete(scroller);
@@ -785,6 +794,10 @@ function noteNativeScroll(target) {
 function noteNativeScrollEnd(target) {
   const scroller = scrollingHoldTarget(target);
   if (!scroller || !nativeScrollers.has(scroller)) return;
+  if (touchScrollers.has(scroller) && wheelSurfaces.has(scroller)) {
+    touchScrollers.delete(scroller);
+    return;
+  }
   if (nativeTouchContacts.size > 0) {
     settleNativeScroller(scroller);
     if (nativeScrollers.size === 0) armContactFallback();
@@ -955,6 +968,7 @@ export function bindAppScrollListeners() {
 function clearNativeScrollHold() {
   nativeScrollers.clear();
   wheelSurfaces.clear();
+  touchScrollers.clear();
   nativeScrollTimers.forEach((timer) => clearTimeout(timer));
   nativeScrollTimers.clear();
   scrollTakeoverTimers.forEach((timer) => clearTimeout(timer));
