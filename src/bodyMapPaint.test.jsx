@@ -4248,6 +4248,48 @@ test("a clickless Voice release stays closed after the interrupted press lifts f
   dom.window.close();
 });
 
+test("repeated clickless Voice releases retire their cancellation records", async () => {
+  const dom = installDom();
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="home" onVoice={() => opened.push("voice")}>
+        <button type="button">Choose row</button>
+      </ScrollAndVoice>,
+    );
+  });
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  const voiceAt = (type, pointerId) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: 270, clientY: 360, pointerId, isPrimary: true,
+  });
+  const anonymousClick = () => new dom.window.MouseEvent("click", {
+    bubbles: true, cancelable: true, detail: 1, clientX: 270, clientY: 360,
+  });
+  await act(async () => {
+    for (let pointerId = 1; pointerId <= 12; pointerId += 1) {
+      voice.dispatchEvent(voiceAt("pointerdown", pointerId));
+      dom.window.dispatchEvent(new dom.window.Event("blur"));
+      voice.dispatchEvent(voiceAt("pointerup", pointerId));
+    }
+    const guards = Number(voice.getAttribute("data-voice-guards"));
+    assert.ok(guards > 0 && guards <= 4, "distinct clickless releases keep a bounded cancellation set");
+    voice.dispatchEvent(anonymousClick());
+  });
+  assert.deepEqual(opened, [], "the latest interrupted release still keeps its click closed");
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.equal(voice.getAttribute("data-voice-guards"), null, "the interrupted releases leave no cancellation records behind");
+  await act(async () => {
+    voice.dispatchEvent(anonymousClick());
+  });
+  assert.deepEqual(opened, ["voice"], "a click after those releases opens the assistant once");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("an interrupted press on a label's text does not open that system", async () => {
   const dom = installDom();
   dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
@@ -5695,6 +5737,60 @@ test("a second finger in the page holds the map layout after the map finger lift
   await act(async () => {
     root.unmount();
   });
+  dom.window.close();
+});
+
+test("Space across the map breakpoint opens the original system once", async () => {
+  const dom = installDom();
+  let width = 480;
+  const observers = [];
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: 0, top: 0, left: 0, right: width, bottom: 300, width, height: 300, toJSON() { return this; },
+  });
+  dom.window.ResizeObserver = class {
+    constructor(callback) {
+      this.callback = callback;
+      observers.push(this);
+    }
+    observe(target) {
+      this.target = target;
+      this.callback([{ target, contentRect: target.getBoundingClientRect() }]);
+    }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="member" onVoice={() => {}}>
+        <BodySystemMap memberId="appa" onSystemClick={(key) => opened.push(key)} />
+      </ScrollAndVoice>,
+    );
+  });
+  const svg = document.querySelector("svg");
+  const vision = [...svg.querySelectorAll("button")].find((button) => button.getAttribute("data-system-key") === "vision");
+  assert.ok(vision, "the wide map shows the Vision button");
+  vision.focus();
+  await act(async () => {
+    vision.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: " ", bubbles: true }));
+  });
+  width = 320;
+  await act(async () => {
+    observers.forEach((observer) => observer.callback([{ target: observer.target, contentRect: observer.target.getBoundingClientRect() }]));
+  });
+  assert.equal(svg.contains(vision), true, "Space keeps the original Vision button mounted across the breakpoint");
+  await act(async () => {
+    vision.dispatchEvent(new dom.window.KeyboardEvent("keyup", { key: " ", bubbles: true }));
+    vision.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true, detail: 0 }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.deepEqual(opened, ["vision"], "releasing Space opens the original system once");
+  assert.equal(svg.contains(vision), false, "the breakpoint applies after Space opens Vision");
+  const listVision = [...document.querySelectorAll("button")].find((button) => button.getAttribute("data-system-key") === "vision" && !button.closest("svg"));
+  assert.ok(listVision, "the compact list shows Vision after Space is released");
+
+  await act(async () => { root.unmount(); });
   dom.window.close();
 });
 

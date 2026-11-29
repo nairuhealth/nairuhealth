@@ -361,7 +361,7 @@ function useCompactBodyMap() {
     const svg = svgRef.current;
     const map = svg?.parentElement;
     if (!svg || !map) return undefined;
-    const layoutBlocked = () => scrollerPressHeld() || releaseSettling.current;
+    const layoutBlocked = () => scrollerPressHeld() || releaseSettling.current || keyboardActivationHeld();
     const commitCompact = (next) => {
       const repeatedPending = next === compactRef.current && next !== committedCompact.current;
       if (!(repeatedPending && !modalOwnsFocus())) {
@@ -742,15 +742,37 @@ function useCompactBodyMap() {
         armLabelSuppress(state.clickSource || state.target, state.pointerId, null);
       });
     };
+    const releaseKeyboardLayout = () => {
+      if (keyboardActivationHeld() || scrollerPressHeld()) return;
+      afterActivation(() => {
+        if (keyboardActivationHeld() || scrollerPresses.size > 0 || !svg.isConnected) return;
+        const widthNow = svg.getBoundingClientRect().width;
+        const live = widthNow > 0 ? widthNow < 400 : null;
+        const queued = pendingCompact.current;
+        if (live == null && queued == null) return;
+        const next = live != null ? live : queued;
+        pendingCompact.current = null;
+        if (next == null || next === compactRef.current) return;
+        releaseSettling.current = true;
+        commitCompact(next);
+      });
+    };
+    const onActivationKeyDown = (event) => noteKeyboardActivation(event);
+    const onActivationKeyUp = (event) => finishKeyboardActivation(event);
+    const onActivationBlur = () => cancelKeyboardActivations();
     pressInterrupts.add(interruptLabels);
     scrollerPressEnded.add(onPressesEnded);
+    keyboardActivationEnded.add(releaseKeyboardLayout);
+    document.addEventListener("keydown", onActivationKeyDown);
+    document.addEventListener("keyup", onActivationKeyUp);
+    window.addEventListener("blur", onActivationBlur);
     const measureFromWindow = () => {
       const width = svg.getBoundingClientRect().width;
       if (width > 0) {
         update();
         return;
       }
-      if (scrollerPressHeld()) {
+      if (layoutBlocked()) {
         pendingCompact.current = true;
         return;
       }
@@ -806,13 +828,17 @@ function useCompactBodyMap() {
       });
       labelPresses.clear();
       pressInterrupts.delete(interruptLabels);
+      scrollerPressEnded.delete(onPressesEnded);
+      keyboardActivationEnded.delete(releaseKeyboardLayout);
+      document.removeEventListener("keydown", onActivationKeyDown);
+      document.removeEventListener("keyup", onActivationKeyUp);
+      window.removeEventListener("blur", onActivationBlur);
       map.removeEventListener("pointerdown", onLabelDown);
       window.removeEventListener("pointerdown", holdQueuedLayout);
       window.removeEventListener("focusin", trackPendingFocus, true);
       window.removeEventListener("pointermove", onLabelMove, true);
       window.removeEventListener("pointerup", finishLabel, true);
       window.removeEventListener("pointercancel", finishLabel, true);
-      scrollerPressEnded.delete(onPressesEnded);
     };
   }, []);
   useLayoutEffect(() => {
@@ -7932,12 +7958,15 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
   const syncVoiceBlock = () => {
     const button = voiceButton();
     const current = voiceBlockRef.current;
-    if (voiceCancelledRef.current.size === 0) {
+    const count = voiceCancelledRef.current.size;
+    if (count === 0) {
+      current?.button?.removeAttribute("data-voice-guards");
       if (!current) return;
       current.button?.removeEventListener("click", current.block, true);
       voiceBlockRef.current = null;
       return;
     }
+    (current?.button === button ? current.button : button)?.setAttribute("data-voice-guards", String(count));
     if (current?.button === button) return;
     if (current) current.button?.removeEventListener("click", current.block, true);
     if (!button) {
@@ -7963,6 +7992,20 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
     if (latestVoiceReleaseRef.current?.key === key) latestVoiceReleaseRef.current = null;
     releaseVoiceEpoch(key);
     syncVoiceBlock();
+  };
+  const releaseVoiceCancellation = (key) => {
+    const entry = voiceCancelledRef.current.get(key);
+    if (!entry || entry.released !== true) return;
+    voiceCancelledRef.current.delete(key);
+    releaseVoiceEpoch(key);
+    syncVoiceBlock();
+  };
+  const boundReleasedVoice = () => {
+    const released = [];
+    voiceCancelledRef.current.forEach((entry, key) => {
+      if (entry.released === true) released.push(key);
+    });
+    while (released.length > 4) releaseVoiceCancellation(released.shift());
   };
   const dropUnconsumedVoiceSuccess = () => {
     voiceActivationRef.current += 1;
@@ -8020,7 +8063,17 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       finish();
       return;
     }
-    if (entry) entry.released = true;
+    if (entry) {
+      entry.released = true;
+      boundReleasedVoice();
+      const retiringKey = key;
+      const retiringEpoch = entry.epoch;
+      setTimeout(() => {
+        const current = voiceCancelledRef.current.get(retiringKey);
+        if (!current || current.released !== true || current.epoch !== retiringEpoch) return;
+        releaseVoiceCancellation(retiringKey);
+      }, 0);
+    }
     noteRelease(!!entry);
     finish();
   };
