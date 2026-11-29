@@ -5822,6 +5822,60 @@ test("an evicted Voice epoch retires after blur and the guard timer", async () =
   dom.window.close();
 });
 
+test("repeated interrupted Voice batches keep a bounded eviction set", async () => {
+  const dom = installDom();
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="home" onVoice={() => opened.push("voice")}>
+        <button type="button">Choose row</button>
+      </ScrollAndVoice>,
+    );
+  });
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  const at = (pointerId) => new dom.window.PointerEvent("pointerdown", {
+    bubbles: true, button: 0, clientX: 270, clientY: 360, pointerId, isPrimary: true,
+  });
+  for (let batch = 0; batch < 3; batch += 1) {
+    await act(async () => {
+      for (let offset = 1; offset <= 9; offset += 1) voice.dispatchEvent(at(batch * 10 + offset));
+    });
+    assert.ok(Number(voice.getAttribute("data-voice-evicted")) > 0, "a held batch records the evicted Voice presses");
+    assert.ok(Number(voice.getAttribute("data-voice-origins")) <= 4, "a held batch keeps a bounded origin set");
+    await act(async () => {
+      dom.window.dispatchEvent(new dom.window.Event("blur"));
+    });
+    assert.equal(voice.getAttribute("data-voice-evicted"), null, "blur retires the eviction records");
+  }
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  });
+  assert.equal(voice.getAttribute("data-voice-evicted"), null, "the guard timer leaves the eviction set empty");
+  assert.equal(voice.getAttribute("data-voice-guards"), null, "the interrupted batches leave no cancellation records behind");
+  await act(async () => {
+    voice.dispatchEvent(new dom.window.PointerEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, pointerId: 1, clientX: 270, clientY: 360,
+    }));
+  });
+  assert.deepEqual(opened, [], "a late click from an evicted pointer stays closed");
+  await act(async () => {
+    voice.dispatchEvent(new dom.window.PointerEvent("pointerdown", {
+      bubbles: true, button: 0, clientX: 270, clientY: 360, pointerId: 40, isPrimary: true,
+    }));
+    voice.dispatchEvent(new dom.window.PointerEvent("pointerup", {
+      bubbles: true, button: 0, clientX: 270, clientY: 360, pointerId: 40, isPrimary: true,
+    }));
+    voice.dispatchEvent(new dom.window.PointerEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, pointerId: 40, clientX: 270, clientY: 360,
+    }));
+  });
+  assert.deepEqual(opened, ["voice"], "a fresh tap opens the assistant after the interrupted batches");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("an evicted Voice press stays closed when its release arrives", async () => {
   const dom = installDom();
   const opened = [];
