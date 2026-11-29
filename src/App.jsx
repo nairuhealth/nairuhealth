@@ -318,6 +318,7 @@ function noteGestureOrigin(scroller) {
   if (!scroller) return;
   releaseGestureScrollWatch();
   gestureOffsetSealed = false;
+  deferredRevealSealedSwipe = false;
   gestureScrollOrigin = { scroller, top: scroller.scrollTop, left: scroller.scrollLeft };
   gestureScrollMovedFlag = false;
   gestureScrollUnwatch = subscribeScrollerScroll(scroller, () => noteGestureScroll(scroller));
@@ -334,7 +335,8 @@ let releaseKeepsOffset = false;
 let gestureOffsetSealed = false;
 
 function releaseKeepsOffsetNow(scrolledAtLift) {
-  if (scrolledAtLift || (!gestureOffsetSealed && gestureScrollMoved())) releaseKeepsOffset = true;
+  if (gestureOffsetSealed) return false;
+  if (scrolledAtLift || gestureScrollMoved()) releaseKeepsOffset = true;
   return releaseKeepsOffset;
 }
 
@@ -348,14 +350,18 @@ function cancelDeferredRevealWatch() {
   deferredRevealWatch = null;
 }
 
+let deferredRevealSealedSwipe = false;
+
 function holdDeferredReveal(el) {
   deferredReveal = el;
+  deferredRevealSealedSwipe = gestureOffsetSealed;
   if (!nativeScrollHeld() || deferredRevealWatch) return;
   deferredRevealWatch = (movedDuringHold) => {
     if (nativeScrollHeld()) return;
     cancelDeferredRevealWatch();
+    const queuedAfterSwipe = deferredRevealSealedSwipe;
     releaseGestureScrollWatch();
-    if (movedDuringHold || gestureScrollMoved()) {
+    if (!queuedAfterSwipe && (movedDuringHold || gestureScrollMoved())) {
       deferredReveal = null;
       return;
     }
@@ -397,7 +403,7 @@ function releaseGestureTrackingIfIdle() {
 
 function sealOffsetFromCancelledContacts() {
   if (cancelledTouchContacts.size === 0) return;
-  if (keyboardActivationHeld() || scrollerPresses.size > 0 || wheelScrollActive || nativeScrollers.size > 0 || scrollTakeovers > 0) return;
+  if (keyboardActivationHeld() || scrollerPresses.size > 0 || wheelScrollActive || nativeScrollers.size > 0) return;
   for (const id of nativeTouchContacts) {
     if (!cancelledTouchContacts.has(id)) return;
   }
@@ -416,6 +422,7 @@ function armScrollFallback(scroller) {
   const timer = nativeScrollTimers.get(scroller);
   if (timer) clearTimeout(timer);
   nativeScrollTimers.set(scroller, setTimeout(() => {
+    sealOffsetFromCancelledContacts();
     retireCancelledContacts();
     settleNativeScroller(scroller);
   }, 120));
@@ -463,6 +470,7 @@ function retireCancelledContacts() {
 
 function releaseCancelledContacts() {
   if (nativeScrollers.size > 0) return;
+  sealOffsetFromCancelledContacts();
   retireCancelledContacts();
   if (nativeTouchContacts.size > 0) return;
   nativeScrollGesture = false;
@@ -9301,7 +9309,8 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
         scrollSettling.current = false;
         return;
       }
-      const keep = scrollKeep.current || releaseKeepsOffsetNow(scrolledAway);
+      const sealedSwipe = gestureOffsetSealed;
+      const keep = !sealedSwipe && (scrollKeep.current || releaseKeepsOffsetNow(scrolledAway));
       if (!keep && nativeScrollHeld()) {
         scrollSettling.current = false;
         if (nativeRevealRetry) return;
@@ -9314,7 +9323,10 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
         nativeScrollEnded.add(nativeRevealRetry);
         return;
       }
-      if (keep) {
+      if (sealedSwipe) {
+        scrollKeep.current = false;
+        clearReleaseKeepsOffset();
+      } else if (keep) {
         scrollKeep.current = true;
         releaseKeepsOffset = true;
       }

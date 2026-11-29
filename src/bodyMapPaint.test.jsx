@@ -9860,6 +9860,194 @@ test("Space held across a cancelled-touch fallback after scrollend reveals the r
   }
 });
 
+test("a Space release after scrollend and before the cancelled-contact fallback reveals the replacement", async () => {
+  const dom = installDom();
+  let width = 480;
+  const observers = [];
+  const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: 0, top: 0, left: 0, right: width, bottom: 300, width, height: 300, toJSON() { return this; },
+  });
+  dom.window.ResizeObserver = class {
+    constructor(callback) {
+      this.callback = callback;
+      observers.push(this);
+    }
+    observe(target) {
+      this.target = target;
+      this.callback([{ target, contentRect: target.getBoundingClientRect() }]);
+    }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.hasAttribute("data-app-scroll")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: 200, width: 320, height: 200, toJSON() { return this; } };
+    }
+    if (this.tagName === "BUTTON" && this.getAttribute("data-system-key") && !this.closest("svg")) {
+      const scroller = this.closest("[data-app-scroll]");
+      const top = 420 - (scroller?.scrollTop || 0);
+      return { x: 20, y: top, top, left: 20, right: 200, bottom: top + 40, width: 180, height: 40, toJSON() { return this; } };
+    }
+    return { x: 16, y: 16, top: 16, left: 16, right: 120, bottom: 48, width: 104, height: 32, toJSON() { return this; } };
+  };
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  const click = (el) => el.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  const touch = (type, touches, changed = touches) => {
+    const event = new dom.window.Event(type, { bubbles: true });
+    Object.defineProperty(event, "touches", { value: touches });
+    Object.defineProperty(event, "changedTouches", { value: changed });
+    return event;
+  };
+  try {
+    await act(async () => { root.render(<App />); });
+    const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+    await act(async () => { click(start); });
+    const appa = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Appa"));
+    await act(async () => { click(appa); });
+    const scroller = document.querySelector("[data-app-scroll]");
+    const vision = document.querySelector('svg button[data-system-key="vision"]');
+    assert.ok(vision, "the wide map shows the Vision button");
+    const notify = () => {
+      observers.forEach((observer) => observer.callback([{ target: observer.target, contentRect: observer.target.getBoundingClientRect() }]));
+    };
+    await act(async () => { vision.focus(); });
+    scroller.scrollTop = 0;
+    const dispatchEvent = dom.window.EventTarget.prototype.dispatchEvent;
+    let allowScrollEnd = false;
+    dom.window.EventTarget.prototype.dispatchEvent = function dispatch(event) {
+      if (!allowScrollEnd && event && event.type === "scrollend") return true;
+      return dispatchEvent.call(this, event);
+    };
+    await act(async () => {
+      scroller.dispatchEvent(pointerEvent(dom, "pointerdown", 9));
+      scroller.dispatchEvent(touch("touchstart", [{ identifier: 9 }]));
+      scroller.scrollTop = 80;
+      scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+      scroller.dispatchEvent(touch("touchcancel", [], [{ identifier: 9 }]));
+      dom.window.dispatchEvent(pointerEvent(dom, "pointerup", 9));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    allowScrollEnd = true;
+    await act(async () => {
+      scroller.dispatchEvent(new dom.window.Event("scrollend", { bubbles: true }));
+      vision.focus();
+      vision.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: " ", bubbles: true }));
+      width = 320;
+      notify();
+      vision.dispatchEvent(new dom.window.KeyboardEvent("keyup", { key: " ", bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const listVision = [...document.querySelectorAll("button")].find((button) => button.getAttribute("data-system-key") === "vision" && !button.closest("svg"));
+    assert.ok(listVision, "releasing Space shows Vision in the compact list");
+    assert.equal(document.activeElement, listVision, "releasing Space moves the keyboard to the replacement Vision button");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 850));
+    });
+    assert.ok(scroller.scrollTop > 80, "the cancelled-contact fallback reveals the replacement Vision button");
+    await act(async () => { root.unmount(); });
+  } finally {
+    dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
+    delete dom.window.SVGElement.prototype.getBoundingClientRect;
+    dom.window.close();
+  }
+});
+
+test("a pointer cancel that settles during its takeover lets a later Space hold reveal the replacement", async () => {
+  const dom = installDom();
+  let width = 480;
+  const observers = [];
+  const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: 0, top: 0, left: 0, right: width, bottom: 300, width, height: 300, toJSON() { return this; },
+  });
+  dom.window.ResizeObserver = class {
+    constructor(callback) {
+      this.callback = callback;
+      observers.push(this);
+    }
+    observe(target) {
+      this.target = target;
+      this.callback([{ target, contentRect: target.getBoundingClientRect() }]);
+    }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.hasAttribute("data-app-scroll")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: 200, width: 320, height: 200, toJSON() { return this; } };
+    }
+    if (this.tagName === "BUTTON" && this.getAttribute("data-system-key") && !this.closest("svg")) {
+      const scroller = this.closest("[data-app-scroll]");
+      const top = 420 - (scroller?.scrollTop || 0);
+      return { x: 20, y: top, top, left: 20, right: 200, bottom: top + 40, width: 180, height: 40, toJSON() { return this; } };
+    }
+    return { x: 16, y: 16, top: 16, left: 16, right: 120, bottom: 48, width: 104, height: 32, toJSON() { return this; } };
+  };
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  const click = (el) => el.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  const touch = (type, touches, changed = touches) => {
+    const event = new dom.window.Event(type, { bubbles: true });
+    Object.defineProperty(event, "touches", { value: touches });
+    Object.defineProperty(event, "changedTouches", { value: changed });
+    return event;
+  };
+  try {
+    await act(async () => { root.render(<App />); });
+    const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+    await act(async () => { click(start); });
+    const appa = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Appa"));
+    await act(async () => { click(appa); });
+    const scroller = document.querySelector("[data-app-scroll]");
+    const vision = document.querySelector('svg button[data-system-key="vision"]');
+    assert.ok(vision, "the wide map shows the Vision button");
+    const svg = vision.closest("svg");
+    const notify = () => {
+      observers.forEach((observer) => observer.callback([{ target: observer.target, contentRect: observer.target.getBoundingClientRect() }]));
+    };
+    await act(async () => { vision.focus(); });
+    scroller.scrollTop = 0;
+    const dispatchEvent = dom.window.EventTarget.prototype.dispatchEvent;
+    let allowScrollEnd = false;
+    dom.window.EventTarget.prototype.dispatchEvent = function dispatch(event) {
+      if (!allowScrollEnd && event && event.type === "scrollend") return true;
+      return dispatchEvent.call(this, event);
+    };
+    await act(async () => {
+      scroller.dispatchEvent(pointerEvent(dom, "pointerdown", 9));
+      scroller.dispatchEvent(touch("touchstart", [{ identifier: 9 }]));
+      scroller.scrollTop = 80;
+      scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+      scroller.dispatchEvent(pointerEvent(dom, "pointercancel", 9));
+      scroller.dispatchEvent(touch("touchcancel", [], [{ identifier: 9 }]));
+      allowScrollEnd = true;
+      scroller.dispatchEvent(new dom.window.Event("scrollend", { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      vision.focus();
+      vision.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: " ", bubbles: true }));
+      width = 320;
+      notify();
+      await new Promise((resolve) => setTimeout(resolve, 850));
+    });
+    assert.equal(svg.contains(vision), true, "Space keeps the wide Vision button while the cancelled swipe settles");
+    await act(async () => {
+      vision.dispatchEvent(new dom.window.KeyboardEvent("keyup", { key: " ", bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const listVision = [...document.querySelectorAll("button")].find((button) => button.getAttribute("data-system-key") === "vision" && !button.closest("svg"));
+    assert.ok(listVision, "releasing Space shows Vision in the compact list");
+    assert.equal(document.activeElement, listVision, "releasing Space moves the keyboard to the replacement Vision button");
+    assert.ok(scroller.scrollTop > 80, "releasing Space reveals the replacement Vision button");
+    await act(async () => { root.unmount(); });
+  } finally {
+    dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
+    delete dom.window.SVGElement.prototype.getBoundingClientRect;
+    dom.window.close();
+  }
+});
+
 test("a wheel that moves after Space releases keeps the final offset", async () => {
   const dom = installDom();
   let width = 480;
