@@ -12198,6 +12198,210 @@ test("a parent scroll after the pointer-cancel cutoff keeps the detached takeove
   }
 });
 
+test("a descendant scrollend leaves the detached parent takeover until the parent scrolls", async () => {
+  const dom = installDom();
+  const style = document.createElement("style");
+  style.textContent = ".nh-app-scroll { box-sizing: border-box; padding-bottom: 96px; scroll-padding-bottom: 96px; }";
+  document.head.appendChild(style);
+  let frameHeight = 400;
+  const observers = [];
+  const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; observers.push(this); }
+    observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.hasAttribute("data-app-scroll") || this.querySelector?.("[data-app-scroll]")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: frameHeight, width: 320, height: frameHeight, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  const releaseListeners = bindAppScrollListeners();
+  const root = createRoot(document.getElementById("root"));
+  const touch = (type, touches, changed = touches) => {
+    const event = new dom.window.Event(type, { bubbles: true });
+    Object.defineProperty(event, "touches", { value: touches });
+    Object.defineProperty(event, "changedTouches", { value: changed });
+    return event;
+  };
+  try {
+    await act(async () => {
+      root.render(
+        <div style={{ height: 400, display: "flex", flexDirection: "column" }}>
+          <ScrollAndVoice className="nh-app-scroll" scrollKey="member" onVoice={() => {}}>
+            <div data-family-strip style={{ overflowX: "auto", overflowY: "hidden", width: 160, height: 40 }}>
+              <div style={{ width: 640, height: 40 }}>Family</div>
+            </div>
+            <button type="button" data-row>Row</button>
+            <div style={{ height: 1800 }} />
+          </ScrollAndVoice>
+        </div>,
+      );
+    });
+    const scroller = document.querySelector("[data-app-scroll]");
+    const strip = document.querySelector("[data-family-strip]");
+    const row = document.querySelector("[data-row]");
+    const voice = document.querySelector('button[aria-label="Voice assistant"]');
+    Object.defineProperty(strip, "clientWidth", { configurable: true, value: 160 });
+    Object.defineProperty(strip, "scrollWidth", { configurable: true, value: 640 });
+    Object.defineProperty(strip, "clientHeight", { configurable: true, value: 40 });
+    Object.defineProperty(strip, "scrollHeight", { configurable: true, value: 40 });
+    const notify = () => {
+      observers.forEach((observer) => observer.callback([{ target: scroller, contentRect: scroller.getBoundingClientRect() }]));
+    };
+    assert.equal(voice.getAttribute("data-voice-docked"), "false", "the tall screen starts with the voice button floating");
+    await act(async () => {
+      row.dispatchEvent(touch("touchstart", [{ identifier: 5, target: row }]));
+      row.dispatchEvent(pointerEvent(dom, "pointerdown", 5));
+      row.dispatchEvent(pointerEvent(dom, "pointercancel", 5));
+      frameHeight = 80;
+      notify();
+      row.remove();
+      await new Promise((resolve) => setTimeout(resolve, 150));
+    });
+    assert.equal(voice.getAttribute("data-voice-docked"), "false", "the parent takeover keeps the voice button floating after the pointer-cancel cutoff");
+    await act(async () => {
+      strip.scrollLeft = 24;
+      strip.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+      strip.dispatchEvent(new dom.window.Event("scrollend", { bubbles: true }));
+    });
+    assert.equal(voice.getAttribute("data-voice-docked"), "false", "the descendant scrollend keeps the voice button floating");
+    assert.equal(scroller.scrollTop, 0, "the descendant scrollend leaves the parent offset");
+    await act(async () => {
+      scroller.scrollTop = 48;
+      scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+    });
+    assert.equal(voice.getAttribute("data-voice-docked"), "false", "the parent scroll after the descendant scrollend keeps the voice button floating");
+    assert.equal(scroller.scrollTop, 48, "the parent scroll after the descendant scrollend keeps its offset");
+    await act(async () => {
+      scroller.dispatchEvent(new dom.window.Event("scrollend", { bubbles: true }));
+    });
+    assert.equal(voice.getAttribute("data-voice-docked"), "true", "the parent scrollend docks the voice button");
+    assert.equal(scroller.scrollTop, 48, "the parent scrollend keeps its offset");
+    await act(async () => {
+      frameHeight = 400;
+      notify();
+    });
+    assert.equal(voice.getAttribute("data-voice-docked"), "false", "the tall screen floats the voice button after the parent scroll ends");
+    await act(async () => {
+      scroller.dispatchEvent(new dom.window.WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 40 }));
+      frameHeight = 80;
+      notify();
+    });
+    assert.equal(voice.getAttribute("data-voice-docked"), "false", "the next wheel keeps the voice button floating on the same tab");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    });
+    assert.equal(voice.getAttribute("data-voice-docked"), "true", "the next wheel docks the voice button when it settles");
+    await act(async () => { root.unmount(); });
+  } finally {
+    releaseListeners();
+    dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
+    dom.window.close();
+  }
+});
+
+test("removing a touched child with its scroller keeps the parent takeover", async () => {
+  const dom = installDom();
+  const style = document.createElement("style");
+  style.textContent = ".nh-app-scroll { box-sizing: border-box; padding-bottom: 96px; scroll-padding-bottom: 96px; }";
+  document.head.appendChild(style);
+  let frameHeight = 400;
+  const observers = [];
+  const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; observers.push(this); }
+    observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.hasAttribute("data-app-scroll") || this.querySelector?.("[data-app-scroll]")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: frameHeight, width: 320, height: frameHeight, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  const releaseListeners = bindAppScrollListeners();
+  const root = createRoot(document.getElementById("root"));
+  const touch = (type, touches, changed = touches) => {
+    const event = new dom.window.Event(type, { bubbles: true });
+    Object.defineProperty(event, "touches", { value: touches });
+    Object.defineProperty(event, "changedTouches", { value: changed });
+    return event;
+  };
+  try {
+    await act(async () => {
+      root.render(
+        <div style={{ height: 400, display: "flex", flexDirection: "column" }}>
+          <ScrollAndVoice className="nh-app-scroll" scrollKey="member" onVoice={() => {}}>
+            <div data-family-strip style={{ overflowX: "auto", overflowY: "hidden", width: 160, height: 40 }}>
+              <button type="button" data-row>Row</button>
+            </div>
+            <div style={{ height: 1800 }} />
+          </ScrollAndVoice>
+        </div>,
+      );
+    });
+    const scroller = document.querySelector("[data-app-scroll]");
+    const strip = document.querySelector("[data-family-strip]");
+    const row = document.querySelector("[data-row]");
+    const voice = document.querySelector('button[aria-label="Voice assistant"]');
+    Object.defineProperty(strip, "clientWidth", { configurable: true, value: 160 });
+    Object.defineProperty(strip, "scrollWidth", { configurable: true, value: 640 });
+    Object.defineProperty(strip, "clientHeight", { configurable: true, value: 40 });
+    Object.defineProperty(strip, "scrollHeight", { configurable: true, value: 40 });
+    const notify = () => {
+      observers.forEach((observer) => observer.callback([{ target: scroller, contentRect: scroller.getBoundingClientRect() }]));
+    };
+    assert.equal(voice.getAttribute("data-voice-docked"), "false", "the tall screen starts with the voice button floating");
+    await act(async () => {
+      row.dispatchEvent(touch("touchstart", [{ identifier: 4, target: row }]));
+      strip.scrollLeft = 32;
+      strip.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+      frameHeight = 80;
+      notify();
+    });
+    assert.equal(voice.getAttribute("data-voice-docked"), "false", "the nested scroll keeps the voice button floating");
+    await act(async () => {
+      strip.remove();
+    });
+    assert.equal(voice.getAttribute("data-voice-docked"), "false", "removing the touched row with its scroller keeps the voice button floating");
+    await act(async () => {
+      scroller.scrollTop = 48;
+      scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+    });
+    assert.equal(voice.getAttribute("data-voice-docked"), "false", "the parent scroll keeps the voice button floating");
+    assert.equal(scroller.scrollTop, 48, "the parent scroll keeps its offset");
+    await act(async () => {
+      scroller.dispatchEvent(new dom.window.Event("scrollend", { bubbles: true }));
+    });
+    assert.equal(voice.getAttribute("data-voice-docked"), "true", "the parent scrollend docks the voice button");
+    assert.equal(scroller.scrollTop, 48, "the parent scrollend keeps its offset");
+    await act(async () => {
+      frameHeight = 400;
+      notify();
+    });
+    assert.equal(voice.getAttribute("data-voice-docked"), "false", "the tall screen floats the voice button after the parent scroll ends");
+    await act(async () => {
+      scroller.dispatchEvent(new dom.window.WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 40 }));
+      frameHeight = 80;
+      notify();
+    });
+    assert.equal(voice.getAttribute("data-voice-docked"), "false", "the next wheel keeps the voice button floating on the same tab");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    });
+    assert.equal(voice.getAttribute("data-voice-docked"), "true", "the next wheel docks the voice button when it settles");
+    await act(async () => { root.unmount(); });
+  } finally {
+    releaseListeners();
+    dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
+    dom.window.close();
+  }
+});
+
 test("a touch that finishes while Space is held lets the later Space release reveal the replacement", async () => {
   const dom = installDom();
   let width = 480;

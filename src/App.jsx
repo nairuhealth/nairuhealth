@@ -676,13 +676,13 @@ function watchTouchTargets() {
   if (touchTargetObserver || typeof Observer !== "function" || typeof document === "undefined" || !document.body) return;
   touchTargetObserver = new Observer(() => {
     const contactsRetired = retireDisconnectedContacts();
-    const scrollersRetired = retireDisconnectedScrollers();
     const keptSurface = keptTakeoverSurface;
     const keepTakeover = !!(contactsRetired && keptSurface);
     keptTakeoverSurface = null;
+    if (keepTakeover && !nativeScrollers.has(keptSurface)) armDetachedParentTakeover(keptSurface);
+    const scrollersRetired = retireDisconnectedScrollers();
     if (!contactsRetired && !scrollersRetired) return;
-    if (keepTakeover && nativeScrollers.size === 0) armDetachedParentTakeover(keptSurface);
-    if ((contactsRetired || scrollersRetired) && nativeTouchContacts.size === 0 && nativeScrollers.size === 0 && !keepTakeover) {
+    if ((contactsRetired || scrollersRetired) && nativeTouchContacts.size === 0 && nativeScrollers.size === 0 && !detachedParentSurface) {
       clearScrollTakeover();
       nativeScrollGesture = false;
     }
@@ -741,7 +741,7 @@ function noteNativeScroll(target) {
     armWheelIdle(scroller);
     return;
   }
-  const keptParent = detachedParentSurface && detachedParentSurface.isConnected && (scroller === detachedParentSurface || (typeof detachedParentSurface.contains === "function" && detachedParentSurface.contains(scroller)));
+  const keptParent = !!(detachedParentSurface && detachedParentSurface.isConnected && scroller === detachedParentSurface);
   if (!nativeScrollGesture && scrollTakeovers === 0 && nativeTouchContacts.size === 0 && !keptParent) return;
   noteGestureScroll(scroller);
   noteScrollerMovement(scroller);
