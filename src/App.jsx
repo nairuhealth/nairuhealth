@@ -508,10 +508,9 @@ function useCompactBodyMap() {
       const scrolled = offsetsMoved || state.scrollNoted || state.scrollMoved;
       const covered = controlIsInert(state.target) || releaseCoveredByLayer(state.target.ownerDocument, event);
       const cancelled = event.type === "pointercancel" || event.button !== 0 || event.isPrimary === false || state.leftLabel;
-      if (state.cancelled || cancelled || scrolled || covered) {
+      if (cancelled || scrolled || covered) {
         if (completedLabel && completedLabel.pointerId === state.pointerId) completedLabel = null;
-        if (state.cancelled) armLabelSuppress(state.clickSource || state.target, state.pointerId);
-        else if (state.hitLabel && (state.leftLabel || scrolled || covered)) {
+        if (state.hitLabel && (state.leftLabel || scrolled || covered)) {
           const suppressPointerClick = (clickEvent) => {
             if (clickEvent.detail === 0) return;
             const clickPointer = clickEvent.pointerId;
@@ -713,11 +712,7 @@ function useCompactBodyMap() {
       window.removeEventListener("resize", measureFromWindow);
       labelPresses.forEach((state) => {
         state.unlistenScroll?.();
-        const source = state.clickSource || state.target;
-        const cancelled = state.cancelled;
-        const pointerId = state.pointerId;
         releaseMarker(state);
-        if (cancelled && source?.isConnected) armLabelSuppress(source, pointerId);
       });
       labelPresses.clear();
       pressInterrupts.delete(interruptLabels);
@@ -3791,10 +3786,6 @@ export function BodySystemMap({ memberId, onSystemClick }) {
       presses.delete(pressKeyOf(event));
       state.unwatch();
       state.unwatch = () => {};
-      if (state.cancelled) {
-        armInterruptedClick(state);
-        return;
-      }
       markMoved(state, event);
       const hasPoint = Number.isFinite(event.clientX) && Number.isFinite(event.clientY);
       const stationary = !state.moved && (!hasPoint || (event.clientX === state.x && event.clientY === state.y));
@@ -7877,6 +7868,12 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       return;
     }
     if (!entry && !trackedVoice) return;
+    if (entry && trackedVoice) {
+      voiceCancelledRef.current.delete(key);
+      syncVoiceBlock();
+      latestVoiceReleaseRef.current = { key, cancelled: false };
+      return;
+    }
     if (entry) entry.released = true;
     latestVoiceReleaseRef.current = { key, cancelled: !!entry };
   };
@@ -7910,6 +7907,11 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
     }
     for (const [key, entry] of cancelled) {
       if (!entry.released) continue;
+      cancelled.delete(key);
+      return decide(true);
+    }
+    for (const [key, entry] of cancelled) {
+      if (entry.released || !voicePointersRef.current.has(key)) continue;
       cancelled.delete(key);
       return decide(true);
     }
@@ -7976,7 +7978,6 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
         ? target.closest('button[aria-label="Voice assistant"]')
         : null;
       if (voice && footerRef.current?.contains(voice) && (event.button == null || event.button === 0)) {
-        dropVoiceCancellation(pressKeyOf(event));
         voicePointersRef.current.add(pressKeyOf(event));
       }
       const starting = !pointerHeld.current;
