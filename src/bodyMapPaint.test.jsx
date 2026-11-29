@@ -2876,6 +2876,67 @@ test("two resize notifications for the same layout keep focus on that system", a
   dom.window.close();
 });
 
+test("a breakpoint change leaves focus that moved outside the map", async () => {
+  const dom = installDom();
+  let width = 480;
+  const observers = [];
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: 0, top: 0, left: 0, right: width, bottom: 300, width, height: 300, toJSON() { return this; },
+  });
+  dom.window.ResizeObserver = class {
+    constructor(callback) {
+      this.callback = callback;
+      observers.push(this);
+    }
+    observe(target) {
+      this.target = target;
+      this.callback([{ target, contentRect: target.getBoundingClientRect() }]);
+    }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.hasAttribute("data-app-scroll")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: 240, width: 320, height: 240, toJSON() { return this; } };
+    }
+    if (this.getAttribute("aria-label") === "Voice assistant") {
+      return { x: 250, y: 400, top: 400, left: 250, right: 304, bottom: 454, width: 54, height: 54, toJSON() { return this; } };
+    }
+    if (this.tagName === "BUTTON" && this.getAttribute("data-system-key")) {
+      return { x: 16, y: 200, top: 200, left: 16, right: 200, bottom: 248, width: 184, height: 48, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="member" onVoice={() => {}}>
+        <BodySystemMap memberId="appa" onSystemClick={() => {}} />
+      </ScrollAndVoice>,
+    );
+  });
+  const svg = document.querySelector("svg");
+  const vision = svg.querySelector('button[data-system-key="vision"]');
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  const scroller = document.querySelector("[data-app-scroll]");
+  assert.ok(vision, "the wide map draws the Vision label");
+  assert.ok(voice, "the page has a control outside the map");
+  await act(async () => { vision.focus(); });
+  const scrollBefore = scroller.scrollTop;
+  width = 320;
+  await act(async () => {
+    observers.forEach((observer) => {
+      observer.callback([{ target: observer.target, contentRect: observer.target.getBoundingClientRect() }]);
+    });
+    voice.focus();
+  });
+  assert.equal(document.activeElement, voice, "focus stays on the control chosen during the layout change");
+  assert.equal(scroller.scrollTop, scrollBefore, "the page stays where it was");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("a focused row taller than 48 pixels docks the voice button when it cannot sit above the mic", async () => {
   const dom = installDom();
   let scrollHeight = 200;

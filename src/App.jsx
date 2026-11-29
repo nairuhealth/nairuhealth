@@ -280,6 +280,7 @@ function useCompactBodyMap() {
   const committedCompact = useRef(compact);
   committedCompact.current = compact;
   const pendingFocusKey = useRef("");
+  const pendingFocusOrigin = useRef(null);
   const pendingFocusScroll = useRef(false);
   const pendingCompact = useRef(null);
   const releaseSettling = useRef(false);
@@ -293,11 +294,12 @@ function useCompactBodyMap() {
       if (!(repeatedPending && !modalOwnsFocus())) {
         if (next !== compactRef.current && !modalOwnsFocus()) {
           const active = document.activeElement;
-          pendingFocusKey.current = active instanceof HTMLElement && map.contains(active)
-            ? active.getAttribute("data-system-key") || ""
-            : "";
+          const inside = active instanceof HTMLElement && map.contains(active);
+          pendingFocusKey.current = inside ? active.getAttribute("data-system-key") || "" : "";
+          pendingFocusOrigin.current = pendingFocusKey.current ? active : null;
         } else {
           pendingFocusKey.current = "";
+          pendingFocusOrigin.current = null;
         }
       }
       compactRef.current = next;
@@ -704,11 +706,16 @@ function useCompactBodyMap() {
       const stillInside = active instanceof HTMLElement && map?.contains(active);
       if (modalOwnsFocus()) {
         pendingFocusKey.current = "";
+        pendingFocusOrigin.current = null;
       } else if (stillInside) {
         const key = active.getAttribute("data-system-key") || "";
-        if (key) pendingFocusKey.current = key;
+        if (key) {
+          pendingFocusKey.current = key;
+          pendingFocusOrigin.current = active;
+        }
       } else if (active instanceof HTMLElement && active !== document.body && active !== document.documentElement) {
         pendingFocusKey.current = "";
+        pendingFocusOrigin.current = null;
       }
       compactRef.current = live;
       setCompact(live);
@@ -718,13 +725,16 @@ function useCompactBodyMap() {
     const finishSettle = () => { releaseSettling.current = false; };
     if (scrollerPressHeld() || modalOwnsFocus()) {
       pendingFocusKey.current = "";
+      pendingFocusOrigin.current = null;
       pendingFocusScroll.current = false;
       finishSettle();
       return;
     }
     const key = pendingFocusKey.current;
+    const origin = pendingFocusOrigin.current;
     const keepScroll = pendingFocusScroll.current;
     pendingFocusKey.current = "";
+    pendingFocusOrigin.current = null;
     pendingFocusScroll.current = false;
     if (!key || !svgRef.current?.parentElement) {
       finishSettle();
@@ -737,7 +747,18 @@ function useCompactBodyMap() {
       finishSettle();
       return;
     }
-    if (document.activeElement !== button) {
+    const active = document.activeElement;
+    const displaced = origin instanceof HTMLElement && (!origin.isConnected || origin !== button);
+    const newerFocus = active instanceof HTMLElement
+      && active !== button
+      && active !== origin
+      && active !== document.body
+      && active !== document.documentElement;
+    if (origin instanceof HTMLElement && (!displaced || newerFocus)) {
+      finishSettle();
+      return;
+    }
+    if (active !== button) {
       if (keepScroll) focusWithoutScrolling(button);
       else button.focus({ preventScroll: true });
     }
