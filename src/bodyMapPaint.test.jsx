@@ -6368,13 +6368,19 @@ test("a fractional retired Voice release leaves the fresh pointer's click", asyn
       bubbles: true, cancelable: true, detail: 1, clientX: 260, clientY: 360,
     }));
   });
-  assert.deepEqual(opened, [], "the fractional retired release stays closed and leaves the fresh tap");
+  assert.deepEqual(opened, ["voice"], "the fresh tap opens from its exact click");
   await act(async () => {
     voice.dispatchEvent(new dom.window.PointerEvent("click", {
       bubbles: true, cancelable: true, detail: 1, pointerId: 40, clientX: 260, clientY: 360, pointerType: "touch",
     }));
   });
-  assert.deepEqual(opened, ["voice"], "the fresh pointer's own click opens the assistant");
+  assert.deepEqual(opened, ["voice"], "the fresh pointer's click stays with that tap");
+  await act(async () => {
+    voice.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, clientX: 260.8, clientY: 360,
+    }));
+  });
+  assert.deepEqual(opened, ["voice"], "the fractional retired release stays closed");
 
   await act(async () => { root.unmount(); });
   dom.window.close();
@@ -6459,6 +6465,72 @@ test("an exact cancelled Voice click stays closed and leaves the successful clic
 
   await act(async () => { root.unmount(); });
   dom.window.close();
+});
+
+test("exact Voice clicks follow their own release in either order", async () => {
+  const successAt = { x: 260.4, y: 360.4 };
+  const cancelledAt = { x: 260, y: 360 };
+  const run = async (successFirst, clickSuccessFirst) => {
+    const dom = installDom();
+    const opened = [];
+    const root = createRoot(document.getElementById("root"));
+    await act(async () => {
+      root.render(
+        <ScrollAndVoice scrollKey="home" onVoice={() => opened.push("voice")}>
+          <button type="button">Choose row</button>
+        </ScrollAndVoice>,
+      );
+    });
+    const voice = document.querySelector('button[aria-label="Voice assistant"]');
+    const box = { x: 200, y: 320, top: 320, left: 200, right: 360, bottom: 400, width: 160, height: 80, toJSON() { return this; } };
+    voice.getBoundingClientRect = () => box;
+    document.elementFromPoint = (x, y) => (x === cancelledAt.x && y === cancelledAt.y ? document.body : voice);
+    const at = (type, pointerId, point) => new dom.window.PointerEvent(type, {
+      bubbles: true, button: 0, clientX: point.x, clientY: point.y, pointerId, isPrimary: true, pointerType: "touch",
+    });
+    const anonymousClick = (point) => new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, clientX: point.x, clientY: point.y,
+    });
+    const succeed = async () => {
+      await act(async () => {
+        voice.dispatchEvent(at("pointerdown", 5, successAt));
+        voice.dispatchEvent(at("pointerup", 5, successAt));
+      });
+    };
+    const cancel = async () => {
+      await act(async () => {
+        voice.dispatchEvent(at("pointerdown", 4, successAt));
+        voice.dispatchEvent(at("pointerup", 4, cancelledAt));
+      });
+    };
+    if (successFirst) {
+      await succeed();
+      await cancel();
+    } else {
+      await cancel();
+      await succeed();
+    }
+    const first = clickSuccessFirst ? successAt : cancelledAt;
+    const second = clickSuccessFirst ? cancelledAt : successAt;
+    await act(async () => {
+      voice.dispatchEvent(anonymousClick(first));
+    });
+    assert.deepEqual(opened, clickSuccessFirst ? ["voice"] : [], clickSuccessFirst
+      ? "the exact successful click opens the assistant"
+      : "the exact cancelled click stays closed");
+    await act(async () => {
+      voice.dispatchEvent(anonymousClick(second));
+    });
+    assert.deepEqual(opened, ["voice"], clickSuccessFirst
+      ? "the exact cancelled click stays closed after the successful click"
+      : "the exact successful click opens after the cancelled click");
+    await act(async () => { root.unmount(); });
+    dom.window.close();
+  };
+  await run(true, true);
+  await run(true, false);
+  await run(false, true);
+  await run(false, false);
 });
 
 test("a fractional cancelled Voice release leaves the later successful click", async () => {
