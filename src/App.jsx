@@ -559,9 +559,11 @@ function consumeDetachedParent(scroller) {
 function noteUserWheel(event) {
   if (!event || event.ctrlKey) return;
   if (!event.deltaX && !event.deltaY) return;
-  if (nativeTouchContacts.size > 0 || nativeScrollGesture || scrollTakeovers > 0) return;
+  if (nativeTouchContacts.size > 0) return;
   const scroller = wheelScrollSurface(event);
   if (!scroller) return;
+  const keptParent = !!(detachedParentSurface && detachedParentSurface.isConnected && scroller === detachedParentSurface);
+  if ((nativeScrollGesture || scrollTakeovers > 0) && !keptParent) return;
   const heldOrigin = gestureScrollOrigin && nativeScrollers.has(gestureScrollOrigin.scroller);
   const starting = !wheelScrollActive || !gestureScrollOrigin || (!heldOrigin && gestureScrollOrigin.scroller !== scroller);
   rememberScrollOffset(scroller);
