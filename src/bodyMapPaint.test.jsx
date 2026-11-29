@@ -4113,7 +4113,13 @@ test("a completed Voice press opens when its click has no pointer id", async () 
       bubbles: true, cancelable: true, detail: 1, pointerId: 4, clientX: 270, clientY: 360,
     }));
   });
-  assert.deepEqual(opened, ["voice"], "the consumed pointer leaves the next click open");
+  assert.deepEqual(opened, [], "the consumed pointer leaves the next click closed");
+  await act(async () => {
+    voice.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 0, clientX: 270, clientY: 360,
+    }));
+  });
+  assert.deepEqual(opened, ["voice"], "a keyboard activation still opens after the consumed pointer");
   opened.length = 0;
   await act(async () => {
     voice.dispatchEvent(at("pointerdown", 6));
@@ -4171,7 +4177,13 @@ test("a completed Voice press opens when its click has no pointer id", async () 
     }));
   });
   assert.equal(document.querySelector("[data-app-scroll] button").textContent, "home", "the keyboard returned home again");
-  assert.deepEqual(opened, ["voice"], "a Voice click opens after the cancelled pointer is cancelled");
+  assert.deepEqual(opened, [], "a Voice click stays closed after the cancelled pointer is cancelled");
+  await act(async () => {
+    voice.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 0, clientX: 270, clientY: 360,
+    }));
+  });
+  assert.deepEqual(opened, ["voice"], "a keyboard activation still opens after the cancelled pointer");
 
   await act(async () => { root.unmount(); });
   dom.window.close();
@@ -5601,6 +5613,16 @@ test("a delayed anonymous click stays closed after an outside Voice release expi
     }));
   });
   assert.deepEqual(opened, ["voice"], "a fresh tap opens after the interrupted release expires");
+
+  opened.length = 0;
+  await act(async () => {
+    voice.dispatchEvent(at("pointerdown", 13, 20.5, 20.5));
+    voice.dispatchEvent(at("pointerup", 13, 20.5, 20.5));
+    voice.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, clientX: 20, clientY: 20,
+    }));
+  });
+  assert.deepEqual(opened, ["voice"], "an integer click opens after a fractional Voice release");
 
   await act(async () => { root.unmount(); });
   dom.window.close();
