@@ -376,7 +376,8 @@ function settleNativeScroller(scroller) {
   if (nativeScrollers.size === 0) wheelScrollActive = false;
   if (nativeScrollers.size === 0 && nativeTouchContacts.size === 0) nativeScrollGesture = false;
   releaseNativeScrollHold(moved);
-  if (endingWheel) releaseGestureTrackingIfIdle();
+  releaseGestureTrackingIfIdle();
+  if (!gestureHoldRemains()) clearReleaseKeepsOffset();
 }
 
 function gestureHoldRemains() {
@@ -574,6 +575,7 @@ function finishTouchContacts() {
     nativeScrollGesture = false;
     releaseNativeScrollHold();
     releaseGestureTrackingIfIdle();
+    if (!gestureHoldRemains()) clearReleaseKeepsOffset();
     return;
   }
   if (scrollEndSupported()) return;
