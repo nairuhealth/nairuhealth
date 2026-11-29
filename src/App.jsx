@@ -280,10 +280,88 @@ function appScrollerOf(target) {
   return typeof target.closest === "function" ? target.closest("[data-app-scroll]") : null;
 }
 
+function overflowAllowsScroll(value) {
+  return value === "auto" || value === "scroll" || value === "overlay";
+}
+
+function computedOverflow(el) {
+  if (!el || el.nodeType !== 1 || typeof window.getComputedStyle !== "function") return null;
+  try {
+    return window.getComputedStyle(el);
+  } catch {
+    return null;
+  }
+}
+
+function elementCanConsumeWheel(el, deltaX, deltaY) {
+  const style = computedOverflow(el);
+  if (!style) return false;
+  if (deltaY && overflowAllowsScroll(style.overflowY) && el.scrollHeight > el.clientHeight + 0.5) {
+    if (deltaY > 0 && el.scrollTop + el.clientHeight < el.scrollHeight - 0.5) return true;
+    if (deltaY < 0 && el.scrollTop > 0.5) return true;
+  }
+  if (deltaX && overflowAllowsScroll(style.overflowX) && el.scrollWidth > el.clientWidth + 0.5) {
+    if (deltaX > 0 && el.scrollLeft + el.clientWidth < el.scrollWidth - 0.5) return true;
+    if (deltaX < 0 && el.scrollLeft > 0.5) return true;
+  }
+  return false;
+}
+
+function elementOwnsScroll(el) {
+  const style = computedOverflow(el);
+  if (!style) return false;
+  const vertical = overflowAllowsScroll(style.overflowY) && el.scrollHeight > el.clientHeight + 0.5;
+  const horizontal = overflowAllowsScroll(style.overflowX) && el.scrollWidth > el.clientWidth + 0.5;
+  return vertical || horizontal;
+}
+
+function wheelScrollSurface(event) {
+  const deltaX = event.deltaX || 0;
+  const deltaY = event.deltaY || 0;
+  let el = event.target;
+  if (el && el.nodeType !== 1) el = el.parentElement;
+  while (el && el.nodeType === 1 && el !== document.body && el !== document.documentElement) {
+    if (elementCanConsumeWheel(el, deltaX, deltaY)) return el;
+    if (typeof el.hasAttribute === "function" && el.hasAttribute("data-app-scroll")) return el;
+    el = el.parentElement;
+  }
+  return appScrollerOf(event.target);
+}
+
 function scrollingHoldTarget(target) {
   if (!target || typeof target.hasAttribute !== "function") return null;
+  if (target === document.body || target === document.documentElement) return null;
   if (nativeScrollers.has(target) || target.hasAttribute("data-app-scroll")) return target;
+  if (elementOwnsScroll(target)) return target;
   return null;
+}
+
+const scrollerSamples = new WeakMap();
+
+function rememberScrollOffset(el) {
+  if (!el || nativeScrollers.has(el)) return;
+  scrollerSamples.set(el, { top: el.scrollTop || 0, left: el.scrollLeft || 0 });
+}
+
+function rememberScrollOffsets(target) {
+  let el = target && target.nodeType === 1 ? target : target?.parentElement || null;
+  while (el && el.nodeType === 1 && el !== document.body && el !== document.documentElement) {
+    if ((typeof el.hasAttribute === "function" && el.hasAttribute("data-app-scroll")) || elementOwnsScroll(el)) {
+      rememberScrollOffset(el);
+    }
+    el = el.parentElement;
+  }
+}
+
+function noteScrollerMovement(scroller) {
+  if (!scroller) return;
+  const top = scroller.scrollTop || 0;
+  const left = scroller.scrollLeft || 0;
+  const previous = scrollerSamples.get(scroller);
+  scrollerSamples.set(scroller, { top, left });
+  if (!previous || (previous.top === top && previous.left === left)) return;
+  gestureScrollMovedFlag = true;
+  if (wheelScrollActive) deferredReveal = null;
 }
 
 function scrollEndSupported() {
@@ -475,9 +553,11 @@ function noteUserWheel(event) {
   if (!event || event.ctrlKey) return;
   if (!event.deltaX && !event.deltaY) return;
   if (nativeTouchContacts.size > 0 || nativeScrollGesture || scrollTakeovers > 0) return;
-  const scroller = appScrollerOf(event.target);
+  const scroller = wheelScrollSurface(event);
   if (!scroller) return;
-  const starting = !wheelScrollActive || !gestureScrollOrigin || gestureScrollOrigin.scroller !== scroller;
+  const heldOrigin = gestureScrollOrigin && nativeScrollers.has(gestureScrollOrigin.scroller);
+  const starting = !wheelScrollActive || !gestureScrollOrigin || (!heldOrigin && gestureScrollOrigin.scroller !== scroller);
+  rememberScrollOffset(scroller);
   wheelScrollActive = true;
   nativeScrollers.add(scroller);
   if (starting) noteGestureOrigin(scroller);
@@ -603,6 +683,7 @@ function retireDisconnectedContacts() {
 
 function noteTouchStart(event) {
   eachTouch(event?.changedTouches, (touch) => rememberTouch(touch, event?.target));
+  rememberScrollOffsets(event?.target);
 }
 
 function noteNativeScroll(target) {
@@ -610,12 +691,14 @@ function noteNativeScroll(target) {
   if (!scroller) return;
   if (wheelScrollActive && nativeTouchContacts.size === 0 && !nativeScrollGesture && scrollTakeovers === 0) {
     noteGestureScroll(scroller);
+    noteScrollerMovement(scroller);
     nativeScrollers.add(scroller);
     armWheelIdle(scroller);
     return;
   }
   if (!nativeScrollGesture && nativeTouchContacts.size === 0) return;
   noteGestureScroll(scroller);
+  noteScrollerMovement(scroller);
   nativeScrollGesture = true;
   clearScrollTakeover();
   clearContactFallback();

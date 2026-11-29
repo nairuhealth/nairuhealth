@@ -11418,6 +11418,137 @@ test("a child scrollend leaves the outer wheel hold active", async () => {
   }
 });
 
+test("a family strip keeps its own scroll hold while the page stays still", async () => {
+  const dom = installDom();
+  const style = document.createElement("style");
+  style.textContent = ".nh-app-scroll { box-sizing: border-box; padding-bottom: 96px; scroll-padding-bottom: 96px; }";
+  document.head.appendChild(style);
+  let frameHeight = 400;
+  const observers = [];
+  const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; observers.push(this); }
+    observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    const label = this.getAttribute?.("aria-label") || "";
+    if (label === "Clipped row") {
+      return { x: 16, y: 520, top: 520, left: 16, right: 220, bottom: 560, width: 204, height: 40, toJSON() { return this; } };
+    }
+    if (this.hasAttribute("data-app-scroll") || this.querySelector?.("[data-app-scroll]")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: frameHeight, width: 320, height: frameHeight, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  const releaseListeners = bindAppScrollListeners();
+  const root = createRoot(document.getElementById("root"));
+  const touch = (type, touches, changed = touches) => {
+    const event = new dom.window.Event(type, { bubbles: true });
+    Object.defineProperty(event, "touches", { value: touches });
+    Object.defineProperty(event, "changedTouches", { value: changed });
+    return event;
+  };
+  try {
+    await act(async () => {
+      root.render(
+        <div style={{ height: 400, display: "flex", flexDirection: "column" }}>
+          <ScrollAndVoice className="nh-app-scroll" scrollKey="member" onVoice={() => {}}>
+            <div data-family-strip style={{ overflowX: "auto", overflowY: "hidden", width: 160, height: 40 }}>
+              <div data-family-chip style={{ width: 640, height: 40 }}>Family</div>
+            </div>
+            <button type="button" aria-label="Clipped row">Records</button>
+            <div style={{ height: 1800 }} />
+          </ScrollAndVoice>
+        </div>,
+      );
+    });
+    const scroller = document.querySelector("[data-app-scroll]");
+    const strip = document.querySelector("[data-family-strip]");
+    const chip = document.querySelector("[data-family-chip]");
+    const row = document.querySelector('button[aria-label="Clipped row"]');
+    const voice = document.querySelector('button[aria-label="Voice assistant"]');
+    Object.defineProperty(strip, "clientWidth", { configurable: true, value: 160 });
+    Object.defineProperty(strip, "scrollWidth", { configurable: true, value: 640 });
+    Object.defineProperty(strip, "clientHeight", { configurable: true, value: 40 });
+    Object.defineProperty(strip, "scrollHeight", { configurable: true, value: 40 });
+    Object.defineProperty(scroller, "clientHeight", { configurable: true, get() { return frameHeight; } });
+    Object.defineProperty(scroller, "scrollHeight", { configurable: true, value: 2200 });
+    const notify = () => {
+      observers.forEach((observer) => observer.callback([{ target: scroller, contentRect: scroller.getBoundingClientRect() }]));
+    };
+    assert.equal(voice.getAttribute("data-voice-docked"), "false", "the tall screen starts with the voice button floating");
+    await act(async () => {
+      chip.dispatchEvent(new dom.window.WheelEvent("wheel", { bubbles: true, cancelable: true, deltaX: 40 }));
+      frameHeight = 80;
+      notify();
+    });
+    assert.equal(voice.getAttribute("data-voice-docked"), "false", "the family strip wheel holds the dock on the short screen");
+    assert.equal(scroller.scrollTop, 0, "the family strip wheel leaves the page still");
+    await act(async () => {
+      strip.dispatchEvent(new dom.window.Event("scrollend", { bubbles: true }));
+    });
+    assert.equal(voice.getAttribute("data-voice-docked"), "true", "the family strip scrollend docks the voice button");
+    assert.equal(scroller.scrollTop, 0, "the family strip scrollend leaves the page still");
+    await act(async () => {
+      frameHeight = 400;
+      notify();
+    });
+    assert.equal(voice.getAttribute("data-voice-docked"), "false", "the tall screen floats the voice button after the family strip settles");
+    await act(async () => {
+      chip.dispatchEvent(new dom.window.WheelEvent("wheel", { bubbles: true, cancelable: true, deltaX: 40 }));
+      frameHeight = 80;
+      notify();
+      row.focus({ preventScroll: true });
+    });
+    assert.equal(scroller.scrollTop, 0, "focus during the family strip wheel leaves the page still");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      strip.scrollLeft = 48;
+      strip.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 80));
+    });
+    assert.equal(voice.getAttribute("data-voice-docked"), "false", "a scroll on the family strip keeps the voice button floating");
+    assert.equal(scroller.scrollTop, 0, "a moving family strip keeps the page still while the wheel hold is refreshed");
+    await act(async () => {
+      strip.dispatchEvent(new dom.window.Event("scrollend", { bubbles: true }));
+    });
+    assert.equal(voice.getAttribute("data-voice-docked"), "true", "the refreshed family strip docks the voice button when its scroll ends");
+    assert.equal(document.activeElement, row, "the settled family strip keeps focus on the clipped row");
+    assert.equal(scroller.scrollTop, 0, "the settled family strip keeps the page still");
+    await act(async () => {
+      frameHeight = 400;
+      notify();
+    });
+    const parked = scroller.scrollTop;
+    await act(async () => {
+      strip.dispatchEvent(touch("touchstart", [{ identifier: 4, target: strip }]));
+      strip.dispatchEvent(pointerEvent(dom, "pointerdown", 4));
+      frameHeight = 80;
+      notify();
+      strip.dispatchEvent(pointerEvent(dom, "pointercancel", 4));
+      strip.dispatchEvent(touch("touchcancel", [], [{ identifier: 4, target: strip }]));
+      strip.scrollLeft = 96;
+      strip.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 150));
+    });
+    assert.equal(voice.getAttribute("data-voice-docked"), "false", "a touch scroll on the family strip keeps the voice button floating past the takeover");
+    assert.equal(scroller.scrollTop, parked, "a touch scroll on the family strip keeps the page still");
+    await act(async () => {
+      strip.dispatchEvent(new dom.window.Event("scrollend", { bubbles: true }));
+      strip.dispatchEvent(touch("touchend", [], [{ identifier: 4, target: strip }]));
+    });
+    assert.equal(voice.getAttribute("data-voice-docked"), "true", "the family strip touch scroll docks the voice button when the strip settles");
+    assert.equal(scroller.scrollTop, parked, "the settled family strip touch scroll keeps the page still");
+    await act(async () => { root.unmount(); });
+  } finally {
+    releaseListeners();
+    dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
+    dom.window.close();
+  }
+});
+
 test("a touch that finishes while Space is held lets the later Space release reveal the replacement", async () => {
   const dom = installDom();
   let width = 480;
