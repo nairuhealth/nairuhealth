@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { build } from "esbuild";
+import { SYSTEM_DEFS } from "./bodyMapHit.js";
 
 const appScroll = readFileSync(new URL("./index.css", import.meta.url), "utf8").match(/\.nh-app-scroll \{[^}]+\}/)[0];
 
@@ -346,7 +347,9 @@ test("a real pointer press across the map breakpoint opens the system detail", {
       const dialog = document.querySelector("[role='dialog']");
       return dialog ? dialog.getAttribute("aria-label") : null;
     })()`), "system detail from a release inside the page");
-    assert.match(insideOpened, /for Appa/);
+    const pressed = SYSTEM_DEFS.find((system) => system.key === wide.key);
+    assert.ok(pressed, "the pressed label names a body system");
+    assert.equal(insideOpened, `${pressed.label} for Appa`);
     await evaluate(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
     await waitFor(async () => evaluate(`document.querySelector("[role='dialog']") ? null : true`), "dialog closed before drag back");
     await evaluate("window.__setMapWidth(520)");

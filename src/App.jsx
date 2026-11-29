@@ -277,6 +277,8 @@ function useCompactBodyMap() {
   const [compact, setCompact] = useState(null);
   const compactRef = useRef(compact);
   compactRef.current = compact;
+  const committedCompact = useRef(compact);
+  committedCompact.current = compact;
   const pendingFocusKey = useRef("");
   const pendingFocusScroll = useRef(false);
   const pendingCompact = useRef(null);
@@ -287,13 +289,16 @@ function useCompactBodyMap() {
     if (!svg || !map) return undefined;
     const layoutBlocked = () => scrollerPressHeld() || releaseSettling.current;
     const commitCompact = (next) => {
-      if (next !== compactRef.current && !modalOwnsFocus()) {
-        const active = document.activeElement;
-        pendingFocusKey.current = active instanceof HTMLElement && map.contains(active)
-          ? active.getAttribute("data-system-key") || ""
-          : "";
-      } else {
-        pendingFocusKey.current = "";
+      const repeatedPending = next === compactRef.current && next !== committedCompact.current;
+      if (!(repeatedPending && !modalOwnsFocus())) {
+        if (next !== compactRef.current && !modalOwnsFocus()) {
+          const active = document.activeElement;
+          pendingFocusKey.current = active instanceof HTMLElement && map.contains(active)
+            ? active.getAttribute("data-system-key") || ""
+            : "";
+        } else {
+          pendingFocusKey.current = "";
+        }
       }
       compactRef.current = next;
       setCompact(next);
