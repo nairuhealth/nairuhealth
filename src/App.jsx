@@ -3943,12 +3943,15 @@ export function BodySystemMap({ memberId, onSystemClick }) {
         if (clickPointer != null && clickPointer !== 0 && state.pointerId != null && clickPointer !== state.pointerId) return;
         clickEvent.preventDefault();
         clickEvent.stopPropagation();
+        if (gestureClickBlocks.get(key) === block) retireGestureClick(key);
       };
       gestureClickBlocks.set(key, block);
+      while (gestureClickBlocks.size > 8) {
+        const oldest = gestureClickBlocks.keys().next().value;
+        if (oldest === key) break;
+        retireGestureClick(oldest);
+      }
       window.addEventListener("click", block, true);
-      setTimeout(() => {
-        if (gestureClickBlocks.get(key) === block) retireGestureClick(key);
-      }, 0);
     };
     const onUp = (event) => {
       const state = presses.get(pressKeyOf(event));
@@ -8198,7 +8201,8 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       return;
     }
     if (!entry && !trackedVoice) {
-      if (beganOnVoice()) rememberCancelledRelease();
+      const origin = voiceOriginRef.current.get(key);
+      if (origin?.onVoice === true || origin == null) rememberCancelledRelease();
       dropEndingVoiceSuccess();
       finish();
       return;
