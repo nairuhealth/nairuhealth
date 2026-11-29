@@ -272,6 +272,7 @@ const scrollTakeoverTimers = new Set();
 const nativeTouchContacts = new Set();
 let scrollTakeovers = 0;
 let nativeScrollGesture = false;
+let wheelScrollActive = false;
 
 function appScrollerOf(target) {
   if (!target || typeof target.hasAttribute !== "function") return null;
@@ -349,6 +350,7 @@ function settleNativeScroller(scroller) {
   if (timer) clearTimeout(timer);
   nativeScrollTimers.delete(scroller);
   nativeScrollers.delete(scroller);
+  if (nativeScrollers.size === 0) wheelScrollActive = false;
   if (nativeScrollers.size === 0 && nativeTouchContacts.size === 0) nativeScrollGesture = false;
   releaseNativeScrollHold();
 }
@@ -367,6 +369,28 @@ function armScrollFallback(scroller) {
     retireCancelledContacts();
     settleNativeScroller(scroller);
   }, 120));
+}
+
+function armWheelIdle(scroller) {
+  const timer = nativeScrollTimers.get(scroller);
+  if (timer) clearTimeout(timer);
+  const idle = setTimeout(() => {
+    if (nativeScrollTimers.get(scroller) !== idle) return;
+    nativeScrollTimers.delete(scroller);
+    settleNativeScroller(scroller);
+  }, 120);
+  nativeScrollTimers.set(scroller, idle);
+}
+
+function noteUserWheel(event) {
+  if (!event || event.ctrlKey) return;
+  if (!event.deltaX && !event.deltaY) return;
+  if (nativeTouchContacts.size > 0 || nativeScrollGesture || scrollTakeovers > 0) return;
+  const scroller = appScrollerOf(event.target);
+  if (!scroller) return;
+  wheelScrollActive = true;
+  nativeScrollers.add(scroller);
+  armWheelIdle(scroller);
 }
 
 const cancelledTouchContacts = new Set();
@@ -475,9 +499,15 @@ function noteTouchStart(event) {
 }
 
 function noteNativeScroll(target) {
-  if (!nativeScrollGesture && nativeTouchContacts.size === 0) return;
   const scroller = appScrollerOf(target);
   if (!scroller) return;
+  if (wheelScrollActive && nativeTouchContacts.size === 0 && !nativeScrollGesture && scrollTakeovers === 0) {
+    noteGestureScroll(scroller);
+    nativeScrollers.add(scroller);
+    armWheelIdle(scroller);
+    return;
+  }
+  if (!nativeScrollGesture && nativeTouchContacts.size === 0) return;
   noteGestureScroll(scroller);
   nativeScrollGesture = true;
   clearScrollTakeover();
@@ -594,6 +624,7 @@ function clearNativeScrollHold() {
   clearContactFallback();
   scrollTakeovers = 0;
   nativeScrollGesture = false;
+  wheelScrollActive = false;
   cancelDeferredRevealWatch();
   releaseGestureScrollWatch();
   gestureScrollMovedFlag = false;
@@ -9324,6 +9355,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       pointerHeld.current = false;
       setHeldDock(null);
       clearPressScroll();
+      releaseGestureScrollWatch();
       interruptHeldPresses(scrolledAway);
       afterActivation(() => finishPressLayout(scrolledAway));
     };
@@ -9357,8 +9389,16 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
     document.addEventListener("pointerdown", onSheetPointerDown, true);
     scroller.addEventListener("pointerup", onPointerEnd);
     scroller.addEventListener("pointercancel", onPointerEnd);
+    const onVoicePointerMove = (event) => {
+      if (event.buttons === 0) return;
+      const key = pressKeyOf(event);
+      if (!voicePointersRef.current.has(key) || voiceRejectedRef.current.has(key)) return;
+      if (releaseLandsOnVoice(voiceButton(), event)) return;
+      rejectVoicePointer(key);
+    };
     window.addEventListener("pointerup", onPointerEnd);
     window.addEventListener("pointercancel", onPointerEnd);
+    window.addEventListener("pointermove", onVoicePointerMove, true);
     return () => {
       layoutCurrent = false;
       releaseNativeRevealRetry();
@@ -9389,6 +9429,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       scroller.removeEventListener("pointercancel", onPointerEnd);
       window.removeEventListener("pointerup", onPointerEnd);
       window.removeEventListener("pointercancel", onPointerEnd);
+      window.removeEventListener("pointermove", onVoicePointerMove, true);
     };
   }, [scrollKey]);
   useLayoutEffect(() => {
@@ -9550,6 +9591,7 @@ export default function App() {
     };
     const onScroll = (event) => noteNativeScroll(event.target);
     const onScrollEnd = (event) => noteNativeScrollEnd(event.target);
+    const onWheel = (event) => noteUserWheel(event);
     const onTouchStart = (event) => noteTouchStart(event);
     const onTouchEnd = (event) => noteTouchContactEnd(event);
     const onTouchCancel = (event) => noteTouchCancel(event);
@@ -9559,6 +9601,7 @@ export default function App() {
     document.addEventListener("visibilitychange", onVisibility);
     document.addEventListener("scroll", onScroll, true);
     document.addEventListener("scrollend", onScrollEnd, true);
+    document.addEventListener("wheel", onWheel, { capture: true, passive: true });
     document.addEventListener("touchstart", onTouchStart, true);
     document.addEventListener("touchend", onTouchEnd, true);
     document.addEventListener("touchcancel", onTouchCancel, true);
@@ -9569,6 +9612,7 @@ export default function App() {
       document.removeEventListener("visibilitychange", onVisibility);
       document.removeEventListener("scroll", onScroll, true);
       document.removeEventListener("scrollend", onScrollEnd, true);
+      document.removeEventListener("wheel", onWheel, true);
       document.removeEventListener("touchstart", onTouchStart, true);
       document.removeEventListener("touchend", onTouchEnd, true);
       document.removeEventListener("touchcancel", onTouchCancel, true);

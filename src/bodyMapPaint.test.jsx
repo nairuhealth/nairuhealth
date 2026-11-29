@@ -10550,6 +10550,53 @@ test("keyboard focus docks the voice button without ResizeObserver", async () =>
   dom.window.close();
 });
 
+test("a Voice press that leaves the button and returns stays closed", async () => {
+  const dom = installDom();
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="home" onVoice={() => opened.push("voice")}>
+        <button type="button">Choose row</button>
+      </ScrollAndVoice>,
+    );
+  });
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  const box = { x: 200, y: 320, top: 320, left: 200, right: 320, bottom: 400, width: 120, height: 80, toJSON() { return this; } };
+  voice.getBoundingClientRect = () => box;
+  document.elementFromPoint = (x, y) => (x < 220 || y < 340 ? document.body : voice);
+  const at = (type, x, y) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, buttons: type === "pointermove" ? 1 : 0, clientX: x, clientY: y, pointerId: 7, isPrimary: true, pointerType: "touch",
+  });
+  await act(async () => {
+    voice.dispatchEvent(at("pointerdown", 260, 360));
+    dom.window.dispatchEvent(at("pointermove", 20, 20));
+    voice.dispatchEvent(at("pointermove", 260, 360));
+    voice.dispatchEvent(at("pointerup", 260, 360));
+    voice.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, clientX: 260, clientY: 360, pointerId: 7,
+    }));
+  });
+  assert.deepEqual(opened, [], "a Voice press that leaves and returns stays closed");
+  await act(async () => {
+    voice.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 0, clientX: 260, clientY: 360,
+    }));
+  });
+  assert.deepEqual(opened, ["voice"], "a keyboard activation still opens the assistant");
+  opened.length = 0;
+  await act(async () => {
+    voice.dispatchEvent(at("pointerdown", 260, 360));
+    voice.dispatchEvent(at("pointerup", 260, 360));
+    voice.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, clientX: 260, clientY: 360, pointerId: 7,
+    }));
+  });
+  assert.deepEqual(opened, ["voice"], "a later tap that stays on Voice opens the assistant");
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("a daily tip waits until a home press finishes", async () => {
   const dom = installDom();
   dom.window.ResizeObserver = class {
@@ -10630,6 +10677,46 @@ test("a daily tip waits through a native swipe after the browser cancels the poi
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
   assert.ok(document.querySelector("[aria-label=\"Today's Health Tip\"]"), "the tip opens once the swipe settles");
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("a daily tip stays closed during a wheel scroll and opens once scrolling settles", async () => {
+  const dom = installDom();
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) {
+      const box = target.getBoundingClientRect();
+      this.callback([{ target, contentRect: box }]);
+    }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => { root.render(<App />); });
+  const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+  await act(async () => {
+    start.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const scroller = document.querySelector("[data-app-scroll]");
+  const pulse = () => {
+    scroller.dispatchEvent(new dom.window.WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 40 }));
+    scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+  };
+  await act(async () => {
+    const pulses = setInterval(pulse, 80);
+    pulse();
+    await new Promise((resolve) => setTimeout(resolve, 640));
+    clearInterval(pulses);
+  });
+  assert.equal(document.querySelector("[aria-label=\"Today's Health Tip\"]"), null, "the tip stays closed while the wheel scroll continues");
+  assert.equal(document.querySelector("[role='dialog']"), null, "Home keeps the foreground during the wheel scroll");
+  await act(async () => {
+    scroller.dispatchEvent(new dom.window.Event("scrollend", { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.ok(document.querySelector("[aria-label=\"Today's Health Tip\"]"), "the tip opens once the wheel scroll settles");
   await act(async () => { root.unmount(); });
   dom.window.close();
 });

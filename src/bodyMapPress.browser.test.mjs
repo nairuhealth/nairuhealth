@@ -636,6 +636,24 @@ test("a real pointer press across the map breakpoint opens the system detail", {
     await new Promise((resolve) => setTimeout(resolve, 50));
     const afterSlide = await evaluate("window.__voiceOpens || 0");
     assert.equal(afterSlide, 0, "a touch that leaves Voice before release keeps the assistant closed");
+    const awayFromVoice = await evaluate(`(() => {
+      const button = document.querySelector('button[aria-label="Voice assistant"]');
+      const box = button.getBoundingClientRect();
+      const x = Math.round(box.left + box.width / 2);
+      const y = Math.max(8, Math.round(box.top - 28));
+      const hit = document.elementFromPoint(x, y);
+      const onVoice = !!(hit && hit.closest('button[aria-label="Voice assistant"]') === button);
+      return { x, y, onVoice };
+    })()`);
+    assert.equal(awayFromVoice.onVoice, false, "the away point sits off the Voice button");
+    await evaluate("window.__voiceOpens = 0");
+    await c("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: voicePoint.x, y: voicePoint.y, id: 1 }] });
+    await c("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: awayFromVoice.x, y: awayFromVoice.y, id: 1 }] });
+    await c("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: voicePoint.x, y: voicePoint.y, id: 1 }] });
+    await c("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const afterVoiceReturn = await evaluate("window.__voiceOpens || 0");
+    assert.equal(afterVoiceReturn, 0, "a touch that leaves Voice and returns before release keeps the assistant closed");
     await c("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: voicePoint.x, y: voicePoint.y, id: 1 }] });
     await c("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
     const afterTap = await waitFor(async () => evaluate("window.__voiceOpens === 1 ? 1 : null"), "voice tap");
