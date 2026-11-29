@@ -4808,6 +4808,47 @@ test("an unrelated lift over Voice keeps the successful tap", async () => {
   dom.window.close();
 });
 
+test("an unrelated lift at the same Voice point keeps the successful tap", async () => {
+  const dom = installDom();
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="home" onVoice={() => opened.push("voice")}>
+        <button type="button">Choose row</button>
+      </ScrollAndVoice>,
+    );
+  });
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  const row = [...document.querySelectorAll("button")].find((button) => button.textContent === "Choose row");
+  const box = { x: 200, y: 320, top: 320, left: 200, right: 320, bottom: 400, width: 120, height: 80, toJSON() { return this; } };
+  voice.getBoundingClientRect = () => box;
+  const point = { x: 260, y: 360 };
+  document.elementFromPoint = (x, y) => (x < 220 || y < 340 ? document.body : voice);
+  const at = (type, pointerId, place) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: place.x, clientY: place.y, pointerId, isPrimary: true, pointerType: "touch",
+  });
+  await act(async () => {
+    row.dispatchEvent(at("pointerdown", 9, { x: 20, y: 20 }));
+  });
+  await act(async () => {
+    voice.dispatchEvent(at("pointerdown", 5, point));
+    voice.dispatchEvent(at("pointerup", 5, point));
+  });
+  await act(async () => {
+    voice.dispatchEvent(at("pointerup", 9, point));
+  });
+  await act(async () => {
+    voice.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, clientX: point.x, clientY: point.y,
+    }));
+  });
+  assert.deepEqual(opened, ["voice"], "the successful click opens after an unrelated lift at the same point");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("a coincident Voice cancellation expires and a later tap at that point opens", async () => {
   const dom = installDom();
   const opened = [];
