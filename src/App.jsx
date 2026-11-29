@@ -502,8 +502,7 @@ function useCompactBodyMap() {
       const state = labelPresses.get(pressKey);
       if (!state) return;
       const releasedControl = state.clickSource || state.target;
-      const guard = labelGuards.get(pressKey);
-      if (!guard || guard.source === releasedControl) dropLabelGuard(pressKey);
+      dropLabelGuard(labelGuardKey(state.pointerId, releasedControl));
       labelPresses.delete(pressKey);
       state.unlistenScroll();
       notePointer(state, event);
@@ -619,7 +618,26 @@ function useCompactBodyMap() {
       if (key == null && !identified) return;
       clickEvent.preventDefault();
       clickEvent.stopPropagation();
-      if (key != null && !pointerPressHeld(key)) dropLabelGuard(key);
+      if (key != null) {
+        const guard = labelGuards.get(key);
+        const heldKey = guard?.pointerId == null ? "pointer" : guard.pointerId;
+        if (!pointerPressHeld(heldKey)) dropLabelGuard(key);
+      }
+    };
+    const labelGuardSlots = new WeakMap();
+    let labelGuardSlot = 1;
+    const labelGuardKey = (pointerId, control) => {
+      const pointerKey = pointerId == null ? "pointer" : String(pointerId);
+      let slot = 0;
+      if (control && typeof control.getAttribute === "function") {
+        slot = labelGuardSlots.get(control);
+        if (slot == null) {
+          slot = labelGuardSlot;
+          labelGuardSlot += 1;
+          labelGuardSlots.set(control, slot);
+        }
+      }
+      return `${pointerKey}:${slot}`;
     };
     const dropLabelGuard = (key) => {
       const guard = labelGuards.get(key);
@@ -632,12 +650,12 @@ function useCompactBodyMap() {
       labelGuardSources.delete(guard.source);
     };
     const armLabelSuppress = (source, pointerId, ttl = 0) => {
-      const key = pointerId == null ? "pointer" : pointerId;
-      dropLabelGuard(key);
       const control = source && typeof source.closest === "function"
         ? source.closest("button[data-system-key], g[data-system-key]")
         : null;
       if (!control || typeof control.addEventListener !== "function") return;
+      const key = labelGuardKey(pointerId, control);
+      dropLabelGuard(key);
       if (!labelGuardSources.has(control)) {
         control.addEventListener("click", onLabelGuardClick, true);
         labelGuardSources.add(control);
@@ -3657,10 +3675,21 @@ export function BodySystemMap({ memberId, onSystemClick }) {
     if (!svg || !interactive) return undefined;
     const presses = diagramPresses.current;
     const interruptedClicks = new Map();
+    const hitSlots = new WeakMap();
+    let hitSlot = 1;
     const interruptedKey = (state) => {
-      const pointerKey = state.pointerId == null ? "pointer" : state.pointerId;
-      const targetKey = state.hit?.getAttribute?.("data-connector-key") || state.hit?.getAttribute?.("data-marker-key") || "";
-      return `${pointerKey}:${targetKey}`;
+      const pointerKey = state.pointerId == null ? "pointer" : String(state.pointerId);
+      const hit = state.hit;
+      let slot = 0;
+      if (hit && typeof hit.getAttribute === "function") {
+        slot = hitSlots.get(hit);
+        if (slot == null) {
+          slot = hitSlot;
+          hitSlot += 1;
+          hitSlots.set(hit, slot);
+        }
+      }
+      return `${pointerKey}:${slot}`;
     };
     const guardPointer = (event) => {
       const id = event.pointerId;
@@ -3788,8 +3817,7 @@ export function BodySystemMap({ memberId, onSystemClick }) {
     const onUp = (event) => {
       const state = presses.get(pressKeyOf(event));
       if (!state) return;
-      const endPointer = event.pointerId == null ? "pointer" : String(event.pointerId);
-      [...interruptedClicks.keys()].filter((key) => key.startsWith(`${endPointer}:`)).forEach((key) => dropInterruptedClick(key));
+      dropInterruptedClick(interruptedKey(state));
       presses.delete(pressKeyOf(event));
       state.unwatch();
       state.unwatch = () => {};

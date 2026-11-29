@@ -2190,6 +2190,57 @@ test("releasing a different label keeps the interrupted label click closed", asy
   dom.window.close();
 });
 
+test("interrupting a second label keeps both interrupted clicks closed", async () => {
+  const dom = installDom();
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: 0, top: 0, left: 0, right: 480, bottom: 300, width: 480, height: 300, toJSON() { return this; },
+  });
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.tagName === "BUTTON" && this.getAttribute("data-system-key") === "vision") {
+      return { x: 220, y: 40, top: 40, left: 220, right: 300, bottom: 64, width: 80, height: 24, toJSON() { return this; } };
+    }
+    if (this.tagName === "BUTTON" && this.getAttribute("data-system-key") === "hearing") {
+      return { x: 40, y: 90, top: 90, left: 40, right: 140, bottom: 114, width: 100, height: 24, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="member" onVoice={() => {}}>
+        <BodySystemMap memberId="appa" onSystemClick={(key) => opened.push(key)} />
+      </ScrollAndVoice>,
+    );
+  });
+  const vision = document.querySelector('button[data-system-key="vision"]');
+  const hearing = document.querySelector('button[data-system-key="hearing"]');
+  const at = (type, clientX, clientY) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX, clientY, pointerId: 1, isPrimary: true,
+  });
+  const clickAt = (clientX, clientY) => new dom.window.PointerEvent("click", {
+    bubbles: true, cancelable: true, detail: 1, pointerId: 1, clientX, clientY,
+  });
+  await act(async () => {
+    vision.dispatchEvent(at("pointerdown", 250, 50));
+    dom.window.dispatchEvent(new dom.window.Event("blur"));
+    hearing.dispatchEvent(at("pointerdown", 80, 100));
+    dom.window.dispatchEvent(new dom.window.Event("blur"));
+    vision.dispatchEvent(clickAt(250, 50));
+    hearing.dispatchEvent(clickAt(80, 100));
+  });
+  assert.deepEqual(opened, [], "both interrupted clicks stay closed");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("a reused pointer's identified click opens the label without waiting", async () => {
   const dom = installDom();
   dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
@@ -2376,6 +2427,54 @@ test("a reused connector pointer keeps the interrupted click closed after the ti
     vision.dispatchEvent(identifiedClick());
   });
   assert.deepEqual(opened, ["vision"], "the new press opens the connector once after it lifts");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("a completed connector keeps an interrupted connector's click closed after the release timer", async () => {
+  const dom = installDom();
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: 0, top: 0, left: 0, right: 480, bottom: 400, width: 480, height: 400, toJSON() { return this; },
+  });
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="member" onVoice={() => {}}>
+        <BodySystemMap memberId="appa" onSystemClick={(key) => opened.push(key)} />
+      </ScrollAndVoice>,
+    );
+  });
+  const vision = document.querySelector('line[data-connector-key="vision"]');
+  const liver = document.querySelector('line[data-connector-key="liver"]');
+  useSvgCoordinates(vision.ownerSVGElement);
+  const at = (type, clientX, clientY) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX, clientY, pointerId: 1, isPrimary: true,
+  });
+  const clickAt = (clientX, clientY) => new dom.window.PointerEvent("click", {
+    bubbles: true, cancelable: true, detail: 1, pointerId: 1, clientX, clientY,
+  });
+  await act(async () => {
+    vision.dispatchEvent(at("pointerdown", 280, 39));
+    dom.window.dispatchEvent(new dom.window.Event("blur"));
+    liver.dispatchEvent(at("pointerdown", 210.3, 126.93));
+    liver.dispatchEvent(at("pointerup", 210.3, 126.93));
+  });
+  assert.deepEqual(opened, ["liver"], "the completed connector opens once");
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  await act(async () => {
+    vision.dispatchEvent(clickAt(280, 39));
+  });
+  assert.deepEqual(opened, ["liver"], "the interrupted connector stays closed after the release timer");
 
   await act(async () => { root.unmount(); });
   dom.window.close();
