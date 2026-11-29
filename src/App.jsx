@@ -440,7 +440,7 @@ function useCompactBodyMap() {
           const next = live != null ? live : queued;
           if (next == null || next === compactRef.current) {
             releaseSettling.current = false;
-            pendingFocusScroll.current = false;
+            if (next == null || next === committedCompact.current) pendingFocusScroll.current = false;
             return;
           }
           commitCompact(next);
@@ -763,7 +763,7 @@ function useCompactBodyMap() {
         pendingCompact.current = null;
         setHeldCompact(null);
         if (next == null || next === compactRef.current) {
-          pendingFocusScroll.current = false;
+          if (next == null || next === committedCompact.current) pendingFocusScroll.current = false;
           return;
         }
         releaseSettling.current = true;
