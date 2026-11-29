@@ -404,9 +404,14 @@ function useCompactBodyMap() {
     let pressScrolledAway = false;
     const onPressesEnded = (scrolled) => {
       if (scrolled) pressScrolledAway = true;
+      if (keyboardActivationHeld()) {
+        if (scrolled || pressScrolledAway) pendingFocusScroll.current = true;
+        pressScrolledAway = false;
+        return;
+      }
       releaseSettling.current = true;
       afterActivation(() => {
-        if (scrollerPresses.size > 0) {
+        if (scrollerPresses.size > 0 || keyboardActivationHeld()) {
           releaseSettling.current = false;
           return;
         }
@@ -418,7 +423,7 @@ function useCompactBodyMap() {
         pressScrolledAway = false;
         pendingFocusScroll.current = !!scrolledAway;
         queueMicrotask(() => {
-          if (scrollerPresses.size > 0) {
+          if (scrollerPresses.size > 0 || keyboardActivationHeld()) {
             releaseSettling.current = false;
             return;
           }
@@ -845,6 +850,10 @@ function useCompactBodyMap() {
     if (heldCompact != null) return;
     const liveWidth = svgRef.current?.getBoundingClientRect().width ?? 0;
     const live = liveWidth > 0 ? liveWidth < 400 : pendingCompact.current;
+    if (releaseSettling.current && keyboardActivationHeld()) {
+      if (pendingCompact.current == null && live != null) pendingCompact.current = live;
+      return;
+    }
     if (releaseSettling.current && live != null && live !== compactRef.current) {
       pendingCompact.current = null;
       const map = svgRef.current?.parentElement;
