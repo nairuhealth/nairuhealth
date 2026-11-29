@@ -8475,24 +8475,28 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       const dy = entry.y - event.clientY;
       return dx * dx + dy * dy;
     };
-    const matchedSuccessKey = () => {
+    const clickIsExact = (entry) => entry?.x === event.clientX && entry?.y === event.clientY;
+    const matchedSuccessKey = ({ onButton = false } = {}) => {
       let successKey = null;
-      let best = Infinity;
-      for (const [key, entry] of voiceSuccessRef.current) {
-        if (!successLive(entry)) continue;
-        if (!pointsMatch(entry.x, entry.y, event.clientX, event.clientY)) continue;
+      let bestExact = false;
+      let bestDist = Infinity;
+      let ranked = false;
+      const consider = (key, entry) => {
+        if (!successLive(entry)) return;
+        if (onButton && entry.offButton) return;
+        if (!pointsMatch(entry.x, entry.y, event.clientX, event.clientY)) return;
+        const exact = clickIsExact(entry);
         const dist = releaseDistance(entry);
-        if (dist < best) {
-          best = dist;
+        if (!ranked || (exact && !bestExact) || (exact === bestExact && dist < bestDist)) {
+          ranked = true;
           successKey = key;
-        } else if (dist === best && key !== successKey) successKey = null;
-      }
+          bestExact = exact;
+          bestDist = dist;
+        } else if (exact === bestExact && dist === bestDist && key !== successKey) successKey = null;
+      };
+      for (const [key, entry] of voiceSuccessRef.current) consider(key, entry);
       const recorded = latestVoiceReleaseRef.current;
-      if (recorded && successLive(recorded) && pointsMatch(recorded.x, recorded.y, event.clientX, event.clientY)) {
-        const dist = releaseDistance(recorded);
-        if (dist < best) successKey = recorded.key;
-        else if (dist === best && recorded.key !== successKey) successKey = null;
-      }
+      if (recorded) consider(recorded.key, recorded);
       return successKey;
     };
     const acceptMatchedSuccess = (successKey) => {
@@ -8587,17 +8591,11 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
           const dy = py - Math.trunc(event.clientY);
           return dx * dx + dy * dy;
         };
-        let successKey = null;
-        let successDist = Infinity;
-        for (const [key, entry] of voiceSuccessRef.current) {
-          if (!successLive(entry) || entry.offButton) continue;
-          if (!pointsMatch(entry.x, entry.y, event.clientX, event.clientY)) continue;
-          const dist = distanceTo(entry);
-          if (dist < successDist) {
-            successDist = dist;
-            successKey = key;
-          }
-        }
+        const successKey = matchedSuccessKey({ onButton: true });
+        const chosenSuccess = successKey == null
+          ? null
+          : (voiceSuccessRef.current.get(successKey) ?? (latestVoiceReleaseRef.current?.key === successKey ? latestVoiceReleaseRef.current : null));
+        const successDist = chosenSuccess == null ? Infinity : distanceTo(chosenSuccess);
         if (successKey != null && liveCancellationMatches()) {
           if (successOutlastsCancellation(successKey)) return acceptMatchedSuccess(successKey);
           return keepExactCancellation();
