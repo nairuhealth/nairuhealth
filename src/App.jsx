@@ -310,6 +310,13 @@ function releaseGestureScrollWatch() {
   gestureScrollUnwatch = null;
 }
 
+function endGestureTracking() {
+  if (wheelScrollActive) return;
+  releaseGestureScrollWatch();
+  gestureScrollOrigin = null;
+  gestureScrollMovedFlag = false;
+}
+
 function noteGestureOrigin(scroller) {
   if (!scroller) return;
   releaseGestureScrollWatch();
@@ -1181,9 +1188,7 @@ function useCompactBodyMap() {
       afterActivation(() => {
         if (keyboardActivationHeld() || scrollerPresses.size > 0 || !svg.isConnected) return;
         if (releaseKeepsOffsetNow(pendingFocusScroll.current)) pendingFocusScroll.current = true;
-        releaseGestureScrollWatch();
-        gestureScrollOrigin = null;
-        gestureScrollMovedFlag = false;
+        endGestureTracking();
         const widthNow = svg.getBoundingClientRect().width;
         const live = widthNow > 0 ? widthNow < 400 : null;
         const queued = pendingCompact.current;
@@ -9294,11 +9299,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       }
       releaseNativeRevealRetry();
       cancelDeferredRevealWatch();
-      if (!keyboardActivationHeld()) {
-        releaseGestureScrollWatch();
-        gestureScrollOrigin = null;
-        gestureScrollMovedFlag = false;
-      }
+      if (!keyboardActivationHeld()) endGestureTracking();
       const rect = scroller.getBoundingClientRect();
       const height = availableScrollportHeight(scroller, rect);
       const live = {

@@ -368,13 +368,13 @@ test("the first diagram pointer's click stays closed after another pointer relea
   });
   await act(async () => {
     cardio.dispatchEvent(at("pointerdown", 1, 244, 100.5));
-    dom.window.dispatchEvent(at("pointermove", 20, 20));
-    dom.window.dispatchEvent(at("pointerup", 1, 20, 20));
+    dom.window.dispatchEvent(at("pointermove", 1, 20, 20));
+    dom.window.dispatchEvent(at("pointerup", 1, 244, 100.5));
     cardio.dispatchEvent(at("pointerdown", 2, 244, 100.5));
     cardio.dispatchEvent(at("pointerup", 2, 244, 100.5));
     cardio.dispatchEvent(click(1));
   });
-  assert.deepEqual(opened, ["cardio"], "the cancelled pointer's click stays closed after the other pointer opens Cardio");
+  assert.deepEqual(opened, ["cardio"], "the first pointer's move keeps its click closed when it releases back on the connector");
 
   opened.length = 0;
   await act(async () => {
@@ -389,7 +389,7 @@ test("the first diagram pointer's click stays closed after another pointer relea
   opened.length = 0;
   await act(async () => {
     cardio.dispatchEvent(at("pointerdown", 1, 244, 100.5));
-    dom.window.dispatchEvent(at("pointermove", 20, 20));
+    dom.window.dispatchEvent(at("pointermove", 1, 20, 20));
     dom.window.dispatchEvent(at("pointerup", 1, 20, 20));
     cardio.dispatchEvent(at("pointerdown", 2, 244, 100.5));
     cardio.dispatchEvent(at("pointerup", 2, 244, 100.5));
@@ -413,7 +413,7 @@ test("the first diagram pointer's click stays closed after another pointer relea
   });
   await act(async () => {
     cardio.dispatchEvent(at("pointerdown", 1, 244, 100.5));
-    dom.window.dispatchEvent(at("pointermove", 20, 20));
+    dom.window.dispatchEvent(at("pointermove", 1, 20, 20));
     dom.window.dispatchEvent(at("pointerup", 1, 20, 20));
     cardio.dispatchEvent(at("pointerdown", 2, 244, 100.5));
     cardio.dispatchEvent(at("pointerup", 2, 244, 100.5));
@@ -9560,6 +9560,87 @@ test("a keyboard-only Space press reveals the replacement button after a scrolle
   assert.ok(scroller.scrollTop > 80, "releasing Space reveals the replacement Vision button");
   await act(async () => { root.unmount(); });
   dom.window.close();
+});
+
+test("a wheel that moves after Space releases keeps the final offset", async () => {
+  const dom = installDom();
+  let width = 480;
+  const observers = [];
+  const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: 0, top: 0, left: 0, right: width, bottom: 300, width, height: 300, toJSON() { return this; },
+  });
+  dom.window.ResizeObserver = class {
+    constructor(callback) {
+      this.callback = callback;
+      observers.push(this);
+    }
+    observe(target) {
+      this.target = target;
+      this.callback([{ target, contentRect: target.getBoundingClientRect() }]);
+    }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.hasAttribute("data-app-scroll")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: 200, width: 320, height: 200, toJSON() { return this; } };
+    }
+    if (this.tagName === "BUTTON" && this.getAttribute("data-system-key") && !this.closest("svg")) {
+      const scroller = this.closest("[data-app-scroll]");
+      const top = 420 - (scroller?.scrollTop || 0);
+      return { x: 20, y: top, top, left: 20, right: 200, bottom: top + 40, width: 180, height: 40, toJSON() { return this; } };
+    }
+    return { x: 16, y: 16, top: 16, left: 16, right: 120, bottom: 48, width: 104, height: 32, toJSON() { return this; } };
+  };
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  const click = (el) => el.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  try {
+    await act(async () => { root.render(<App />); });
+    const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+    await act(async () => { click(start); });
+    const appa = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Appa"));
+    await act(async () => { click(appa); });
+    const scroller = document.querySelector("[data-app-scroll]");
+    const vision = document.querySelector('svg button[data-system-key="vision"]');
+    assert.ok(vision, "the wide map shows the Vision button");
+    const svg = vision.closest("svg");
+    const notify = () => {
+      observers.forEach((observer) => observer.callback([{ target: observer.target, contentRect: observer.target.getBoundingClientRect() }]));
+    };
+    const wheel = () => scroller.dispatchEvent(new dom.window.WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 40 }));
+    await act(async () => { vision.focus(); });
+    scroller.scrollTop = 0;
+    await act(async () => {
+      wheel();
+      vision.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: " ", bubbles: true }));
+      width = 320;
+      notify();
+    });
+    assert.equal(svg.contains(vision), true, "Space keeps the wide Vision button while the wheel is turning");
+    await act(async () => {
+      vision.dispatchEvent(new dom.window.KeyboardEvent("keyup", { key: " ", bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const listVision = [...document.querySelectorAll("button")].find((button) => button.getAttribute("data-system-key") === "vision" && !button.closest("svg"));
+    assert.ok(listVision, "releasing Space shows Vision in the compact list");
+    assert.equal(document.activeElement, listVision, "releasing Space moves the keyboard to the replacement Vision button");
+    assert.equal(scroller.scrollTop, 0, "releasing Space leaves the page still while the wheel is turning");
+    await act(async () => {
+      scroller.scrollTop = 80;
+      scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+      scroller.dispatchEvent(new dom.window.Event("scrollend", { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    assert.equal(document.activeElement, listVision, "the settled wheel leaves the keyboard on the replacement Vision button");
+    assert.equal(scroller.scrollTop, 80, "the wheel that moves after Space releases keeps that offset");
+    await act(async () => { root.unmount(); });
+  } finally {
+    dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
+    delete dom.window.SVGElement.prototype.getBoundingClientRect;
+    dom.window.close();
+  }
 });
 
 test("Space after pointerup keeps the scrolled page when the breakpoint settles", async () => {
