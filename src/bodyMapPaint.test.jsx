@@ -4914,6 +4914,43 @@ test("an unrelated pointerup keeps the successful Voice tap", async () => {
   await run(true);
 });
 
+test("a delayed Voice click stays open after another pointer presses", async () => {
+  const dom = installDom();
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="home" onVoice={() => opened.push("voice")}>
+        <button type="button">Choose row</button>
+      </ScrollAndVoice>,
+    );
+  });
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  const row = [...document.querySelectorAll("button")].find((button) => button.textContent === "Choose row");
+  const box = { x: 200, y: 320, top: 320, left: 200, right: 360, bottom: 400, width: 160, height: 80, toJSON() { return this; } };
+  voice.getBoundingClientRect = () => box;
+  document.elementFromPoint = (x, y) => (x >= 200 && x <= 360 && y >= 320 && y <= 400 ? voice : document.body);
+  const at = (type, pointerId, x, y) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: x, clientY: y, pointerId, isPrimary: true, pointerType: "touch",
+  });
+  await act(async () => {
+    voice.dispatchEvent(at("pointerdown", 5, 260, 360));
+    voice.dispatchEvent(at("pointerup", 5, 260, 360));
+  });
+  await act(async () => {
+    row.dispatchEvent(at("pointerdown", 9, 20, 20));
+  });
+  await act(async () => {
+    voice.dispatchEvent(new dom.window.PointerEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, pointerId: 5, clientX: 260, clientY: 360, pointerType: "touch",
+    }));
+  });
+  assert.deepEqual(opened, ["voice"], "the successful pointer's delayed click opens the assistant");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("coincident Voice releases stay closed until the successful pointer's click", async () => {
   const point = { x: 260, y: 360 };
   const run = async (successReleasesFirst, successClickFirst) => {
