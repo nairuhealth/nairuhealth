@@ -7775,7 +7775,7 @@ function MedsScreen() {
 /* ---------------------------------------------------------------
    VOICE MODAL
 ----------------------------------------------------------------*/
-function VoiceModal({ onClose, returnFocus }) {
+export function VoiceModal({ onClose, returnFocus }) {
   const [phase, setPhase] = useState("listening"); // listening | result | popup
   const [example] = useState(() => {
     const r = Math.random();
@@ -7812,6 +7812,21 @@ function VoiceModal({ onClose, returnFocus }) {
           aria-label="Voice result"
           onKeyDown={scrollRegionKeyDown}
         >
+        <p
+          role="status"
+          aria-live="polite"
+          style={{ position: "absolute", width: 1, height: 1, padding: 0, margin: -1, overflow: "hidden", clip: "rect(0, 0, 0, 0)", whiteSpace: "nowrap", border: 0 }}
+        >
+          {phase === "listening"
+            ? "Listening"
+            : phase === "popup"
+              ? "Blood test reminder. It's Oct 15 — time to get your blood tests done."
+              : example === "chart"
+                ? "Voice result ready. Fasting blood sugar is trending upward."
+                : example === "chat"
+                  ? "Voice result ready. Pulled from your chat with Dr. Mishra."
+                  : "Voice result ready. Reminder set for Oct 15."}
+        </p>
         <div className="w-9 h-1 rounded-full mx-auto mb-4" style={{ background: C.borderSoft }} />
         {phase === "listening" ? (
           <div className="flex flex-col items-center gap-4 py-6">
@@ -8446,7 +8461,17 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
         return decide(true);
       }
       if (success && !successLive(success)) retireVoiceSuccess(id);
-      if (matchedSuccess || latestSuccess) {
+      const exactSuccessPoint = (entry) => entry?.x === event.clientX && entry?.y === event.clientY;
+      const competingCancellation = () => {
+        for (const [, entry] of cancelled) {
+          if (entry.released !== true || !entry.pendingClick) continue;
+          if (Number.isFinite(entry.expiresAt) && entry.expiresAt <= Date.now()) continue;
+          if (pointsMatch(entry.x, entry.y, event.clientX, event.clientY)) return true;
+        }
+        return false;
+      };
+      const approximateSuccess = (matchedSuccess && !exactSuccessPoint(success)) || (latestSuccess && !exactSuccessPoint(recorded));
+      if ((matchedSuccess || latestSuccess) && !(approximateSuccess && competingCancellation())) {
         retireVoiceSuccess(id);
         return decide(false);
       }
