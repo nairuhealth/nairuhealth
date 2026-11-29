@@ -505,10 +505,11 @@ function releaseCancelledContacts() {
   if (nativeTouchContacts.size > 0) return;
   nativeScrollGesture = false;
   clearScrollTakeover();
+  const gestureMoved = gestureScrollMoved();
   if (endingCancelledSwipe && keyboardActivationHeld() && scrollerPresses.size === 0 && !wheelScrollActive && scrollTakeovers === 0) {
     retireCompletedSwipeOffset();
   }
-  releaseNativeScrollHold();
+  releaseNativeScrollHold(gestureMoved);
   releaseGestureTrackingIfIdle();
   if (!gestureHoldRemains()) clearReleaseKeepsOffset();
 }

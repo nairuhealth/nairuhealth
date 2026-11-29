@@ -10477,6 +10477,80 @@ test("a focus reveal queued before a touch moves stays at the swipe offset when 
   }
 });
 
+test("a focus reveal queued before a cancelled touch stays at the swipe offset when the contact fallback settles while Space is held", async () => {
+  const dom = installDom();
+  const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: 0, top: 0, left: 0, right: 320, bottom: 300, width: 320, height: 300, toJSON() { return this; },
+  });
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.hasAttribute("data-app-scroll")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: 300, width: 320, height: 300, toJSON() { return this; } };
+    }
+    if (this.tagName === "BUTTON" && this.getAttribute("data-system-key") && !this.closest("svg")) {
+      return { x: 20, y: 500, top: 500, left: 20, right: 200, bottom: 540, width: 180, height: 40, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  const at = (type) => new dom.window.PointerEvent(type, { bubbles: true, button: 0, pointerId: 4, isPrimary: true, pointerType: "touch" });
+  const click = (el) => el.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  const touch = (type, touches, changed = touches) => {
+    const event = new dom.window.Event(type, { bubbles: true });
+    Object.defineProperty(event, "touches", { value: touches });
+    Object.defineProperty(event, "changedTouches", { value: changed });
+    return event;
+  };
+  try {
+    await act(async () => { root.render(<App />); });
+    const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+    await act(async () => { click(start); });
+    const appa = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Appa"));
+    await act(async () => { click(appa); });
+    const scroller = document.querySelector("[data-app-scroll]");
+    const vision = [...document.querySelectorAll("button")].find((button) => button.getAttribute("data-system-key") === "vision" && !button.closest("svg"));
+    assert.ok(vision, "Vision is on the member page");
+    await act(async () => {
+      vision.focus();
+      click(vision);
+    });
+    assert.ok(document.querySelector("[role='dialog']"), "the system detail opens");
+    scroller.scrollTop = 0;
+    await act(async () => {
+      scroller.dispatchEvent(at("pointerdown"));
+      scroller.dispatchEvent(touch("touchstart", [{ identifier: 4 }]));
+      document.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    assert.equal(document.querySelector("[role='dialog']"), null, "Escape closes the detail while the finger is down");
+    assert.equal(scroller.scrollTop, 0, "the opener reveal waits before the touch moves");
+    await act(async () => {
+      vision.focus();
+      vision.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: " ", bubbles: true }));
+      scroller.dispatchEvent(at("pointercancel"));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      scroller.scrollTop = 80;
+      scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+      scroller.dispatchEvent(touch("touchcancel", [], [{ identifier: 4 }]));
+      scroller.dispatchEvent(new dom.window.Event("scrollend", { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 850));
+    });
+    assert.equal(document.activeElement, vision, "Space keeps the keyboard on the opener");
+    assert.equal(scroller.scrollTop, 80, "the queued opener reveal stays at the swipe offset while Space is held");
+    await act(async () => { root.unmount(); });
+  } finally {
+    dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
+    delete dom.window.SVGElement.prototype.getBoundingClientRect;
+    dom.window.close();
+  }
+});
+
 test("a touch that finishes while Space is held lets the later Space release reveal the replacement", async () => {
   const dom = installDom();
   let width = 480;
