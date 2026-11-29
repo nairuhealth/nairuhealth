@@ -263,8 +263,82 @@ function clearPendingVoiceSuccesses() {
   pendingVoiceSuccessEnded.forEach((notify) => notify());
 }
 
+const nativeScrollers = new Set();
+const nativeScrollEnded = new Set();
+const nativeScrollTimers = new Map();
+const scrollTakeoverTimers = new Set();
+let scrollTakeovers = 0;
+let nativeScrollGesture = false;
+
+function appScrollerOf(target) {
+  if (!target || typeof target.hasAttribute !== "function") return null;
+  if (target.hasAttribute("data-app-scroll")) return target;
+  return typeof target.closest === "function" ? target.closest("[data-app-scroll]") : null;
+}
+
+function nativeScrollHeld() {
+  return nativeScrollers.size > 0 || scrollTakeovers > 0;
+}
+
+function releaseNativeScrollHold() {
+  if (nativeScrollers.size > 0 || scrollTakeovers > 0) return;
+  nativeScrollEnded.forEach((notify) => notify());
+}
+
+function settleNativeScroller(scroller) {
+  const timer = nativeScrollTimers.get(scroller);
+  if (timer) clearTimeout(timer);
+  nativeScrollTimers.delete(scroller);
+  nativeScrollers.delete(scroller);
+  if (nativeScrollers.size === 0) nativeScrollGesture = false;
+  releaseNativeScrollHold();
+}
+
+function noteNativeScroll(target) {
+  if (!nativeScrollGesture) return;
+  const scroller = appScrollerOf(target);
+  if (!scroller) return;
+  if (scrollTakeovers > 0) {
+    scrollTakeovers = 0;
+    scrollTakeoverTimers.forEach((timer) => clearTimeout(timer));
+    scrollTakeoverTimers.clear();
+  }
+  nativeScrollers.add(scroller);
+  const timer = nativeScrollTimers.get(scroller);
+  if (timer) clearTimeout(timer);
+  nativeScrollTimers.set(scroller, setTimeout(() => settleNativeScroller(scroller), 120));
+}
+
+function noteNativeScrollEnd(target) {
+  const scroller = appScrollerOf(target);
+  if (!scroller || !nativeScrollers.has(scroller)) return;
+  settleNativeScroller(scroller);
+}
+
+function beginScrollTakeover() {
+  nativeScrollGesture = true;
+  scrollTakeovers += 1;
+  const timer = setTimeout(() => {
+    scrollTakeoverTimers.delete(timer);
+    scrollTakeovers = Math.max(0, scrollTakeovers - 1);
+    if (nativeScrollers.size === 0) nativeScrollGesture = false;
+    releaseNativeScrollHold();
+  }, 100);
+  scrollTakeoverTimers.add(timer);
+}
+
+function clearNativeScrollHold() {
+  nativeScrollers.clear();
+  nativeScrollTimers.forEach((timer) => clearTimeout(timer));
+  nativeScrollTimers.clear();
+  scrollTakeoverTimers.forEach((timer) => clearTimeout(timer));
+  scrollTakeoverTimers.clear();
+  scrollTakeovers = 0;
+  nativeScrollGesture = false;
+}
+
 function timedSheetHeld() {
-  return scrollerPressHeld() || keyboardActivationHeld() || homeEditorFocused() || voiceSuccessAwaiting();
+  return scrollerPressHeld() || keyboardActivationHeld() || homeEditorFocused() || voiceSuccessAwaiting() || nativeScrollHeld();
 }
 
 function subscribeTimedSheetRetry(retry) {
@@ -272,6 +346,7 @@ function subscribeTimedSheetRetry(retry) {
   scrollerPressEnded.add(afterRelease);
   keyboardActivationEnded.add(afterRelease);
   pendingVoiceSuccessEnded.add(afterRelease);
+  nativeScrollEnded.add(afterRelease);
   const onFocus = () => afterActivation(retry);
   document.addEventListener("focusout", onFocus);
   document.addEventListener("focusin", onFocus);
@@ -279,6 +354,7 @@ function subscribeTimedSheetRetry(retry) {
     scrollerPressEnded.delete(afterRelease);
     keyboardActivationEnded.delete(afterRelease);
     pendingVoiceSuccessEnded.delete(afterRelease);
+    nativeScrollEnded.delete(afterRelease);
     document.removeEventListener("focusout", onFocus);
     document.removeEventListener("focusin", onFocus);
   };
@@ -8462,15 +8538,18 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       }
       if (success && !successLive(success)) retireVoiceSuccess(id);
       const exactSuccessPoint = (entry) => entry?.x === event.clientX && entry?.y === event.clientY;
+      const browserTruncatedSuccess = (entry) => Number.isFinite(entry?.x) && Number.isFinite(entry?.y) && event.clientX === Math.trunc(entry.x) && event.clientY === Math.trunc(entry.y);
+      const ownPixel = (entry) => exactSuccessPoint(entry) || browserTruncatedSuccess(entry);
       const competingCancellation = () => {
-        for (const [, entry] of cancelled) {
+        for (const [key, entry] of cancelled) {
+          if (key === id) continue;
           if (entry.released !== true || !entry.pendingClick) continue;
           if (Number.isFinite(entry.expiresAt) && entry.expiresAt <= Date.now()) continue;
           if (pointsMatch(entry.x, entry.y, event.clientX, event.clientY)) return true;
         }
         return false;
       };
-      const approximateSuccess = (matchedSuccess && !exactSuccessPoint(success)) || (latestSuccess && !exactSuccessPoint(recorded));
+      const approximateSuccess = (matchedSuccess && !ownPixel(success)) || (latestSuccess && !ownPixel(recorded));
       if ((matchedSuccess || latestSuccess) && !(approximateSuccess && competingCancellation())) {
         retireVoiceSuccess(id);
         return decide(false);
@@ -8526,13 +8605,20 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
         if (!pointsMatch(entry.x, entry.y, event.clientX, event.clientY)) return;
         const exact = clickIsExact(entry);
         const dist = releaseDistance(entry);
-        if (!ranked || (exact && !bestExact) || (exact === bestExact && dist < bestDist)) {
+        const distancesTie = (left, right) => {
+          if (left === right) return true;
+          if (!Number.isFinite(left) || !Number.isFinite(right)) return false;
+          const scale = Math.max(1, Math.abs(left), Math.abs(right));
+          return Math.abs(left - right) <= scale * 1e-9;
+        };
+        const closer = exact === bestExact && dist < bestDist && !distancesTie(dist, bestDist);
+        if (!ranked || (exact && !bestExact) || closer) {
           ranked = true;
           tied = false;
           successKey = key;
           bestExact = exact;
           bestDist = dist;
-        } else if (exact === bestExact && dist === bestDist) {
+        } else if (exact === bestExact && distancesTie(dist, bestDist)) {
           tied = true;
           successKey = null;
         }
@@ -8828,6 +8914,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       const lastPointer = scrollerPresses.size === 1;
       const offsetsMoved = lastPointer && (scroller.scrollTop !== pressOriginTop || scroller.scrollLeft !== pressOriginLeft);
       const scrolledAway = pressScrolled || offsetsMoved;
+      if (event.type === "pointercancel") beginScrollTakeover();
       scrollerPresses.delete(key);
       pointerHeld.current = scrollerPresses.size > 0;
       if (pointerHeld.current) return;
@@ -8993,6 +9080,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       releasePressRef.current = () => {};
       scrollerPresses.clear();
       pointerHeld.current = false;
+      clearNativeScrollHold();
       window.removeEventListener("blur", onBlur);
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("pointerdown", onOutsidePointerDown, true);
@@ -9167,16 +9255,23 @@ export default function App() {
     const onVisibility = () => {
       if (document.visibilityState === "hidden") cancelKeyboardActivations();
     };
+    const onScroll = (event) => noteNativeScroll(event.target);
+    const onScrollEnd = (event) => noteNativeScrollEnd(event.target);
     document.addEventListener("keydown", onKeyDown);
     document.addEventListener("keyup", onKeyUp);
     window.addEventListener("blur", onBlur);
     document.addEventListener("visibilitychange", onVisibility);
+    document.addEventListener("scroll", onScroll, true);
+    document.addEventListener("scrollend", onScrollEnd, true);
     return () => {
       document.removeEventListener("keydown", onKeyDown);
       document.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
       document.removeEventListener("visibilitychange", onVisibility);
+      document.removeEventListener("scroll", onScroll, true);
+      document.removeEventListener("scrollend", onScrollEnd, true);
       keyboardActivations.clear();
+      clearNativeScrollHold();
     };
   }, []);
 

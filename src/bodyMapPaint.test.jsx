@@ -6721,6 +6721,102 @@ test("an anonymous Voice click that matches two successes equally leaves both re
   await run(false);
 });
 
+test("an identified Voice click at its truncated pixel opens beside another pointer's cancellation", async () => {
+  const successAt = { x: 260.6, y: 360.6 };
+  const cancelledAt = { x: 260, y: 360 };
+  const dom = installDom();
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="home" onVoice={() => opened.push("voice")}>
+        <button type="button">Choose row</button>
+      </ScrollAndVoice>,
+    );
+  });
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  const box = { x: 200, y: 320, top: 320, left: 200, right: 360, bottom: 400, width: 160, height: 80, toJSON() { return this; } };
+  voice.getBoundingClientRect = () => box;
+  document.elementFromPoint = () => voice;
+  const at = (type, pointerId, point) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: point.x, clientY: point.y, pointerId, isPrimary: true, pointerType: "touch",
+  });
+  await act(async () => {
+    voice.dispatchEvent(at("pointerdown", 4, cancelledAt));
+    dom.window.dispatchEvent(new dom.window.Event("blur"));
+    voice.dispatchEvent(at("pointerup", 4, cancelledAt));
+    voice.dispatchEvent(at("pointerdown", 5, successAt));
+    voice.dispatchEvent(at("pointerup", 5, successAt));
+  });
+  await act(async () => {
+    voice.dispatchEvent(new dom.window.PointerEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, pointerId: 5, clientX: cancelledAt.x, clientY: cancelledAt.y, pointerType: "touch",
+    }));
+  });
+  assert.deepEqual(opened, ["voice"], "the successful pointer's truncated click opens the assistant");
+  await act(async () => {
+    voice.dispatchEvent(new dom.window.PointerEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, pointerId: 4, clientX: cancelledAt.x, clientY: cancelledAt.y, pointerType: "touch",
+    }));
+  });
+  assert.deepEqual(opened, ["voice"], "the cancelled pointer's exact click stays closed");
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("an anonymous Voice click equidistant from two fractional successes leaves both releases", async () => {
+  const older = { x: 270.3, y: 360.4 };
+  const newer = { x: 270.5, y: 360 };
+  const click = { x: 270, y: 360 };
+  const run = async (olderClickFirst) => {
+    const dom = installDom();
+    const opened = [];
+    const root = createRoot(document.getElementById("root"));
+    await act(async () => {
+      root.render(
+        <ScrollAndVoice scrollKey="home" onVoice={() => opened.push("voice")}>
+          <button type="button">Choose row</button>
+        </ScrollAndVoice>,
+      );
+    });
+    const voice = document.querySelector('button[aria-label="Voice assistant"]');
+    const box = { x: 200, y: 320, top: 320, left: 200, right: 360, bottom: 400, width: 160, height: 80, toJSON() { return this; } };
+    voice.getBoundingClientRect = () => box;
+    document.elementFromPoint = () => voice;
+    const at = (type, pointerId, point) => new dom.window.PointerEvent(type, {
+      bubbles: true, button: 0, clientX: point.x, clientY: point.y, pointerId, isPrimary: true, pointerType: "touch",
+    });
+    const anonymousClick = () => new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, clientX: click.x, clientY: click.y,
+    });
+    const identifiedClick = (pointerId) => new dom.window.PointerEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, pointerId, clientX: click.x, clientY: click.y, pointerType: "touch",
+    });
+    await act(async () => {
+      voice.dispatchEvent(at("pointerdown", 4, older));
+      voice.dispatchEvent(at("pointerup", 4, older));
+      voice.dispatchEvent(at("pointerdown", 5, newer));
+      voice.dispatchEvent(at("pointerup", 5, newer));
+      voice.dispatchEvent(anonymousClick());
+    });
+    assert.deepEqual(opened, [], "the anonymous click stays closed while both fractional successes match equally");
+    const first = olderClickFirst ? 4 : 5;
+    const second = olderClickFirst ? 5 : 4;
+    await act(async () => {
+      voice.dispatchEvent(identifiedClick(first));
+    });
+    assert.deepEqual(opened, ["voice"], "the first pointer's own click opens the assistant");
+    await act(async () => {
+      voice.dispatchEvent(identifiedClick(second));
+    });
+    assert.deepEqual(opened, ["voice", "voice"], "the other pointer's own click opens the assistant");
+    await act(async () => { root.unmount(); });
+    dom.window.close();
+  };
+  await run(true);
+  await run(false);
+});
+
 test("an identified in-between Voice click leaves both exact clicks", async () => {
   const successAt = { x: 260.6, y: 360.6 };
   const cancelledAt = { x: 260, y: 360 };
@@ -10375,6 +10471,47 @@ test("a daily tip waits until a home press finishes", async () => {
   assert.ok(memberHeading, "the home press opens Appa");
   assert.equal(document.querySelector("[aria-label=\"Today's Health Tip\"]"), null, "the tip does not replace the member the press opened");
 
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("a daily tip waits through a native swipe after the browser cancels the pointer", async () => {
+  const dom = installDom();
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) {
+      const box = target.getBoundingClientRect();
+      this.callback([{ target, contentRect: box }]);
+    }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => { root.render(<App />); });
+  const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+  await act(async () => {
+    start.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const scroller = document.querySelector("[data-app-scroll]");
+  const at = (type) => new dom.window.PointerEvent(type, { bubbles: true, button: 0, pointerId: 3, isPrimary: true, pointerType: "touch" });
+  await act(async () => {
+    scroller.dispatchEvent(at("pointerdown"));
+    await new Promise((resolve) => setTimeout(resolve, 700));
+  });
+  assert.equal(document.querySelector("[aria-label=\"Today's Health Tip\"]"), null, "the tip stays closed while the swipe is held");
+  await act(async () => {
+    scroller.dispatchEvent(at("pointercancel"));
+    scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.equal(document.querySelector("[aria-label=\"Today's Health Tip\"]"), null, "the tip stays closed while the native swipe is scrolling");
+  assert.equal(document.querySelector("[role='dialog']"), null, "Home keeps the foreground during the swipe");
+  await act(async () => {
+    scroller.dispatchEvent(new dom.window.Event("scrollend", { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.ok(document.querySelector("[aria-label=\"Today's Health Tip\"]"), "the tip opens once the swipe settles");
   await act(async () => { root.unmount(); });
   dom.window.close();
 });
