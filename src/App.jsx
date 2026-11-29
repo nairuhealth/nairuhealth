@@ -414,13 +414,16 @@ function useCompactBodyMap() {
         releaseMarker(previous);
         labelPresses.delete(pressKey);
         armLabelSuppress(source, previous.pointerId);
-      } else if (event.pointerId == null) dropLabelGuard("pointer");
-      else dropLabelGuard(event.pointerId);
+      }
       if (event.button !== 0 || event.isPrimary === false) return;
       if (!Number.isFinite(event.clientX) || !Number.isFinite(event.clientY)) return;
       const direct = activationTarget(event);
       const target = direct || labelAt(event.clientX, event.clientY);
       if (!target) return;
+      if (!previous) {
+        const stale = labelGuards.get(pressKey);
+        if (stale) armLabelSuppress(stale.source, stale.pointerId, 0);
+      }
       const box = target.getBoundingClientRect();
       const scroller = target.closest("[data-app-scroll]");
       const state = {
@@ -494,6 +497,7 @@ function useCompactBodyMap() {
       const covered = controlIsInert(state.target) || releaseCoveredByLayer(state.target.ownerDocument, event);
       const cancelled = event.type === "pointercancel" || event.button !== 0 || event.isPrimary === false || state.leftLabel;
       if (state.cancelled || cancelled || scrolled || covered) {
+        if (completedLabel && completedLabel.pointerId === state.pointerId) completedLabel = null;
         if (state.cancelled) armLabelSuppress(state.clickSource || state.target, state.pointerId);
         else if (state.leftLabel || scrolled || covered) {
           const suppressPointerClick = (clickEvent) => {
@@ -512,6 +516,8 @@ function useCompactBodyMap() {
       }
       const view = state.target.ownerDocument?.defaultView;
       const schedule = view?.setTimeout ? view.setTimeout.bind(view) : setTimeout;
+      const finishedSource = state.clickSource || state.target;
+      completedLabel = { source: finishedSource, pointerId: state.pointerId };
       const liveWidth = svg.getBoundingClientRect().width;
       const shiftNow = boxShift(state);
       const lostPress = !state.departed && shiftNow > 0 && paintedLabelMissed(state);
@@ -534,18 +540,36 @@ function useCompactBodyMap() {
       }
       schedule(() => {
         drop();
-        if (!state.hitLabel || state.activated || !state.target.isConnected || !state.resized) return;
-        if (state.departed) return;
-        if (controlIsInert(state.target) || releaseCoveredByLayer(state.target.ownerDocument, { clientX: state.x, clientY: state.y })) return;
-        if (!(boxShift(state) > 0 && paintedLabelMissed(state))) return;
+        const expireCompleted = () => {
+          if (completedLabel && completedLabel.source === finishedSource && completedLabel.pointerId === state.pointerId) {
+            completedLabel = null;
+          }
+        };
+        if (!state.hitLabel || state.activated || !state.target.isConnected || !state.resized || state.departed) {
+          expireCompleted();
+          return;
+        }
+        if (controlIsInert(state.target) || releaseCoveredByLayer(state.target.ownerDocument, { clientX: state.x, clientY: state.y })) {
+          expireCompleted();
+          return;
+        }
+        if (!(boxShift(state) > 0 && paintedLabelMissed(state))) {
+          expireCompleted();
+          return;
+        }
         const ClickEvent = view?.MouseEvent;
-        if (!ClickEvent) return;
+        if (!ClickEvent) {
+          expireCompleted();
+          return;
+        }
         state.activated = true;
         state.target.dispatchEvent(new ClickEvent("click", { bubbles: true, cancelable: true }));
+        expireCompleted();
       }, 0);
     };
     const labelGuards = new Map();
     const labelGuardSources = new Set();
+    let completedLabel = null;
     const guardPointer = (event) => {
       const id = event.pointerId;
       return id == null || id === 0 ? null : id;
@@ -562,6 +586,10 @@ function useCompactBodyMap() {
     const onLabelGuardClick = (clickEvent) => {
       if (clickEvent.detail === 0) return;
       const source = clickEvent.currentTarget;
+      if (completedLabel && completedLabel.source === source && guardPointer(clickEvent) == null) {
+        completedLabel = null;
+        return;
+      }
       const key = chooseLabelGuard(source, clickEvent);
       const identified = guardPointer(clickEvent) == null
         && [...labelGuards.values()].some((guard) => guard.source === source && guard.pointerId != null);
@@ -3612,9 +3640,6 @@ export function BodySystemMap({ memberId, onSystemClick }) {
     };
     const onDown = (event) => {
       const pointerKey = event.pointerId == null ? "pointer" : String(event.pointerId);
-      [...interruptedClicks.keys()].forEach((key) => {
-        if (key.startsWith(`${pointerKey}:`)) dropInterruptedClick(key);
-      });
       if (event.button !== 0 || event.isPrimary === false) return;
       const node = event.target;
       if (!node || typeof node.closest !== "function") return;
@@ -3624,6 +3649,8 @@ export function BodySystemMap({ memberId, onSystemClick }) {
       const point = svgLocalPoint(svg, event);
       const resolved = point ? bodyMapHit(point) : null;
       if (!resolved) return;
+      const stale = [...interruptedClicks.entries()].filter(([key]) => key.startsWith(`${pointerKey}:`));
+      stale.forEach(([, guard]) => armInterruptedClick(guard.state, 0));
       const scroller = svg.closest("[data-app-scroll]");
       const state = {
         key: resolved.system.key,
@@ -7832,6 +7859,7 @@ export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, 
       onPointerDown(event);
     };
     const releaseInterruptedPress = () => {
+      if (!pointerHeld.current && scrollerPresses.size === 0) return;
       const offsetsMoved = scroller.scrollTop !== pressOriginTop || scroller.scrollLeft !== pressOriginLeft;
       const scrolledAway = pressScrolled || offsetsMoved;
       if (scrolledAway) scrollKeep.current = true;

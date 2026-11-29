@@ -1573,25 +1573,151 @@ test("a cancelled label press does not swallow another pointer", async () => {
   });
   assert.deepEqual(opened, [], "an anonymous click leaves both cancelled label presses closed");
 
-  await act(async () => {
-    label.dispatchEvent(atLabel("pointerdown", 1, 50));
-    dom.window.dispatchEvent(new dom.window.Event("blur"));
-    label.dispatchEvent(atLabel("pointerdown", 1, 50));
-    label.dispatchEvent(new dom.window.MouseEvent("click", {
-      bubbles: true, cancelable: true, detail: 1, clientX: 250, clientY: 50,
-    }));
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("a reused pointer suppresses the interrupted label click and the new press opens once", async () => {
+  const dom = installDom();
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: 0, top: 0, left: 0, right: 480, bottom: 300, width: 480, height: 300, toJSON() { return this; },
   });
-  assert.deepEqual(opened, [], "a reused pointer does not open the label from the interrupted press");
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.tagName === "BUTTON" && this.getAttribute("data-system-key") === "vision") {
+      return { x: 220, y: 40, top: 40, left: 220, right: 300, bottom: 64, width: 80, height: 24, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="member" onVoice={() => {}}>
+        <BodySystemMap memberId="appa" onSystemClick={(key) => opened.push(key)} />
+      </ScrollAndVoice>,
+    );
+  });
+  const label = document.querySelector('button[data-system-key="vision"]');
+  const at = (type, pointerId) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: 250, clientY: 50, pointerId, isPrimary: true,
+  });
+  const unnamedClick = () => new dom.window.MouseEvent("click", {
+    bubbles: true, cancelable: true, detail: 1, clientX: 250, clientY: 50,
+  });
+  await act(async () => {
+    label.dispatchEvent(at("pointerdown", 1));
+    dom.window.dispatchEvent(new dom.window.Event("blur"));
+    label.dispatchEvent(at("pointerdown", 1));
+    label.dispatchEvent(unnamedClick());
+  });
+  assert.deepEqual(opened, [], "the interrupted click stays closed when that pointer starts again");
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
   await act(async () => {
-    dom.window.dispatchEvent(atLabel("pointerup", 1, 50));
+    dom.window.dispatchEvent(at("pointerup", 1));
+    label.dispatchEvent(unnamedClick());
+  });
+  assert.deepEqual(opened, ["vision"], "the new press on that pointer opens the label once");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("a completed tap with another pointer opens the label from a click without a pointer id", async () => {
+  const dom = installDom();
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: 0, top: 0, left: 0, right: 480, bottom: 300, width: 480, height: 300, toJSON() { return this; },
+  });
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.tagName === "BUTTON" && this.getAttribute("data-system-key") === "vision") {
+      return { x: 220, y: 40, top: 40, left: 220, right: 300, bottom: 64, width: 80, height: 24, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="member" onVoice={() => {}}>
+        <BodySystemMap memberId="appa" onSystemClick={(key) => opened.push(key)} />
+      </ScrollAndVoice>,
+    );
+  });
+  const label = document.querySelector('button[data-system-key="vision"]');
+  const at = (type, pointerId) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: 250, clientY: 50, pointerId, isPrimary: true,
+  });
+  await act(async () => {
+    label.dispatchEvent(at("pointerdown", 1));
+    dom.window.dispatchEvent(new dom.window.Event("blur"));
+    label.dispatchEvent(at("pointerdown", 2));
+    dom.window.dispatchEvent(at("pointerup", 2));
     label.dispatchEvent(new dom.window.MouseEvent("click", {
       bubbles: true, cancelable: true, detail: 1, clientX: 250, clientY: 50,
     }));
   });
-  assert.deepEqual(opened, ["vision"], "the new press on that pointer still opens the label");
+  assert.deepEqual(opened, ["vision"], "the fresh tap opens the label once");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("a reused pointer suppresses the interrupted connector click and the new press opens once", async () => {
+  const dom = installDom();
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: 0, top: 0, left: 0, right: 480, bottom: 400, width: 480, height: 400, toJSON() { return this; },
+  });
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="member" onVoice={() => {}}>
+        <BodySystemMap memberId="appa" onSystemClick={(key) => opened.push(key)} />
+      </ScrollAndVoice>,
+    );
+  });
+  const vision = document.querySelector('line[data-connector-key="vision"]');
+  useSvgCoordinates(vision.ownerSVGElement);
+  const at = (type) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: 280, clientY: 39, pointerId: 1, isPrimary: true,
+  });
+  const unnamedClick = () => new dom.window.MouseEvent("click", {
+    bubbles: true, cancelable: true, detail: 1, clientX: 280, clientY: 39,
+  });
+  await act(async () => {
+    vision.dispatchEvent(at("pointerdown"));
+    dom.window.dispatchEvent(new dom.window.Event("blur"));
+    vision.dispatchEvent(at("pointerdown"));
+    vision.dispatchEvent(unnamedClick());
+  });
+  assert.deepEqual(opened, [], "the interrupted click stays closed when that pointer starts again");
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  await act(async () => {
+    dom.window.dispatchEvent(at("pointerup"));
+    vision.dispatchEvent(unnamedClick());
+  });
+  assert.deepEqual(opened, ["vision"], "the new press on that pointer opens the connector once");
 
   await act(async () => { root.unmount(); });
   dom.window.close();
@@ -1797,6 +1923,54 @@ test("an interrupted press lets the next keyboard focus reveal the row", async (
   });
   assert.ok(scroller.scrollTop > 0, "keyboard focus reveals the row after the page hides");
   assert.deepEqual(clicks, []);
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("a blur with no held press still reveals the focused row", async () => {
+  const dom = installDom();
+  const scrollHeight = 200;
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.hasAttribute("data-app-scroll")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: scrollHeight, width: 320, height: scrollHeight, toJSON() { return this; } };
+    }
+    if (this.getAttribute("aria-label") === "Voice assistant") {
+      const top = scrollHeight - 70;
+      return { x: 250, y: top, top, left: 250, right: 304, bottom: top + 54, width: 54, height: 54, toJSON() { return this; } };
+    }
+    if (this.getAttribute("aria-label") === "Medical Expenses") {
+      const scroller = this.closest("[data-app-scroll]");
+      const top = 150 - (scroller?.scrollTop || 0);
+      return { x: 220, y: top, top, left: 220, right: 300, bottom: top + 40, width: 80, height: 40, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="more" onVoice={() => {}}>
+        <button type="button" aria-label="Medical Expenses">Medical Expenses</button>
+      </ScrollAndVoice>,
+    );
+  });
+  const row = document.querySelector('button[aria-label="Medical Expenses"]');
+  const scroller = document.querySelector("[data-app-scroll]");
+  scroller.scrollTop = 36;
+  await act(async () => {
+    row.focus();
+    dom.window.dispatchEvent(new dom.window.Event("blur"));
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+    document.dispatchEvent(new dom.window.Event("visibilitychange"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.ok(scroller.scrollTop > 36, "keyboard focus still reveals the row when the window blurs with no press");
 
   await act(async () => { root.unmount(); });
   dom.window.close();
