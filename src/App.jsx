@@ -8116,6 +8116,9 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
         cancelled,
         epoch: endingEpoch,
         activation: voiceActivationRef.current,
+        offButton: !onButton,
+        x: event.clientX,
+        y: event.clientY,
       };
     };
     const rememberCancelledRelease = () => {
@@ -8201,13 +8204,15 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       const x = event.clientX;
       const y = event.clientY;
       for (const [key, entry] of cancelled) {
-        if (entry.released !== true || !entry.pendingClick || !!entry.offButton !== offButton) continue;
-        const dx = (Number.isFinite(entry.x) ? entry.x : x) - x;
-        const dy = (Number.isFinite(entry.y) ? entry.y : y) - y;
-        const dist = dx * dx + dy * dy;
-        if (dist < best) {
-          best = dist;
-          pendingKey = key;
+        if (entry.released !== true || !entry.pendingClick) continue;
+        if ((!!entry.offButton) === offButton) {
+          const dx = (Number.isFinite(entry.x) ? entry.x : x) - x;
+          const dy = (Number.isFinite(entry.y) ? entry.y : y) - y;
+          const dist = dx * dx + dy * dy;
+          if (dist < best) {
+            best = dist;
+            pendingKey = key;
+          }
         }
       }
       return pendingKey;
@@ -8226,7 +8231,20 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       const geometryKnown = !!box && (box.right - box.left) > 0 && (box.bottom - box.top) > 0;
       if (geometryKnown) {
         const pendingKey = closestPending(false);
-        if (pendingKey != null) return consumePending(pendingKey);
+        const recorded = latestVoiceReleaseRef.current;
+        const success = recorded && !recorded.cancelled && recorded.activation === voiceActivationRef.current && !recorded.offButton
+          ? recorded
+          : null;
+        const distanceTo = (point) => {
+          const px = Number.isFinite(point?.x) ? point.x : event.clientX;
+          const py = Number.isFinite(point?.y) ? point.y : event.clientY;
+          const dx = px - event.clientX;
+          const dy = py - event.clientY;
+          return dx * dx + dy * dy;
+        };
+        const pendingDist = pendingKey == null ? Infinity : distanceTo(cancelled.get(pendingKey));
+        const successDist = success ? distanceTo(success) : Infinity;
+        if (pendingKey != null && pendingDist < successDist) return consumePending(pendingKey);
       }
     }
     const releaseMatchesClick = (entry) => entry?.offButton == null || !!entry.offButton !== clickOnVoice;
