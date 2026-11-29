@@ -370,7 +370,6 @@ function noteNativeScroll(target) {
   nativeScrollGesture = true;
   clearScrollTakeover();
   clearContactFallback();
-  if (scrollEndSupported()) cancelledTouchContacts.clear();
   nativeScrollers.add(scroller);
   const timer = nativeScrollTimers.get(scroller);
   if (timer) clearTimeout(timer);
