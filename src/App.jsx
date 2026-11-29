@@ -376,7 +376,8 @@ function settleNativeScroller(scroller) {
   nativeScrollTimers.delete(scroller);
   const endingWheel = wheelScrollActive && nativeScrollers.size === 1 && nativeScrollers.has(scroller);
   nativeScrollers.delete(scroller);
-  const moved = endingWheel && gestureScrollMoved();
+  const gestureMoved = gestureScrollMoved();
+  const moved = endingWheel && gestureMoved;
   if (moved) {
     deferredReveal = null;
     cancelDeferredRevealWatch();
@@ -384,7 +385,7 @@ function settleNativeScroller(scroller) {
   if (nativeScrollers.size === 0) wheelScrollActive = false;
   if (nativeScrollers.size === 0 && nativeTouchContacts.size === 0) nativeScrollGesture = false;
   retireFinishedScrollForKeyboard();
-  releaseNativeScrollHold(moved);
+  releaseNativeScrollHold(moved || gestureMoved);
   releaseGestureTrackingIfIdle();
   if (!gestureHoldRemains()) clearReleaseKeepsOffset();
   sealOffsetFromCancelledContacts();
@@ -629,8 +630,9 @@ function finishTouchContacts() {
   clearContactFallback();
   if (nativeScrollers.size === 0 && scrollTakeovers === 0) {
     nativeScrollGesture = false;
+    const gestureMoved = gestureScrollMoved();
     retireFinishedScrollForKeyboard();
-    releaseNativeScrollHold();
+    releaseNativeScrollHold(gestureMoved);
     releaseGestureTrackingIfIdle();
     if (!gestureHoldRemains()) clearReleaseKeepsOffset();
     return;
@@ -697,7 +699,9 @@ function beginScrollTakeover() {
       return;
     }
     nativeScrollGesture = false;
-    releaseNativeScrollHold();
+    const gestureMoved = gestureScrollMoved();
+    retireFinishedScrollForKeyboard();
+    releaseNativeScrollHold(gestureMoved);
     releaseGestureTrackingIfIdle();
     if (!gestureHoldRemains()) clearReleaseKeepsOffset();
   }, 100);
@@ -9346,7 +9350,8 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
         return;
       }
       const sealedSwipe = gestureOffsetSealed;
-      const keep = !sealedSwipe && (scrollKeep.current || releaseKeepsOffsetNow(scrolledAway));
+      const keyHoldsOffset = sealedSwipe && keyboardActivationHeld();
+      const keep = keyHoldsOffset || (!sealedSwipe && (scrollKeep.current || releaseKeepsOffsetNow(scrolledAway)));
       if (!keep && nativeScrollHeld()) {
         scrollSettling.current = false;
         if (nativeRevealRetry) return;
@@ -9359,7 +9364,9 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
         nativeScrollEnded.add(nativeRevealRetry);
         return;
       }
-      if (sealedSwipe) {
+      if (keyHoldsOffset) {
+        scrollKeep.current = true;
+      } else if (sealedSwipe) {
         scrollKeep.current = false;
         clearReleaseKeepsOffset();
       } else if (keep) {
