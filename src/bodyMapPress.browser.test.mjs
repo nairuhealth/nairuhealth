@@ -84,13 +84,6 @@ function listen(server) {
   });
 }
 
-async function freePort() {
-  const server = createServer();
-  const port = await listen(server);
-  await new Promise((resolve) => server.close(resolve));
-  return port;
-}
-
 async function waitFor(check, label) {
   const budgetMs = 8000;
   const started = Date.now();
@@ -131,17 +124,27 @@ test("a real pointer press across the map breakpoint opens the system detail", {
     response.end(PAGE);
   });
   const port = await listen(server);
-  const debugPort = await freePort();
+  const profile = join(dir, "chrome");
   let spawnError = null;
   chrome = spawn(chromeBin, [
     "--headless=new",
     "--disable-gpu",
     "--no-sandbox",
-    `--user-data-dir=${join(dir, "chrome")}`,
-    `--remote-debugging-port=${debugPort}`,
+    `--user-data-dir=${profile}`,
+    "--remote-debugging-port=0",
     "about:blank",
   ], { detached: true, stdio: "ignore" });
   chrome.on("error", (error) => { spawnError = error; });
+  const debugPort = await waitFor(async () => {
+    if (spawnError) throw spawnError;
+    try {
+      const active = readFileSync(join(profile, "DevToolsActivePort"), "utf8");
+      const assigned = Number(active.split("\n")[0]);
+      return Number.isInteger(assigned) && assigned > 0 ? assigned : null;
+    } catch {
+      return null;
+    }
+  }, "devtools port");
     const version = await waitFor(async (remainingMs) => {
       if (spawnError) throw spawnError;
       const controller = new AbortController();

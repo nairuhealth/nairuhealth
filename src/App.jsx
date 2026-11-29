@@ -3695,21 +3695,34 @@ export function BodySystemMap({ memberId, onSystemClick }) {
       }
       presses.set(pressKeyOf(event), state);
     };
+    let gestureClickBlock = null;
+    const retireGestureClick = () => {
+      if (!gestureClickBlock) return;
+      window.removeEventListener("click", gestureClickBlock, true);
+      gestureClickBlock = null;
+    };
+    const onFreshPointerDown = (event) => {
+      if (event.button != null && event.button !== 0) return;
+      retireGestureClick();
+    };
     const suppressGestureClick = (state) => {
+      retireGestureClick();
       const block = (clickEvent) => {
         if (clickEvent.detail === 0) return;
         const node = clickEvent.target;
-        const mapTarget = node && typeof node.closest === "function"
-          ? node.closest("line[data-connector-key], circle[data-marker-key], button[data-system-key], g[data-system-key]")
-          : null;
-        if (!mapTarget || !svg.contains(mapTarget)) return;
+        if (!node || typeof node.closest !== "function" || !state.hit) return;
+        const hit = node.closest("line[data-connector-key], circle[data-marker-key]");
+        if (!hit || !svg.contains(hit)) return;
         const clickPointer = clickEvent.pointerId;
         if (clickPointer != null && clickPointer !== 0 && state.pointerId != null && clickPointer !== state.pointerId) return;
         clickEvent.preventDefault();
         clickEvent.stopPropagation();
       };
+      gestureClickBlock = block;
       window.addEventListener("click", block, true);
-      setTimeout(() => window.removeEventListener("click", block, true), 0);
+      setTimeout(() => {
+        if (gestureClickBlock === block) retireGestureClick();
+      }, 0);
     };
     const onUp = (event) => {
       const state = presses.get(pressKeyOf(event));
@@ -3769,6 +3782,7 @@ export function BodySystemMap({ memberId, onSystemClick }) {
     };
     pressInterrupts.add(interruptDiagram);
     svg.addEventListener("pointerdown", onDown);
+    window.addEventListener("pointerdown", onFreshPointerDown, true);
     window.addEventListener("pointermove", onMove, true);
     window.addEventListener("pointerup", onUp, true);
     window.addEventListener("pointercancel", onUp, true);
@@ -3778,9 +3792,11 @@ export function BodySystemMap({ memberId, onSystemClick }) {
         state.unwatch = () => {};
       });
       presses.clear();
+      retireGestureClick();
       [...interruptedClicks.keys()].forEach((key) => dropInterruptedClick(key));
       pressInterrupts.delete(interruptDiagram);
       svg.removeEventListener("pointerdown", onDown);
+      window.removeEventListener("pointerdown", onFreshPointerDown, true);
       window.removeEventListener("pointermove", onMove, true);
       window.removeEventListener("pointerup", onUp, true);
       window.removeEventListener("pointercancel", onUp, true);
