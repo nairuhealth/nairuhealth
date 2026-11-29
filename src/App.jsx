@@ -7819,12 +7819,48 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
   const queuedDock = useRef(null);
   const seenScreen = useRef(screenKey);
   const releasePressRef = useRef(() => {});
+  const voicePointersRef = useRef(new Set());
+  const voiceSuppressRef = useRef(null);
+  const retireVoiceSuppress = () => {
+    const guard = voiceSuppressRef.current;
+    if (!guard) return;
+    guard.button?.removeEventListener("click", guard.block, true);
+    voiceSuppressRef.current = null;
+  };
+  const suppressHeldVoice = () => {
+    const heldVoice = [...voicePointersRef.current];
+    if (heldVoice.length === 0) return;
+    voicePointersRef.current.clear();
+    const ids = new Set(heldVoice);
+    const button = footerRef.current?.querySelector('button[aria-label="Voice assistant"]');
+    const block = (clickEvent) => {
+      if (clickEvent.detail === 0) return;
+      const id = clickEvent.pointerId;
+      if (id != null && id !== 0 && !ids.has(id)) return;
+      clickEvent.preventDefault();
+      clickEvent.stopPropagation();
+    };
+    retireVoiceSuppress();
+    if (button) button.addEventListener("click", block, true);
+    voiceSuppressRef.current = { ids, block, button };
+  };
+  const voiceClickBlocked = (event) => {
+    const guard = voiceSuppressRef.current;
+    if (!guard || event.detail === 0) return false;
+    const id = event.pointerId;
+    if (id != null && id !== 0 && !guard.ids.has(id)) return false;
+    event.preventDefault();
+    event.stopPropagation();
+    retireVoiceSuppress();
+    return true;
+  };
   if (heldDock == null) committedDock.current = scrollLayout.docked;
   useLayoutEffect(() => {
     if (seenScreen.current === screenKey) return;
     seenScreen.current = screenKey;
     queuedDock.current = null;
     pendingLayout.current = null;
+    suppressHeldVoice();
     releasePressRef.current();
     setHeldDock(null);
     const scroller = scrollRef.current;
@@ -7837,6 +7873,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       return { docked, width: rect.width, height, focusTick: prev.focusTick, reveal: false };
     });
   }, [screenKey]);
+  useLayoutEffect(() => () => retireVoiceSuppress(), []);
   useLayoutEffect(() => {
     const scroller = scrollRef.current;
     if (!scroller) return undefined;
@@ -7867,6 +7904,14 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       setScrollLayout((prev) => (prev.docked === keep ? prev : { ...prev, docked: keep, reveal: false }));
     };
     const onPointerDown = (event) => {
+      const target = eventElement(event);
+      const voice = target && typeof target.closest === "function"
+        ? target.closest('button[aria-label="Voice assistant"]')
+        : null;
+      if (voice && footerRef.current?.contains(voice) && (event.button == null || event.button === 0)) {
+        retireVoiceSuppress();
+        voicePointersRef.current.add(pressKeyOf(event));
+      }
       const starting = !pointerHeld.current;
       scrollerPresses.add(pressKeyOf(event));
       pointerHeld.current = true;
@@ -7882,6 +7927,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
     };
     const onPointerEnd = (event) => {
       const key = pressKeyOf(event);
+      voicePointersRef.current.delete(key);
       if (!scrollerPresses.has(key)) return;
       const lastPointer = scrollerPresses.size === 1;
       const offsetsMoved = lastPointer && (scroller.scrollTop !== pressOriginTop || scroller.scrollLeft !== pressOriginLeft);
@@ -7995,6 +8041,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
     };
     const releaseInterruptedPress = () => {
       if (!pointerHeld.current && scrollerPresses.size === 0) return;
+      suppressHeldVoice();
       const offsetsMoved = scroller.scrollTop !== pressOriginTop || scroller.scrollLeft !== pressOriginLeft;
       const scrolledAway = pressScrolled || offsetsMoved;
       if (scrolledAway) scrollKeep.current = true;
@@ -8102,7 +8149,10 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
         className="relative flex w-full shrink-0 items-center"
         style={{ background: C.surface, borderTop: `1px solid ${C.borderSoft}` }}
       >
-        <VoiceButton docked={docked} onClick={onVoice} />
+        <VoiceButton docked={docked} onClick={(event) => {
+          if (voiceClickBlocked(event)) return;
+          onVoice?.(event);
+        }} />
         {footer}
       </div>
     </>
