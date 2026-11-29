@@ -10578,6 +10578,17 @@ test("a Voice press that leaves the button and returns stays closed", async () =
     }));
   });
   assert.deepEqual(opened, [], "a Voice press that leaves and returns stays closed");
+  const batch = at("pointermove", 260, 360);
+  batch.getCoalescedEvents = () => [at("pointermove", 20, 20)];
+  await act(async () => {
+    voice.dispatchEvent(at("pointerdown", 260, 360));
+    dom.window.dispatchEvent(batch);
+    voice.dispatchEvent(at("pointerup", 260, 360));
+    voice.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, clientX: 260, clientY: 360, pointerId: 7,
+    }));
+  });
+  assert.deepEqual(opened, [], "a coalesced Voice move that leaves and returns stays closed");
   await act(async () => {
     voice.dispatchEvent(new dom.window.MouseEvent("click", {
       bubbles: true, cancelable: true, detail: 0, clientX: 260, clientY: 360,
@@ -10719,6 +10730,83 @@ test("a daily tip stays closed during a wheel scroll and opens once scrolling se
   assert.ok(document.querySelector("[aria-label=\"Today's Health Tip\"]"), "the tip opens once the wheel scroll settles");
   await act(async () => { root.unmount(); });
   dom.window.close();
+});
+
+test("a moving wheel drops a deferred opener reveal and a clamped wheel keeps it", async () => {
+  const dom = installDom();
+  const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: 0, top: 0, left: 0, right: 320, bottom: 300, width: 320, height: 300, toJSON() { return this; },
+  });
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.hasAttribute("data-app-scroll")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: 300, width: 320, height: 300, toJSON() { return this; } };
+    }
+    if (this.tagName === "BUTTON" && this.getAttribute("data-system-key") && !this.closest("svg")) {
+      return { x: 20, y: 500, top: 500, left: 20, right: 200, bottom: 540, width: 180, height: 40, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  const click = (el) => el.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  const wheel = (el) => el.dispatchEvent(new dom.window.WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 40 }));
+  try {
+    await act(async () => { root.render(<App />); });
+    const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+    await act(async () => { click(start); });
+    const appa = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Appa"));
+    await act(async () => { click(appa); });
+    const scroller = document.querySelector("[data-app-scroll]");
+    const vision = [...document.querySelectorAll("button")].find((button) => button.getAttribute("data-system-key") === "vision" && !button.closest("svg"));
+    await act(async () => {
+      vision.focus();
+      click(vision);
+    });
+    scroller.scrollTop = 0;
+    await act(async () => {
+      wheel(scroller);
+      document.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    assert.equal(scroller.scrollTop, 0, "the opener reveal waits while the wheel is turning");
+    await act(async () => {
+      scroller.scrollTop = 80;
+      scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+      scroller.dispatchEvent(new dom.window.Event("scrollend", { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    assert.equal(scroller.scrollTop, 80, "a moving wheel keeps the offset where the scroll stopped");
+    assert.equal(document.activeElement, vision, "a moving wheel leaves focus on the opener");
+
+    scroller.scrollTop = 0;
+    await act(async () => {
+      vision.focus();
+      click(vision);
+    });
+    await act(async () => {
+      wheel(scroller);
+      scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+      document.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    assert.equal(scroller.scrollTop, 0, "a clamped wheel leaves the page where it was");
+    await act(async () => {
+      scroller.dispatchEvent(new dom.window.Event("scrollend", { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    assert.equal(document.activeElement, vision, "a clamped wheel keeps focus on the opener");
+    assert.ok(scroller.scrollTop > 0, "a clamped wheel still reveals the opener after scrolling settles");
+    await act(async () => { root.unmount(); });
+  } finally {
+    dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
+    delete dom.window.SVGElement.prototype.getBoundingClientRect;
+    dom.window.close();
+  }
 });
 
 test("a daily tip stays closed through a paused native swipe and opens once the finger lifts", async () => {

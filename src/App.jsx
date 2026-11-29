@@ -299,7 +299,9 @@ let gestureScrollUnwatch = null;
 function noteGestureScroll(scroller) {
   const origin = gestureScrollOrigin;
   if (!origin || origin.scroller !== scroller) return;
-  if (scroller.scrollTop !== origin.top || scroller.scrollLeft !== origin.left) gestureScrollMovedFlag = true;
+  if (scroller.scrollTop === origin.top && scroller.scrollLeft === origin.left) return;
+  gestureScrollMovedFlag = true;
+  if (wheelScrollActive) deferredReveal = null;
 }
 
 function releaseGestureScrollWatch() {
@@ -349,7 +351,17 @@ function settleNativeScroller(scroller) {
   const timer = nativeScrollTimers.get(scroller);
   if (timer) clearTimeout(timer);
   nativeScrollTimers.delete(scroller);
+  const endingWheel = wheelScrollActive && nativeScrollers.size === 1 && nativeScrollers.has(scroller);
   nativeScrollers.delete(scroller);
+  if (endingWheel && gestureScrollMoved()) {
+    deferredReveal = null;
+    cancelDeferredRevealWatch();
+  }
+  if (endingWheel) {
+    releaseGestureScrollWatch();
+    gestureScrollOrigin = null;
+    gestureScrollMovedFlag = false;
+  }
   if (nativeScrollers.size === 0) wheelScrollActive = false;
   if (nativeScrollers.size === 0 && nativeTouchContacts.size === 0) nativeScrollGesture = false;
   releaseNativeScrollHold();
@@ -388,8 +400,10 @@ function noteUserWheel(event) {
   if (nativeTouchContacts.size > 0 || nativeScrollGesture || scrollTakeovers > 0) return;
   const scroller = appScrollerOf(event.target);
   if (!scroller) return;
+  const starting = !wheelScrollActive || !gestureScrollOrigin || gestureScrollOrigin.scroller !== scroller;
   wheelScrollActive = true;
   nativeScrollers.add(scroller);
+  if (starting) noteGestureOrigin(scroller);
   armWheelIdle(scroller);
 }
 
@@ -9393,8 +9407,10 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       if (event.buttons === 0) return;
       const key = pressKeyOf(event);
       if (!voicePointersRef.current.has(key) || voiceRejectedRef.current.has(key)) return;
-      if (releaseLandsOnVoice(voiceButton(), event)) return;
-      rejectVoicePointer(key);
+      const button = voiceButton();
+      const samples = typeof event.getCoalescedEvents === "function" ? event.getCoalescedEvents() : null;
+      const points = samples && samples.length ? [...samples, event] : [event];
+      if (points.some((sample) => !releaseLandsOnVoice(button, sample))) rejectVoicePointer(key);
     };
     window.addEventListener("pointerup", onPointerEnd);
     window.addEventListener("pointercancel", onPointerEnd);
