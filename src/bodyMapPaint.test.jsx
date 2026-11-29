@@ -407,6 +407,28 @@ test("the first diagram pointer's click stays closed after another pointer relea
   });
   assert.deepEqual(opened, ["cardio", "cardio"], "a later press opens Cardio after that delayed click");
 
+  opened.length = 0;
+  const anonymous = () => new dom.window.MouseEvent("click", {
+    bubbles: true, cancelable: true, detail: 1, clientX: 244, clientY: 100.5,
+  });
+  await act(async () => {
+    cardio.dispatchEvent(at("pointerdown", 1, 244, 100.5));
+    dom.window.dispatchEvent(at("pointermove", 20, 20));
+    dom.window.dispatchEvent(at("pointerup", 1, 20, 20));
+    cardio.dispatchEvent(at("pointerdown", 2, 244, 100.5));
+    cardio.dispatchEvent(at("pointerup", 2, 244, 100.5));
+  });
+  await act(async () => {
+    cardio.dispatchEvent(anonymous());
+    cardio.dispatchEvent(anonymous());
+  });
+  assert.deepEqual(opened, ["cardio"], "two clicks without a pointer id stay closed while two diagram guards are pending");
+  await act(async () => {
+    cardio.dispatchEvent(at("pointerdown", 4, 244, 100.5));
+    cardio.dispatchEvent(at("pointerup", 4, 244, 100.5));
+  });
+  assert.deepEqual(opened, ["cardio", "cardio"], "a later press opens Cardio after the anonymous clicks");
+
   await act(async () => { root.unmount(); });
   dom.window.close();
 });
@@ -5418,6 +5440,33 @@ test("an evicted Voice press stays closed when its release arrives", async () =>
     }));
   });
   assert.deepEqual(opened, ["voice"], "a fresh tap opens the assistant after the evicted release");
+
+  opened.length = 0;
+  const box = { x: 200, y: 320, top: 320, left: 200, right: 320, bottom: 400, width: 120, height: 80, toJSON() { return this; } };
+  voice.getBoundingClientRect = () => box;
+  document.elementFromPoint = (x, y) => (x < 220 || y < 340 ? document.body : voice);
+  const outside = (type, pointerId) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: 20, clientY: 20, pointerId, isPrimary: true, pointerType: "touch",
+  });
+  await act(async () => {
+    for (let pointerId = 6; pointerId <= 10; pointerId += 1) {
+      voice.dispatchEvent(at("pointerdown", pointerId));
+      dom.window.dispatchEvent(new dom.window.Event("blur"));
+    }
+  });
+  await act(async () => {
+    voice.dispatchEvent(outside("pointerup", 6));
+    voice.dispatchEvent(identifiedClick(6));
+  });
+  assert.deepEqual(opened, [], "the evicted Voice press stays closed when its captured release lands outside the button");
+  await act(async () => {
+    voice.dispatchEvent(at("pointerdown", 21));
+    voice.dispatchEvent(at("pointerup", 21));
+    voice.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, clientX: 270, clientY: 360,
+    }));
+  });
+  assert.deepEqual(opened, ["voice"], "a fresh tap opens the assistant after the outside release");
 
   await act(async () => { root.unmount(); });
   dom.window.close();

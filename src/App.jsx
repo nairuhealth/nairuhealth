@@ -3914,17 +3914,37 @@ export function BodySystemMap({ memberId, onSystemClick }) {
       presses.set(pressKeyOf(event), state);
     };
     const gestureClickBlocks = new Map();
+    let gestureClickListener = false;
     const gestureKey = (pointerId) => (pointerId == null || pointerId === 0 ? "pointer" : pointerId);
-    const retireGestureClick = (key) => {
-      if (key == null) {
-        gestureClickBlocks.forEach((block) => window.removeEventListener("click", block, true));
-        gestureClickBlocks.clear();
-        return;
+    const releaseGestureListener = () => {
+      if (!gestureClickListener || gestureClickBlocks.size > 0) return;
+      window.removeEventListener("click", onGestureClick, true);
+      gestureClickListener = false;
+    };
+    const onGestureClick = (clickEvent) => {
+      if (clickEvent.detail === 0) return;
+      const node = clickEvent.target;
+      if (!node || typeof node.closest !== "function") return;
+      const hit = node.closest("line[data-connector-key], circle[data-marker-key]");
+      if (!hit || !svg.contains(hit)) return;
+      const clickPointer = clickEvent.pointerId;
+      let matched = null;
+      for (const [key, state] of gestureClickBlocks) {
+        if (!state?.hit) continue;
+        if (clickPointer != null && clickPointer !== 0 && state.pointerId != null && clickPointer !== state.pointerId) continue;
+        matched = key;
+        break;
       }
-      const block = gestureClickBlocks.get(key);
-      if (!block) return;
-      window.removeEventListener("click", block, true);
-      gestureClickBlocks.delete(key);
+      if (matched == null) return;
+      clickEvent.preventDefault();
+      clickEvent.stopPropagation();
+      gestureClickBlocks.delete(matched);
+      releaseGestureListener();
+    };
+    const retireGestureClick = (key) => {
+      if (key == null) gestureClickBlocks.clear();
+      else gestureClickBlocks.delete(key);
+      releaseGestureListener();
     };
     const onFreshPointerDown = (event) => {
       if (event.button != null && event.button !== 0) return;
@@ -3932,26 +3952,16 @@ export function BodySystemMap({ memberId, onSystemClick }) {
     };
     const suppressGestureClick = (state) => {
       const key = gestureKey(state.pointerId);
-      retireGestureClick(key);
-      const block = (clickEvent) => {
-        if (clickEvent.detail === 0) return;
-        const node = clickEvent.target;
-        if (!node || typeof node.closest !== "function" || !state.hit) return;
-        const hit = node.closest("line[data-connector-key], circle[data-marker-key]");
-        if (!hit || !svg.contains(hit)) return;
-        const clickPointer = clickEvent.pointerId;
-        if (clickPointer != null && clickPointer !== 0 && state.pointerId != null && clickPointer !== state.pointerId) return;
-        clickEvent.preventDefault();
-        clickEvent.stopPropagation();
-        if (gestureClickBlocks.get(key) === block) retireGestureClick(key);
-      };
-      gestureClickBlocks.set(key, block);
+      gestureClickBlocks.delete(key);
+      gestureClickBlocks.set(key, state);
       while (gestureClickBlocks.size > 8) {
         const oldest = gestureClickBlocks.keys().next().value;
         if (oldest === key) break;
-        retireGestureClick(oldest);
+        gestureClickBlocks.delete(oldest);
       }
-      window.addEventListener("click", block, true);
+      if (gestureClickListener) return;
+      window.addEventListener("click", onGestureClick, true);
+      gestureClickListener = true;
     };
     const onUp = (event) => {
       const state = presses.get(pressKeyOf(event));
@@ -7991,6 +8001,8 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
   const voiceBlockRef = useRef(null);
   const latestVoiceReleaseRef = useRef(null);
   const voiceSuccessRef = useRef(new Map());
+  const voiceArmedRef = useRef(new Set());
+  const voiceClearedRef = useRef(new Set());
   const voiceOriginRef = useRef(new Map());
   const voiceActivationRef = useRef(0);
   const releaseVoiceEpoch = (key) => {
@@ -8052,6 +8064,8 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
     voicePressEpochRef.current.clear();
     latestVoiceReleaseRef.current = null;
     voiceSuccessRef.current.clear();
+    voiceArmedRef.current.clear();
+    voiceClearedRef.current.clear();
     voiceOriginRef.current.clear();
     syncVoiceOrigins();
     syncVoiceBlock();
@@ -8091,6 +8105,8 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
   const dropUnconsumedVoiceSuccess = () => {
     voiceActivationRef.current += 1;
     voiceSuccessRef.current.clear();
+    voiceArmedRef.current.clear();
+    voiceClearedRef.current.clear();
     if (latestVoiceReleaseRef.current?.cancelled === false) latestVoiceReleaseRef.current = null;
   };
   const supersedePendingVoiceClick = (key) => {
@@ -8161,7 +8177,10 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
         y: event.clientY,
       };
       latestVoiceReleaseRef.current = release;
-      if (!cancelled) voiceSuccessRef.current.set(key, release);
+      if (!cancelled) {
+        voiceSuccessRef.current.set(key, release);
+        voiceArmedRef.current.add(key);
+      }
     };
     const rememberCancelledRelease = () => {
       clearAbandonedVoiceTimer(key);
@@ -8193,9 +8212,13 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       if (recorded?.key === key && recorded.cancelled === false) latestVoiceReleaseRef.current = null;
     };
     const capturedOnVoice = targetOnButton && event.type !== "pointercancel";
+    const originKnown = voiceOriginRef.current.has(key);
     if (event.type === "pointercancel" || !onButton) {
-      if (capturedOnVoice && beganOnVoice()) rememberCancelledRelease();
-      else if (ownsGuard) dropVoiceCancellation(key);
+      if (capturedOnVoice && (beganOnVoice() || !originKnown)) rememberCancelledRelease();
+      else if (ownsGuard) {
+        dropVoiceCancellation(key);
+        if (event.type === "pointercancel") voiceClearedRef.current.add(key);
+      }
       dropEndingVoiceSuccess();
       finish();
       return;
@@ -8250,12 +8273,26 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       clearAbandonedVoiceTimer(key);
       cancelled.delete(key);
       releaseVoiceEpoch(key);
+      voiceClearedRef.current.add(key);
     };
     if (id != null && id !== 0) {
-      if (latestVoiceReleaseRef.current?.key === id) latestVoiceReleaseRef.current = null;
+      const success = voiceSuccessRef.current.get(id);
+      const recorded = latestVoiceReleaseRef.current;
+      const activation = voiceActivationRef.current;
+      const matchedSuccess = !!(success && success.cancelled === false && success.activation === activation);
+      const latestSuccess = !!(recorded && recorded.key === id && recorded.cancelled === false && recorded.activation === activation);
+      const armed = voiceArmedRef.current.has(id);
+      if (recorded?.key === id) latestVoiceReleaseRef.current = null;
       voiceSuccessRef.current.delete(id);
-      if (!cancelled.has(id)) return decide(false);
-      consumeReleased(id, cancelled.get(id));
+      if (cancelled.has(id)) {
+        consumeReleased(id, cancelled.get(id));
+        return decide(true);
+      }
+      if (matchedSuccess || latestSuccess || armed || voiceClearedRef.current.has(id)) {
+        voiceArmedRef.current.delete(id);
+        voiceClearedRef.current.delete(id);
+        return decide(false);
+      }
       return decide(true);
     }
     const clickOnVoice = releaseLandsOnVoice(voiceButton(), event);
