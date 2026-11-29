@@ -23,6 +23,18 @@ function findChrome() {
 
 const chromeBin = findChrome();
 
+export function chromeLaunchArgs(profile, env = process.env) {
+  const args = [
+    "--headless=new",
+    "--disable-gpu",
+    `--user-data-dir=${profile}`,
+    "--remote-debugging-port=0",
+    "about:blank",
+  ];
+  if (env.CHROME_NO_SANDBOX === "1") args.splice(2, 0, "--no-sandbox");
+  return args;
+}
+
 function stopChrome(chrome) {
   if (!chrome || chrome.pid == null) return Promise.resolve();
   if (chrome.exitCode != null || chrome.signalCode != null) return Promise.resolve();
@@ -36,6 +48,13 @@ function stopChrome(chrome) {
     }
   });
 }
+
+test("chrome keeps its sandbox unless the run opts out", () => {
+  const sandboxed = chromeLaunchArgs("/tmp/profile", {});
+  assert.equal(sandboxed.includes("--no-sandbox"), false);
+  const isolated = chromeLaunchArgs("/tmp/profile", { CHROME_NO_SANDBOX: "1" });
+  assert.ok(isolated.includes("--no-sandbox"));
+});
 
 test("chrome cleanup returns when the browser never starts or has already exited", async () => {
   await stopChrome(null);
@@ -127,14 +146,7 @@ test("a real pointer press across the map breakpoint opens the system detail", {
   const port = await listen(server);
   const profile = join(dir, "chrome");
   let spawnError = null;
-  chrome = spawn(chromeBin, [
-    "--headless=new",
-    "--disable-gpu",
-    "--no-sandbox",
-    `--user-data-dir=${profile}`,
-    "--remote-debugging-port=0",
-    "about:blank",
-  ], { detached: true, stdio: "ignore" });
+  chrome = spawn(chromeBin, chromeLaunchArgs(profile), { detached: true, stdio: "ignore" });
   chrome.on("error", (error) => { spawnError = error; });
   const debugPort = await waitFor(async () => {
     if (spawnError) throw spawnError;
