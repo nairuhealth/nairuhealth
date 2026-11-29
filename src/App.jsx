@@ -8303,14 +8303,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
         y: event.clientY,
       };
       latestVoiceReleaseRef.current = release;
-      if (!cancelled) {
-        rememberVoiceSuccess(key, release);
-        if (Number.isFinite(event.clientX) && Number.isFinite(event.clientY)) {
-          voiceOutsidePointsRef.current = voiceOutsidePointsRef.current.filter(
-            (point) => !pointsMatch(point.x, point.y, event.clientX, event.clientY),
-          );
-        }
-      }
+      if (!cancelled) rememberVoiceSuccess(key, release);
     };
     const rememberCancelledRelease = () => {
       clearAbandonedVoiceTimer(key);
@@ -8508,7 +8501,8 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       return false;
     };
     const outsideHit = voiceOutsidePointsRef.current.some((point) => pointsMatch(point.x, point.y, event.clientX, event.clientY));
-    if (outsideHit && matchedSuccessKey() == null) {
+    if (outsideHit) {
+      if (matchedSuccessKey() != null) return decide(true);
       voiceOutsidePointsRef.current = voiceOutsidePointsRef.current.filter((point) => !pointsMatch(point.x, point.y, event.clientX, event.clientY));
       return decide(true);
     }
