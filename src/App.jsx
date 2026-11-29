@@ -8514,6 +8514,15 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       const recorded = latestVoiceReleaseRef.current;
       const success = successLive(stored) ? stored : (recorded && recorded.key === successKey && successLive(recorded) ? recorded : null);
       if (!success || !Number.isFinite(success.expiresAt)) return false;
+      const clickMatchesExactly = (entry) => entry?.x === event.clientX && entry?.y === event.clientY;
+      if (!clickMatchesExactly(success)) {
+        for (const [key, entry] of cancelled) {
+          if (key === successKey) continue;
+          if (entry.released !== true || !entry.pendingClick) continue;
+          if (Number.isFinite(entry.expiresAt) && entry.expiresAt <= Date.now()) continue;
+          if (clickMatchesExactly(entry)) return false;
+        }
+      }
       for (const [key, entry] of cancelled) {
         if (key === successKey) continue;
         if (entry.released !== true || !entry.pendingClick) continue;
@@ -8861,8 +8870,26 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
     const onVisibility = () => {
       if (document.visibilityState === "hidden") releaseInterruptedPress();
     };
+    const onOutsidePointerDown = (event) => {
+      if (event.button != null && event.button !== 0) return;
+      const target = eventElement(event);
+      const closest = target && typeof target.closest === "function" ? target.closest.bind(target) : null;
+      const voice = closest ? closest('button[aria-label="Voice assistant"]') : null;
+      if (voice && footerRef.current?.contains(voice)) return;
+      if (target && scroller.contains(target)) return;
+      if (closest && closest("#nh-modal-root, [role='dialog']")) return;
+      const key = pressKeyOf(event);
+      voiceOriginRef.current.set(key, { onVoice: false, epoch: voicePressEpochRef.current.get(key) ?? 0 });
+      const ordinaryOrigins = [];
+      voiceOriginRef.current.forEach((entry, originKey) => {
+        if (entry.onVoice !== true) ordinaryOrigins.push(originKey);
+      });
+      while (ordinaryOrigins.length > 4) voiceOriginRef.current.delete(ordinaryOrigins.shift());
+      syncVoiceOrigins();
+    };
     window.addEventListener("blur", onBlur);
     document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pointerdown", onOutsidePointerDown, true);
     scroller.addEventListener("pointerdown", onPointerDown);
     footerRef.current?.addEventListener("pointerdown", onPointerDown);
     document.addEventListener("pointerdown", onSheetPointerDown, true);
@@ -8883,6 +8910,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       pointerHeld.current = false;
       window.removeEventListener("blur", onBlur);
       document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pointerdown", onOutsidePointerDown, true);
       observer?.disconnect();
       window.removeEventListener("resize", update);
       clearPressScroll();
