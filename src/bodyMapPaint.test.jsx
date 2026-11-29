@@ -5722,21 +5722,19 @@ test("a stale Voice click stays closed after an off-button cancellation expires"
   voice.getBoundingClientRect = () => moved;
   document.elementFromPoint = (x, y) => (x >= 0 && x <= 80 && y >= 0 && y <= 80 ? voice : document.body);
   await act(async () => {
-    voice.dispatchEvent(at("pointerdown", 5, 20, 20));
-    voice.dispatchEvent(at("pointerup", 5, 20, 20));
-  });
-  await act(async () => {
     voice.dispatchEvent(new dom.window.MouseEvent("click", {
       bubbles: true, cancelable: true, detail: 1, clientX: 20, clientY: 20,
     }));
   });
-  assert.deepEqual(opened, [], "the stale anonymous click stays closed after the off-button cancellation expires");
+  assert.deepEqual(opened, [], "a late click with no new press stays closed after the off-button cancellation expires");
   await act(async () => {
-    voice.dispatchEvent(new dom.window.PointerEvent("click", {
-      bubbles: true, cancelable: true, detail: 1, pointerId: 5, clientX: 20, clientY: 20, pointerType: "touch",
+    voice.dispatchEvent(at("pointerdown", 5, 20, 20));
+    voice.dispatchEvent(at("pointerup", 5, 20, 20));
+    voice.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, clientX: 20, clientY: 20,
     }));
   });
-  assert.deepEqual(opened, ["voice"], "the new pointer's own click opens the assistant");
+  assert.deepEqual(opened, ["voice"], "the first fresh click opens the assistant");
 
   await act(async () => { root.unmount(); });
   dom.window.close();
@@ -5816,17 +5814,15 @@ test("a fresh anonymous Voice retry opens after an off-button cancellation", asy
   voice.getBoundingClientRect = () => moved;
   document.elementFromPoint = (x, y) => (x >= 0 && x <= 80 && y >= 0 && y <= 80 ? voice : document.body);
   await act(async () => {
+    voice.dispatchEvent(anonymousClick(20, 20));
+  });
+  assert.deepEqual(opened, [], "a late click with no new press stays closed");
+  await act(async () => {
     voice.dispatchEvent(at("pointerdown", 5, 20, 20));
     voice.dispatchEvent(at("pointerup", 5, 20, 20));
     voice.dispatchEvent(anonymousClick(20, 20));
   });
-  assert.deepEqual(opened, [], "the anonymous click retires the expired off-button cancellation and leaves the success");
-  await act(async () => {
-    voice.dispatchEvent(at("pointerdown", 6, 20, 20));
-    voice.dispatchEvent(at("pointerup", 6, 20, 20));
-    voice.dispatchEvent(anonymousClick(20, 20));
-  });
-  assert.deepEqual(opened, ["voice"], "a fresh anonymous retry at that point opens the assistant");
+  assert.deepEqual(opened, ["voice"], "the first fresh click opens the assistant");
 
   await act(async () => { root.unmount(); });
   dom.window.close();
@@ -5862,21 +5858,19 @@ test("an expired on-button Voice cancellation leaves the fresh pointer's click",
     await new Promise((resolve) => setTimeout(resolve, 1100));
   });
   await act(async () => {
-    voice.dispatchEvent(at("pointerdown", 5));
-    voice.dispatchEvent(at("pointerup", 5));
-  });
-  await act(async () => {
     voice.dispatchEvent(new dom.window.MouseEvent("click", {
       bubbles: true, cancelable: true, detail: 1, clientX: point.x, clientY: point.y,
     }));
   });
-  assert.deepEqual(opened, [], "the anonymous click stays closed after the on-button cancellation expires");
+  assert.deepEqual(opened, [], "a late click with no new press stays closed after the on-button cancellation expires");
   await act(async () => {
-    voice.dispatchEvent(new dom.window.PointerEvent("click", {
-      bubbles: true, cancelable: true, detail: 1, pointerId: 5, clientX: point.x, clientY: point.y, pointerType: "touch",
+    voice.dispatchEvent(at("pointerdown", 5));
+    voice.dispatchEvent(at("pointerup", 5));
+    voice.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, clientX: point.x, clientY: point.y,
     }));
   });
-  assert.deepEqual(opened, ["voice"], "the fresh pointer's own click opens the assistant");
+  assert.deepEqual(opened, ["voice"], "the first fresh click opens the assistant");
 
   await act(async () => { root.unmount(); });
   dom.window.close();

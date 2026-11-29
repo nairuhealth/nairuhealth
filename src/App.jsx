@@ -8324,7 +8324,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       noteRelease(true);
       if (Number.isFinite(event.clientX) && Number.isFinite(event.clientY)) {
         const points = voiceOutsidePointsRef.current.filter((point) => point.x !== event.clientX || point.y !== event.clientY);
-        points.push({ key, x: event.clientX, y: event.clientY });
+        points.push({ key, x: event.clientX, y: event.clientY, expiresAt });
         voiceOutsidePointsRef.current = points.slice(-4);
       }
       const timer = setTimeout(() => {
@@ -8501,7 +8501,8 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       }
       return false;
     };
-    const outsideHit = voiceOutsidePointsRef.current.some((point) => pointsMatch(point.x, point.y, event.clientX, event.clientY));
+    const coordinateSuppressionLive = (point) => Number.isFinite(point?.expiresAt) && point.expiresAt > Date.now();
+    const outsideHit = voiceOutsidePointsRef.current.some((point) => coordinateSuppressionLive(point) && pointsMatch(point.x, point.y, event.clientX, event.clientY));
     if (outsideHit) {
       voiceOutsidePointsRef.current = voiceOutsidePointsRef.current.filter((point) => !pointsMatch(point.x, point.y, event.clientX, event.clientY));
       if (matchedSuccessKey() != null) return decide(true);
