@@ -8293,7 +8293,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
     }
     if (!entry && !trackedVoice) {
       const origin = voiceOriginRef.current.get(key);
-      if (voiceEvictedHeldRef.current.has(key) || voiceRejectedRef.current.has(key) || origin?.onVoice === true) rememberCancelledRelease();
+      if (origin?.onVoice !== false) rememberCancelledRelease();
       dropEndingVoiceSuccess();
       finish();
       return;
