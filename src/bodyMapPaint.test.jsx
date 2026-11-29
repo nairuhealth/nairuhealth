@@ -11190,6 +11190,78 @@ test("a moving wheel drops a deferred opener reveal and a clamped wheel keeps it
   }
 });
 
+test("a clamped wheel that times out during a touch keeps the following swipe offset", async () => {
+  const dom = installDom();
+  const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: 0, top: 0, left: 0, right: 320, bottom: 300, width: 320, height: 300, toJSON() { return this; },
+  });
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.hasAttribute("data-app-scroll")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: 300, width: 320, height: 300, toJSON() { return this; } };
+    }
+    if (this.tagName === "BUTTON" && this.getAttribute("data-system-key") && !this.closest("svg")) {
+      return { x: 20, y: 500, top: 500, left: 20, right: 200, bottom: 540, width: 180, height: 40, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  const click = (el) => el.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  const wheel = (el) => el.dispatchEvent(new dom.window.WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 40 }));
+  const press = (type) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, buttons: type === "pointerdown" ? 1 : 0, pointerId: 8, isPrimary: true, pointerType: "touch",
+  });
+  const touch = (type, touches, changed = touches) => {
+    const event = new dom.window.Event(type, { bubbles: true });
+    Object.defineProperty(event, "touches", { value: touches });
+    Object.defineProperty(event, "changedTouches", { value: changed });
+    return event;
+  };
+  try {
+    await act(async () => { root.render(<App />); });
+    const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+    await act(async () => { click(start); });
+    const appa = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Appa"));
+    await act(async () => { click(appa); });
+    const scroller = document.querySelector("[data-app-scroll]");
+    const vision = [...document.querySelectorAll("button")].find((button) => button.getAttribute("data-system-key") === "vision" && !button.closest("svg"));
+    const hearing = [...document.querySelectorAll("button")].find((button) => button.getAttribute("data-system-key") === "hearing" && !button.closest("svg"));
+    await act(async () => { hearing.focus(); });
+    scroller.scrollTop = 0;
+    await act(async () => {
+      scroller.dispatchEvent(press("pointerdown"));
+      vision.focus();
+      wheel(scroller);
+      scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+      scroller.dispatchEvent(touch("touchstart", [{ identifier: 8 }]));
+      scroller.dispatchEvent(press("pointerup"));
+      await new Promise((resolve) => setTimeout(resolve, 180));
+    });
+    assert.equal(scroller.scrollTop, 0, "the clamped wheel keeps the reveal waiting while the finger is down");
+    await act(async () => {
+      scroller.scrollTop = 80;
+      scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+      scroller.dispatchEvent(new dom.window.Event("scrollend", { bubbles: true }));
+      scroller.dispatchEvent(touch("touchend", [], [{ identifier: 8 }]));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    assert.equal(scroller.scrollTop, 80, "the swipe after the clamped wheel keeps that offset");
+    assert.equal(document.activeElement, vision, "the swipe leaves focus on the opener");
+    await act(async () => { root.unmount(); });
+  } finally {
+    dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
+    delete dom.window.SVGElement.prototype.getBoundingClientRect;
+    dom.window.close();
+  }
+});
+
 test("a daily tip stays closed through a paused native swipe and opens once the finger lifts", async () => {
   const dom = installDom();
   dom.window.ResizeObserver = class {

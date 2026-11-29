@@ -379,11 +379,18 @@ function settleNativeScroller(scroller) {
   if (nativeScrollers.size === 0) wheelScrollActive = false;
   if (nativeScrollers.size === 0 && nativeTouchContacts.size === 0) nativeScrollGesture = false;
   releaseNativeScrollHold(moved);
-  if (endingWheel) {
-    releaseGestureScrollWatch();
-    gestureScrollOrigin = null;
-    gestureScrollMovedFlag = false;
-  }
+  if (endingWheel) releaseGestureTrackingIfIdle();
+}
+
+function gestureHoldRemains() {
+  return wheelScrollActive || nativeTouchContacts.size > 0 || scrollerPresses.size > 0 || keyboardActivationHeld() || nativeScrollers.size > 0 || scrollTakeovers > 0;
+}
+
+function releaseGestureTrackingIfIdle() {
+  if (gestureHoldRemains()) return;
+  releaseGestureScrollWatch();
+  gestureScrollOrigin = null;
+  gestureScrollMovedFlag = false;
 }
 
 function clearScrollTakeover() {
@@ -569,6 +576,7 @@ function finishTouchContacts() {
   if (nativeScrollers.size === 0 && scrollTakeovers === 0) {
     nativeScrollGesture = false;
     releaseNativeScrollHold();
+    releaseGestureTrackingIfIdle();
     return;
   }
   if (scrollEndSupported()) return;
