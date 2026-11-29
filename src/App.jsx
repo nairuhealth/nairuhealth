@@ -665,6 +665,8 @@ function beginScrollTakeover() {
     }
     nativeScrollGesture = false;
     releaseNativeScrollHold();
+    releaseGestureTrackingIfIdle();
+    if (!gestureHoldRemains()) clearReleaseKeepsOffset();
   }, 100);
   scrollTakeoverTimers.add(timer);
 }
