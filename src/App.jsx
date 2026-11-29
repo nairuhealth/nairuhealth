@@ -273,6 +273,8 @@ const nativeTouchContacts = new Set();
 let scrollTakeovers = 0;
 let nativeScrollGesture = false;
 let wheelScrollActive = false;
+let detachedParentSurface = null;
+let detachedParentTimer = 0;
 
 function appScrollerOf(target) {
   if (!target || typeof target.hasAttribute !== "function") return null;
@@ -369,11 +371,11 @@ function scrollEndSupported() {
 }
 
 function nativeScrollHeld() {
-  return nativeScrollers.size > 0 || scrollTakeovers > 0 || nativeTouchContacts.size > 0;
+  return nativeScrollers.size > 0 || scrollTakeovers > 0 || nativeTouchContacts.size > 0 || !!detachedParentSurface;
 }
 
 function releaseNativeScrollHold(moved) {
-  if (nativeScrollers.size > 0 || scrollTakeovers > 0 || nativeTouchContacts.size > 0) return;
+  if (nativeScrollers.size > 0 || scrollTakeovers > 0 || nativeTouchContacts.size > 0 || detachedParentSurface) return;
   nativeScrollEnded.forEach((notify) => notify(!!moved));
 }
 
@@ -482,7 +484,7 @@ function settleNativeScroller(scroller) {
 }
 
 function nativeScrollStillHeld() {
-  return wheelScrollActive || nativeTouchContacts.size > 0 || scrollerPresses.size > 0 || nativeScrollers.size > 0 || scrollTakeovers > 0;
+  return wheelScrollActive || nativeTouchContacts.size > 0 || scrollerPresses.size > 0 || nativeScrollers.size > 0 || scrollTakeovers > 0 || !!detachedParentSurface;
 }
 
 function retireFinishedScrollForKeyboard() {
@@ -675,9 +677,11 @@ function watchTouchTargets() {
   touchTargetObserver = new Observer(() => {
     const contactsRetired = retireDisconnectedContacts();
     const scrollersRetired = retireDisconnectedScrollers();
-    const keepTakeover = !!(contactsRetired && keptTakeoverSurface);
+    const keptSurface = keptTakeoverSurface;
+    const keepTakeover = !!(contactsRetired && keptSurface);
     keptTakeoverSurface = null;
     if (!contactsRetired && !scrollersRetired) return;
+    if (keepTakeover && nativeScrollers.size === 0) armDetachedParentTakeover(keptSurface);
     if ((contactsRetired || scrollersRetired) && nativeTouchContacts.size === 0 && nativeScrollers.size === 0 && !keepTakeover) {
       clearScrollTakeover();
       nativeScrollGesture = false;
@@ -737,12 +741,14 @@ function noteNativeScroll(target) {
     armWheelIdle(scroller);
     return;
   }
-  if (!nativeScrollGesture && scrollTakeovers === 0 && nativeTouchContacts.size === 0) return;
+  const keptParent = detachedParentSurface && detachedParentSurface.isConnected && (scroller === detachedParentSurface || (typeof detachedParentSurface.contains === "function" && detachedParentSurface.contains(scroller)));
+  if (!nativeScrollGesture && scrollTakeovers === 0 && nativeTouchContacts.size === 0 && !keptParent) return;
   noteGestureScroll(scroller);
   noteScrollerMovement(scroller);
   nativeScrollGesture = true;
   clearScrollTakeover();
   clearContactFallback();
+  if (keptParent) clearDetachedParentTakeover();
   nativeScrollers.add(scroller);
   watchTouchTargets();
   const timer = nativeScrollTimers.get(scroller);
@@ -766,7 +772,7 @@ function finishTouchContacts() {
   retireDisconnectedScrollers();
   if (nativeTouchContacts.size > 0) return;
   clearContactFallback();
-  if (nativeScrollers.size === 0 && scrollTakeovers === 0) {
+  if (nativeScrollers.size === 0 && scrollTakeovers === 0 && !detachedParentSurface) {
     nativeScrollGesture = false;
     const gestureMoved = gestureScrollMoved();
     retireFinishedScrollForKeyboard();
@@ -822,6 +828,40 @@ function noteTouchCancel(event) {
   armContactFallback();
 }
 
+function clearDetachedParentTakeover() {
+  detachedParentSurface = null;
+  if (!detachedParentTimer) return;
+  clearTimeout(detachedParentTimer);
+  detachedParentTimer = 0;
+}
+
+function releaseDetachedParentHold() {
+  detachedParentSurface = null;
+  if (detachedParentTimer) {
+    clearTimeout(detachedParentTimer);
+    detachedParentTimer = 0;
+  }
+  if (nativeScrollers.size > 0 || nativeTouchContacts.size > 0) return;
+  clearScrollTakeover();
+  nativeScrollGesture = false;
+  const gestureMoved = gestureScrollMoved();
+  retireFinishedScrollForKeyboard();
+  releaseNativeScrollHold(gestureMoved);
+  releaseGestureTrackingIfIdle();
+  if (!gestureHoldRemains()) clearReleaseKeepsOffset();
+}
+
+function armDetachedParentTakeover(surface) {
+  if (!surface || surface.isConnected === false) return;
+  detachedParentSurface = surface;
+  if (detachedParentTimer) clearTimeout(detachedParentTimer);
+  detachedParentTimer = setTimeout(() => {
+    detachedParentTimer = 0;
+    if (!detachedParentSurface) return;
+    releaseDetachedParentHold();
+  }, 800);
+}
+
 function beginScrollTakeover() {
   nativeScrollGesture = true;
   scrollTakeovers += 1;
@@ -829,6 +869,7 @@ function beginScrollTakeover() {
     scrollTakeoverTimers.delete(timer);
     scrollTakeovers = Math.max(0, scrollTakeovers - 1);
     if (nativeScrollers.size > 0) return;
+    if (detachedParentSurface && detachedParentSurface.isConnected) return;
     if (cancelledTouchContacts.size > 0) {
       releaseCancelledContacts();
       return;
@@ -896,6 +937,7 @@ function clearNativeScrollHold() {
   cancelledTouchContacts.clear();
   touchTargets.clear();
   touchScrollSurfaces.clear();
+  clearDetachedParentTakeover();
   if (touchTargetObserver) {
     touchTargetObserver.disconnect();
     touchTargetObserver = null;
