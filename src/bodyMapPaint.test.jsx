@@ -4,7 +4,7 @@ import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { act } from "react-dom/test-utils";
 import { JSDOM } from "jsdom";
-import App, { BodySystemMap, FrameLayer, MEMBERS, MemberDetail, ScrollAndVoice, VoiceModal, observeMapRender } from "./App.jsx";
+import App, { BodySystemMap, FrameLayer, MEMBERS, MemberDetail, ScrollAndVoice, VoiceModal, bindAppScrollListeners, observeMapRender } from "./App.jsx";
 import { BODY_MAP_LAYOUT, SYSTEM_DEFS, VISIBLE_MARKER_RADIUS, closestOnSegment, connectorSegment } from "./bodyMapHit.js";
 
 const CROSSING = { x: 176.8, y: 43.8 };
@@ -10765,6 +10765,139 @@ test("a scrollport resize during a press stays at the swipe offset when the poin
   } finally {
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
     delete dom.window.SVGElement.prototype.getBoundingClientRect;
+    dom.window.close();
+  }
+});
+
+test("a moving swipe keeps the floating clearance until the touch settles and a later Voice tap stays there", async () => {
+  const dom = installDom();
+  const style = document.createElement("style");
+  style.textContent = ".nh-app-scroll { box-sizing: border-box; padding-bottom: 96px; scroll-padding-bottom: 96px; }";
+  document.head.appendChild(style);
+  let frameHeight = 400;
+  const observers = [];
+  const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; observers.push(this); }
+    observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.hasAttribute("data-app-scroll") || this.querySelector?.("[data-app-scroll]")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: frameHeight, width: 320, height: frameHeight, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  const releaseListeners = bindAppScrollListeners();
+  const root = createRoot(document.getElementById("root"));
+  function Harness() {
+    const [screen, setScreen] = useState("member");
+    window.__setScreen = setScreen;
+    return (
+      <div style={{ height: frameHeight, display: "flex", flexDirection: "column" }}>
+        <ScrollAndVoice className="nh-app-scroll" scrollKey="member" screenKey={screen} onVoice={() => {}}>
+          <button type="button" aria-label="Member row">Member</button>
+          <div style={{ height: 1800 }} />
+        </ScrollAndVoice>
+      </div>
+    );
+  }
+  const notify = () => {
+    observers.forEach((observer) => observer.callback([{ target: document.querySelector("[data-app-scroll]"), contentRect: {} }]));
+  };
+  const at = (type, pointerId) => new dom.window.PointerEvent(type, {
+    bubbles: true, cancelable: true, button: 0, pointerId, isPrimary: true, pointerType: "touch", clientX: 40, clientY: 40,
+  });
+  const touch = (type, touches, changed = touches) => {
+    const event = new dom.window.Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "touches", { value: touches });
+    Object.defineProperty(event, "changedTouches", { value: changed });
+    return event;
+  };
+  try {
+    await act(async () => { root.render(<Harness />); });
+    const scroller = document.querySelector("[data-app-scroll]");
+    const voice = document.querySelector('button[aria-label="Voice assistant"]');
+    Object.defineProperty(scroller, "clientHeight", { configurable: true, get() { return frameHeight; } });
+    Object.defineProperty(scroller, "scrollHeight", { configurable: true, get() { return 2000; } });
+    assert.equal(voice.getAttribute("data-voice-docked"), "false", "the tall screen starts with the voice button floating");
+    await act(async () => {
+      scroller.dispatchEvent(at("pointerdown", 7));
+      scroller.dispatchEvent(touch("touchstart", [{ identifier: 7, target: scroller }]));
+      scroller.scrollTop = 48;
+      scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+      scroller.dispatchEvent(at("pointerup", 7));
+      frameHeight = 80;
+      notify();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    assert.equal(voice.getAttribute("data-voice-docked"), "false", "the moving swipe keeps the voice button floating across the docking line");
+    assert.notEqual(scroller.style.paddingBottom, "0px", "the queued dock leaves the floating clearance in place");
+    const padding = parseFloat(getComputedStyle(scroller).paddingBottom) || 0;
+    const unpaddedMax = Math.max(0, scroller.scrollHeight - padding - scroller.clientHeight);
+    scroller.scrollTop = scroller.scrollHeight - scroller.clientHeight;
+    assert.equal(voice.getAttribute("data-voice-docked"), "false", "Voice is still floating when the swipe reaches the clearance");
+    assert.ok(scroller.scrollTop > unpaddedMax, "the saved offset exceeds the unpadded maximum");
+    await act(async () => {
+      scroller.dispatchEvent(new dom.window.Event("scrollend", { bubbles: true }));
+      scroller.dispatchEvent(touch("touchend", [], [{ identifier: 7, target: scroller }]));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const placed = scroller.scrollTop;
+    assert.equal(voice.getAttribute("data-voice-docked"), "true", "the dock applies when the touch settles");
+    assert.equal(scroller.style.paddingBottom, "96px", "the settled dock keeps the clearance under the swipe");
+    assert.equal(scroller.scrollTop, placed, "settling keeps the swipe offset");
+    await act(async () => {
+      voice.dispatchEvent(at("pointerdown", 8));
+      voice.dispatchEvent(at("pointerup", 8));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    assert.equal(scroller.style.paddingBottom, "96px", "the Voice tap keeps the retained clearance");
+    assert.equal(scroller.scrollTop, placed, "the Voice tap keeps the swipe offset");
+    await act(async () => { window.__setScreen("records"); });
+    assert.equal(scroller.style.paddingBottom, "0px", "the next screen clears the retained clearance");
+    await act(async () => {
+      frameHeight = 400;
+      notify();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    assert.equal(voice.getAttribute("data-voice-docked"), "false", "the taller screen lets the voice button float");
+    await act(async () => {
+      scroller.dispatchEvent(at("pointerdown", 9));
+      scroller.dispatchEvent(touch("touchstart", [{ identifier: 9, target: scroller }]));
+      scroller.scrollTop = 48;
+      scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+      scroller.dispatchEvent(at("pointerup", 9));
+      frameHeight = 80;
+      notify();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    scroller.scrollTop = scroller.scrollHeight - scroller.clientHeight;
+    await act(async () => {
+      scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+      scroller.dispatchEvent(new dom.window.Event("scrollend", { bubbles: true }));
+      scroller.dispatchEvent(touch("touchend", [], [{ identifier: 9, target: scroller }]));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    assert.equal(scroller.style.paddingBottom, "96px", "a later swipe retains the clearance when it settles");
+    await act(async () => {
+      scroller.scrollTop = 0;
+      frameHeight = 400;
+      notify();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await act(async () => {
+      frameHeight = 80;
+      notify();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    assert.equal(voice.getAttribute("data-voice-docked"), "true", "the short screen docks the voice button again");
+    assert.equal(scroller.style.paddingBottom, "0px", "the redock at the top of the page drops the empty clearance");
+    await act(async () => { root.unmount(); });
+  } finally {
+    releaseListeners();
+    dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
     dom.window.close();
   }
 });

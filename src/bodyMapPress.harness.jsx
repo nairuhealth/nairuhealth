@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { MEMBERS, MemberDetail, ScrollAndVoice } from "./App.jsx";
+import { MEMBERS, MemberDetail, ScrollAndVoice, bindAppScrollListeners } from "./App.jsx";
 
 function Harness() {
   const [width, setWidth] = useState(520);
   const [height, setHeight] = useState(780);
+  useEffect(() => bindAppScrollListeners(), []);
   window.__setMapWidth = setWidth;
   window.__setStageHeight = setHeight;
   const member = MEMBERS.find((item) => item.id === "appa");

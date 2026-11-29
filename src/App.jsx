@@ -714,6 +714,45 @@ function beginScrollTakeover() {
   scrollTakeoverTimers.add(timer);
 }
 
+export function bindAppScrollListeners() {
+  const onKeyDown = (event) => noteKeyboardActivation(event);
+  const onKeyUp = (event) => finishKeyboardActivation(event);
+  const onBlur = () => cancelKeyboardActivations();
+  const onVisibility = () => {
+    if (document.visibilityState === "hidden") cancelKeyboardActivations();
+  };
+  const onScroll = (event) => noteNativeScroll(event.target);
+  const onScrollEnd = (event) => noteNativeScrollEnd(event.target);
+  const onWheel = (event) => noteUserWheel(event);
+  const onTouchStart = (event) => noteTouchStart(event);
+  const onTouchEnd = (event) => noteTouchContactEnd(event);
+  const onTouchCancel = (event) => noteTouchCancel(event);
+  document.addEventListener("keydown", onKeyDown);
+  document.addEventListener("keyup", onKeyUp);
+  window.addEventListener("blur", onBlur);
+  document.addEventListener("visibilitychange", onVisibility);
+  document.addEventListener("scroll", onScroll, true);
+  document.addEventListener("scrollend", onScrollEnd, true);
+  document.addEventListener("wheel", onWheel, { capture: true, passive: true });
+  document.addEventListener("touchstart", onTouchStart, true);
+  document.addEventListener("touchend", onTouchEnd, true);
+  document.addEventListener("touchcancel", onTouchCancel, true);
+  return () => {
+    document.removeEventListener("keydown", onKeyDown);
+    document.removeEventListener("keyup", onKeyUp);
+    window.removeEventListener("blur", onBlur);
+    document.removeEventListener("visibilitychange", onVisibility);
+    document.removeEventListener("scroll", onScroll, true);
+    document.removeEventListener("scrollend", onScrollEnd, true);
+    document.removeEventListener("wheel", onWheel, true);
+    document.removeEventListener("touchstart", onTouchStart, true);
+    document.removeEventListener("touchend", onTouchEnd, true);
+    document.removeEventListener("touchcancel", onTouchCancel, true);
+    keyboardActivations.clear();
+    clearNativeScrollHold();
+  };
+}
+
 function clearNativeScrollHold() {
   nativeScrollers.clear();
   nativeScrollTimers.forEach((timer) => clearTimeout(timer));
@@ -9237,6 +9276,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
     seenScreen.current = screenKey;
     queuedDock.current = null;
     pendingLayout.current = null;
+    setKeptClearance(0);
     suppressHeldVoice();
     releasePressRef.current();
     setHeldDock(null);
@@ -9367,8 +9407,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       const sealedSwipe = gestureOffsetSealed;
       const keyHoldsOffset = sealedSwipe && keyboardActivationHeld();
       const keep = keyHoldsOffset || (!sealedSwipe && (scrollKeep.current || releaseKeepsOffsetNow(scrolledAway)));
-      if (!keep && nativeScrollHeld()) {
-        scrollSettling.current = false;
+      if (nativeScrollHeld()) {
         if (nativeRevealRetry) return;
         nativeRevealRetry = (movedDuringHold) => {
           if (nativeScrollHeld()) return;
@@ -9400,7 +9439,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
         height,
       };
       const reveal = pendingReveal.current && !gestureMoved;
-      setKeptClearance(live.docked && gestureMoved ? clearanceThatKeepsOffset(scroller) : 0);
+      setKeptClearance(live.docked ? clearanceThatKeepsOffset(scroller) : 0);
       pendingLayout.current = null;
       pendingReveal.current = false;
       const focusedInside = document.activeElement instanceof HTMLElement && scroller.contains(document.activeElement);
@@ -9435,15 +9474,19 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
         width: rect.width,
         height,
       };
+      const retainClearance = (docked) => {
+        setKeptClearance(docked ? clearanceThatKeepsOffset(scroller) : 0);
+      };
       if (focusChanged && skipFocusReveal > 0) {
         if (!inside) return;
-        if (pointerHeld.current || scrollSettling.current) {
+        if (pointerHeld.current || scrollSettling.current || nativeScrollHeld()) {
           pendingLayout.current = next;
           return;
         }
         pendingLayout.current = null;
         pendingReveal.current = false;
         queuedDock.current = next.docked === committedDock.current ? null : next.docked;
+        retainClearance(next.docked);
         setScrollLayout((prev) => {
           if (prev.docked === next.docked && prev.width === next.width && prev.height === next.height && prev.reveal === false) return prev;
           return { ...next, focusTick: prev.focusTick, reveal: false };
@@ -9451,7 +9494,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
         return;
       }
       if (focusChanged && !inside) return;
-      if (pointerHeld.current || (scrollSettling.current && !focusChanged)) {
+      if (pointerHeld.current || (nativeScrollHeld() && !focusChanged) || (scrollSettling.current && !focusChanged)) {
         pendingLayout.current = next;
         if (pointerHeld.current && focusChanged && inside && !scrollKeep.current) pendingReveal.current = true;
         return;
@@ -9459,6 +9502,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       pendingLayout.current = null;
       pendingReveal.current = false;
       queuedDock.current = next.docked === committedDock.current ? null : next.docked;
+      retainClearance(next.docked);
       setScrollLayout((prev) => {
         const focusTick = focusChanged ? prev.focusTick + 1 : prev.focusTick;
         if (!focusChanged && prev.docked === next.docked && prev.width === next.width && prev.height === next.height) return prev;
@@ -9573,9 +9617,12 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
   }, [scrollKey]);
   useLayoutEffect(() => {
     if (scrollSettling.current && pendingLayout.current) {
+      if (nativeScrollHeld()) return;
       const layout = pendingLayout.current;
       pendingLayout.current = null;
       const keep = scrollKeep.current;
+      const scroller = scrollRef.current;
+      setKeptClearance(layout.docked && scroller ? clearanceThatKeepsOffset(scroller) : 0);
       setScrollLayout((prev) => ({
         docked: layout.docked,
         width: layout.width,
@@ -9732,44 +9779,7 @@ export default function App() {
     return () => sheetWatchers.delete(setSheetCount);
   }, []);
 
-  useEffect(() => {
-    const onKeyDown = (event) => noteKeyboardActivation(event);
-    const onKeyUp = (event) => finishKeyboardActivation(event);
-    const onBlur = () => cancelKeyboardActivations();
-    const onVisibility = () => {
-      if (document.visibilityState === "hidden") cancelKeyboardActivations();
-    };
-    const onScroll = (event) => noteNativeScroll(event.target);
-    const onScrollEnd = (event) => noteNativeScrollEnd(event.target);
-    const onWheel = (event) => noteUserWheel(event);
-    const onTouchStart = (event) => noteTouchStart(event);
-    const onTouchEnd = (event) => noteTouchContactEnd(event);
-    const onTouchCancel = (event) => noteTouchCancel(event);
-    document.addEventListener("keydown", onKeyDown);
-    document.addEventListener("keyup", onKeyUp);
-    window.addEventListener("blur", onBlur);
-    document.addEventListener("visibilitychange", onVisibility);
-    document.addEventListener("scroll", onScroll, true);
-    document.addEventListener("scrollend", onScrollEnd, true);
-    document.addEventListener("wheel", onWheel, { capture: true, passive: true });
-    document.addEventListener("touchstart", onTouchStart, true);
-    document.addEventListener("touchend", onTouchEnd, true);
-    document.addEventListener("touchcancel", onTouchCancel, true);
-    return () => {
-      document.removeEventListener("keydown", onKeyDown);
-      document.removeEventListener("keyup", onKeyUp);
-      window.removeEventListener("blur", onBlur);
-      document.removeEventListener("visibilitychange", onVisibility);
-      document.removeEventListener("scroll", onScroll, true);
-      document.removeEventListener("scrollend", onScrollEnd, true);
-      document.removeEventListener("wheel", onWheel, true);
-      document.removeEventListener("touchstart", onTouchStart, true);
-      document.removeEventListener("touchend", onTouchEnd, true);
-      document.removeEventListener("touchcancel", onTouchCancel, true);
-      keyboardActivations.clear();
-      clearNativeScrollHold();
-    };
-  }, []);
+  useEffect(() => bindAppScrollListeners(), []);
 
   useEffect(() => {
     if (showWelcome || showDailyTip || dailyTipSeen || tipDue || blockTimedSheets || sheetCount > 0) return;
