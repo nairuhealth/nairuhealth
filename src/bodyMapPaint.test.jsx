@@ -10500,6 +10500,7 @@ test("a daily tip waits through a native swipe after the browser cancels the poi
     await new Promise((resolve) => setTimeout(resolve, 700));
   });
   assert.equal(document.querySelector("[aria-label=\"Today's Health Tip\"]"), null, "the tip stays closed while the swipe is held");
+  const lift = () => scroller.dispatchEvent(new dom.window.Event("touchend", { bubbles: true }));
   await act(async () => {
     scroller.dispatchEvent(at("pointercancel"));
     scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
@@ -10508,10 +10509,58 @@ test("a daily tip waits through a native swipe after the browser cancels the poi
   assert.equal(document.querySelector("[aria-label=\"Today's Health Tip\"]"), null, "the tip stays closed while the native swipe is scrolling");
   assert.equal(document.querySelector("[role='dialog']"), null, "Home keeps the foreground during the swipe");
   await act(async () => {
+    lift();
     scroller.dispatchEvent(new dom.window.Event("scrollend", { bubbles: true }));
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
   assert.ok(document.querySelector("[aria-label=\"Today's Health Tip\"]"), "the tip opens once the swipe settles");
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("a daily tip stays closed through a paused native swipe and opens once the finger lifts", async () => {
+  const dom = installDom();
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) {
+      const box = target.getBoundingClientRect();
+      this.callback([{ target, contentRect: box }]);
+    }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => { root.render(<App />); });
+  const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+  await act(async () => {
+    start.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const scroller = document.querySelector("[data-app-scroll]");
+  const at = (type) => new dom.window.PointerEvent(type, { bubbles: true, button: 0, pointerId: 3, isPrimary: true, pointerType: "touch" });
+  await act(async () => {
+    scroller.dispatchEvent(at("pointerdown"));
+    await new Promise((resolve) => setTimeout(resolve, 700));
+  });
+  assert.equal(document.querySelector("[aria-label=\"Today's Health Tip\"]"), null, "the tip stays closed while the swipe is held");
+  await act(async () => {
+    scroller.dispatchEvent(at("pointercancel"));
+    scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  });
+  assert.equal(document.querySelector("[aria-label=\"Today's Health Tip\"]"), null, "the tip stays closed through a pause longer than the scroll fallback");
+  await act(async () => {
+    scroller.dispatchEvent(new dom.window.Event("scrollend", { bubbles: true }));
+    scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.equal(document.querySelector("[aria-label=\"Today's Health Tip\"]"), null, "the tip stays closed when the same swipe resumes");
+  await act(async () => {
+    scroller.dispatchEvent(new dom.window.Event("touchend", { bubbles: true }));
+    scroller.dispatchEvent(new dom.window.Event("scrollend", { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.ok(document.querySelector("[aria-label=\"Today's Health Tip\"]"), "the tip opens once the finger lifts and the swipe settles");
   await act(async () => { root.unmount(); });
   dom.window.close();
 });

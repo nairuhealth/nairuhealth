@@ -267,6 +267,7 @@ const nativeScrollers = new Set();
 const nativeScrollEnded = new Set();
 const nativeScrollTimers = new Map();
 const scrollTakeoverTimers = new Set();
+const nativeTouchContacts = new Set();
 let scrollTakeovers = 0;
 let nativeScrollGesture = false;
 
@@ -276,12 +277,16 @@ function appScrollerOf(target) {
   return typeof target.closest === "function" ? target.closest("[data-app-scroll]") : null;
 }
 
+function scrollEndSupported() {
+  return typeof window !== "undefined" && "onscrollend" in window;
+}
+
 function nativeScrollHeld() {
-  return nativeScrollers.size > 0 || scrollTakeovers > 0;
+  return nativeScrollers.size > 0 || scrollTakeovers > 0 || nativeTouchContacts.size > 0;
 }
 
 function releaseNativeScrollHold() {
-  if (nativeScrollers.size > 0 || scrollTakeovers > 0) return;
+  if (nativeScrollers.size > 0 || scrollTakeovers > 0 || nativeTouchContacts.size > 0) return;
   nativeScrollEnded.forEach((notify) => notify());
 }
 
@@ -290,38 +295,80 @@ function settleNativeScroller(scroller) {
   if (timer) clearTimeout(timer);
   nativeScrollTimers.delete(scroller);
   nativeScrollers.delete(scroller);
-  if (nativeScrollers.size === 0) nativeScrollGesture = false;
+  if (nativeScrollers.size === 0 && nativeTouchContacts.size === 0) nativeScrollGesture = false;
   releaseNativeScrollHold();
 }
 
-function noteNativeScroll(target) {
-  if (!nativeScrollGesture) return;
-  const scroller = appScrollerOf(target);
-  if (!scroller) return;
-  if (scrollTakeovers > 0) {
-    scrollTakeovers = 0;
-    scrollTakeoverTimers.forEach((timer) => clearTimeout(timer));
-    scrollTakeoverTimers.clear();
-  }
-  nativeScrollers.add(scroller);
+function clearScrollTakeover() {
+  if (scrollTakeovers === 0 && scrollTakeoverTimers.size === 0) return;
+  scrollTakeovers = 0;
+  scrollTakeoverTimers.forEach((timer) => clearTimeout(timer));
+  scrollTakeoverTimers.clear();
+}
+
+function armScrollFallback(scroller) {
   const timer = nativeScrollTimers.get(scroller);
   if (timer) clearTimeout(timer);
   nativeScrollTimers.set(scroller, setTimeout(() => settleNativeScroller(scroller), 120));
 }
 
+function noteNativeScroll(target) {
+  if (!nativeScrollGesture && nativeTouchContacts.size === 0) return;
+  const scroller = appScrollerOf(target);
+  if (!scroller) return;
+  nativeScrollGesture = true;
+  clearScrollTakeover();
+  nativeScrollers.add(scroller);
+  const timer = nativeScrollTimers.get(scroller);
+  if (timer) clearTimeout(timer);
+  nativeScrollTimers.delete(scroller);
+  if (nativeTouchContacts.size === 0 && !scrollEndSupported()) armScrollFallback(scroller);
+}
+
 function noteNativeScrollEnd(target) {
   const scroller = appScrollerOf(target);
   if (!scroller || !nativeScrollers.has(scroller)) return;
+  if (nativeTouchContacts.size > 0) {
+    const timer = nativeScrollTimers.get(scroller);
+    if (timer) clearTimeout(timer);
+    nativeScrollTimers.delete(scroller);
+    nativeScrollers.delete(scroller);
+    return;
+  }
   settleNativeScroller(scroller);
 }
 
-function beginScrollTakeover() {
+function noteTouchContactEnd(event) {
+  if (nativeTouchContacts.size === 0) return;
+  const touches = event?.touches;
+  if (touches && typeof touches.length === "number") {
+    const remaining = new Set();
+    for (let index = 0; index < touches.length; index += 1) remaining.add(touches[index].identifier);
+    for (const id of nativeTouchContacts) {
+      if (!remaining.has(id)) nativeTouchContacts.delete(id);
+    }
+  } else {
+    nativeTouchContacts.clear();
+  }
+  if (nativeTouchContacts.size > 0) return;
+  if (nativeScrollers.size === 0 && scrollTakeovers === 0) {
+    nativeScrollGesture = false;
+    releaseNativeScrollHold();
+    return;
+  }
+  if (scrollEndSupported()) return;
+  for (const scroller of nativeScrollers) armScrollFallback(scroller);
+}
+
+function beginScrollTakeover(event) {
   nativeScrollGesture = true;
+  if (event?.pointerType === "touch") nativeTouchContacts.add(event.pointerId == null ? "touch" : event.pointerId);
   scrollTakeovers += 1;
   const timer = setTimeout(() => {
     scrollTakeoverTimers.delete(timer);
     scrollTakeovers = Math.max(0, scrollTakeovers - 1);
-    if (nativeScrollers.size === 0) nativeScrollGesture = false;
+    if (nativeTouchContacts.size > 0 || nativeScrollers.size > 0) return;
+    nativeScrollGesture = false;
     releaseNativeScrollHold();
   }, 100);
   scrollTakeoverTimers.add(timer);
@@ -333,6 +380,7 @@ function clearNativeScrollHold() {
   nativeScrollTimers.clear();
   scrollTakeoverTimers.forEach((timer) => clearTimeout(timer));
   scrollTakeoverTimers.clear();
+  nativeTouchContacts.clear();
   scrollTakeovers = 0;
   nativeScrollGesture = false;
 }
@@ -8914,7 +8962,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       const lastPointer = scrollerPresses.size === 1;
       const offsetsMoved = lastPointer && (scroller.scrollTop !== pressOriginTop || scroller.scrollLeft !== pressOriginLeft);
       const scrolledAway = pressScrolled || offsetsMoved;
-      if (event.type === "pointercancel") beginScrollTakeover();
+      if (event.type === "pointercancel") beginScrollTakeover(event);
       scrollerPresses.delete(key);
       pointerHeld.current = scrollerPresses.size > 0;
       if (pointerHeld.current) return;
@@ -9257,12 +9305,15 @@ export default function App() {
     };
     const onScroll = (event) => noteNativeScroll(event.target);
     const onScrollEnd = (event) => noteNativeScrollEnd(event.target);
+    const onTouchEnd = (event) => noteTouchContactEnd(event);
     document.addEventListener("keydown", onKeyDown);
     document.addEventListener("keyup", onKeyUp);
     window.addEventListener("blur", onBlur);
     document.addEventListener("visibilitychange", onVisibility);
     document.addEventListener("scroll", onScroll, true);
     document.addEventListener("scrollend", onScrollEnd, true);
+    document.addEventListener("touchend", onTouchEnd, true);
+    document.addEventListener("touchcancel", onTouchEnd, true);
     return () => {
       document.removeEventListener("keydown", onKeyDown);
       document.removeEventListener("keyup", onKeyUp);
@@ -9270,6 +9321,8 @@ export default function App() {
       document.removeEventListener("visibilitychange", onVisibility);
       document.removeEventListener("scroll", onScroll, true);
       document.removeEventListener("scrollend", onScrollEnd, true);
+      document.removeEventListener("touchend", onTouchEnd, true);
+      document.removeEventListener("touchcancel", onTouchEnd, true);
       keyboardActivations.clear();
       clearNativeScrollHold();
     };
