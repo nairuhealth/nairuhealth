@@ -311,10 +311,7 @@ function releaseGestureScrollWatch() {
 }
 
 function endGestureTracking() {
-  if (wheelScrollActive) return;
-  releaseGestureScrollWatch();
-  gestureScrollOrigin = null;
-  gestureScrollMovedFlag = false;
+  releaseGestureTrackingIfIdle();
 }
 
 function noteGestureOrigin(scroller) {

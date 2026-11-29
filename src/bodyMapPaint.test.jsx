@@ -11246,6 +11246,12 @@ test("a clamped wheel that times out during a touch keeps the following swipe of
     });
     assert.equal(scroller.scrollTop, 0, "the clamped wheel keeps the reveal waiting while the finger is down");
     await act(async () => {
+      vision.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: " ", bubbles: true }));
+      vision.dispatchEvent(new dom.window.KeyboardEvent("keyup", { key: " ", bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    assert.equal(scroller.scrollTop, 0, "releasing Space leaves the page still while the finger is down");
+    await act(async () => {
       scroller.scrollTop = 80;
       scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
       scroller.dispatchEvent(new dom.window.Event("scrollend", { bubbles: true }));
