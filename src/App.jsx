@@ -273,6 +273,7 @@ const nativeTouchContacts = new Set();
 let scrollTakeovers = 0;
 let nativeScrollGesture = false;
 let wheelScrollActive = false;
+const wheelSurfaces = new Set();
 let detachedParentSurface = null;
 let detachedParentTimer = 0;
 
@@ -466,6 +467,7 @@ function settleNativeScroller(scroller) {
   if (timer) clearTimeout(timer);
   nativeScrollTimers.delete(scroller);
   const endingWheel = wheelScrollActive && nativeScrollers.size === 1 && nativeScrollers.has(scroller);
+  wheelSurfaces.delete(scroller);
   nativeScrollers.delete(scroller);
   const gestureMoved = gestureScrollMoved();
   const moved = endingWheel && gestureMoved;
@@ -473,7 +475,7 @@ function settleNativeScroller(scroller) {
     deferredReveal = null;
     cancelDeferredRevealWatch();
   }
-  if (nativeScrollers.size === 0) wheelScrollActive = false;
+  if (wheelSurfaces.size === 0) wheelScrollActive = false;
   if (nativeScrollers.size === 0 && nativeTouchContacts.size === 0) nativeScrollGesture = false;
   retireFinishedScrollForKeyboard();
   releaseNativeScrollHold(moved || gestureMoved);
@@ -531,7 +533,9 @@ function armScrollFallback(scroller) {
       settleNativeScroller(scroller);
       return;
     }
+    wheelSurfaces.delete(scroller);
     nativeScrollers.delete(scroller);
+    if (wheelSurfaces.size === 0) wheelScrollActive = false;
     releaseCancelledContacts();
     if (cancelledTouchContacts.size > 0 || nativeScrollers.size > 0 || nativeTouchContacts.size > 0) {
       retireCancelledContacts();
@@ -572,15 +576,19 @@ function noteUserWheel(event) {
   if (!scroller) return;
   const keptParent = !!(detachedParentSurface && detachedParentSurface.isConnected && scroller === detachedParentSurface);
   const followsDescendant = wheelFollowsSettlingDescendant(scroller);
-  if ((nativeScrollGesture || scrollTakeovers > 0) && !keptParent && !followsDescendant) return;
+  const ownsWheel = wheelSurfaces.has(scroller);
+  if ((nativeScrollGesture || scrollTakeovers > 0) && !keptParent && !followsDescendant && !ownsWheel) return;
+  const recordedMove = gestureScrollMoved();
   const heldOrigin = gestureScrollOrigin && nativeScrollers.has(gestureScrollOrigin.scroller);
   const starting = !wheelScrollActive || !gestureScrollOrigin || (!heldOrigin && gestureScrollOrigin.scroller !== scroller);
   rememberScrollOffset(scroller);
   wheelScrollActive = true;
+  wheelSurfaces.add(scroller);
   nativeScrollers.add(scroller);
   consumeDetachedParent(scroller);
   watchTouchTargets();
   if (starting) noteGestureOrigin(scroller);
+  if (recordedMove && (followsDescendant || keptParent || ownsWheel)) gestureScrollMovedFlag = true;
   armWheelIdle(scroller);
 }
 
@@ -946,6 +954,7 @@ export function bindAppScrollListeners() {
 
 function clearNativeScrollHold() {
   nativeScrollers.clear();
+  wheelSurfaces.clear();
   nativeScrollTimers.forEach((timer) => clearTimeout(timer));
   nativeScrollTimers.clear();
   scrollTakeoverTimers.forEach((timer) => clearTimeout(timer));
