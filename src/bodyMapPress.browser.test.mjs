@@ -614,6 +614,28 @@ test("a real pointer press across the map breakpoint opens the system detail", {
     await new Promise((resolve) => setTimeout(resolve, 100));
     const afterScrollTo = await evaluate(`document.querySelector("[role='dialog']") ? "open" : "closed"`);
     assert.equal(afterScrollTo, "closed", "a scrollTo away and back does not open the label");
+    const voicePoint = await waitFor(async () => evaluate(`(() => {
+      const button = document.querySelector('button[aria-label="Voice assistant"]');
+      if (!button) return null;
+      const box = button.getBoundingClientRect();
+      if (box.width < 8 || box.top < 0 || box.bottom > window.innerHeight) return null;
+      const x = Math.round(box.left + box.width / 2);
+      const y = Math.round(box.top + box.height / 2);
+      const hit = document.elementFromPoint(x, y);
+      if (!hit || hit.closest('button[aria-label="Voice assistant"]') !== button) return null;
+      return { x, y };
+    })()`), "voice button");
+    await evaluate("window.__voiceOpens = 0");
+    await c("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: voicePoint.x, y: voicePoint.y, id: 1 }] });
+    await c("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: 8, y: 8, id: 1 }] });
+    await c("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const afterSlide = await evaluate("window.__voiceOpens || 0");
+    assert.equal(afterSlide, 0, "a touch that leaves Voice before release keeps the assistant closed");
+    await c("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: voicePoint.x, y: voicePoint.y, id: 1 }] });
+    await c("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    const afterTap = await waitFor(async () => evaluate("window.__voiceOpens === 1 ? 1 : null"), "voice tap");
+    assert.equal(afterTap, 1, "a touch that stays on Voice opens the assistant");
   } finally {
     if (ws && ws.readyState !== WebSocket.CLOSED) ws.close();
     await stopChrome(chrome);
