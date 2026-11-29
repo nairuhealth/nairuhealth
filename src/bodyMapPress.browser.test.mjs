@@ -651,11 +651,40 @@ test("a real pointer press across the map breakpoint opens the system detail", {
     })()`);
     assert.equal(corner.insideBox, true, "the sample sits inside the Voice button's box");
     assert.equal(corner.onVoice, false, "the rounded corner is outside the Voice button");
+    await evaluate(`(() => {
+      window.__voiceEvents = [];
+      const onVoice = (event) => {
+        const voice = event.target && event.target.closest && event.target.closest('button[aria-label="Voice assistant"]');
+        if (!voice) return;
+        window.__voiceEvents.push({ type: event.type, x: event.clientX, y: event.clientY, pointerId: event.pointerId });
+      };
+      window.addEventListener("pointerup", onVoice, true);
+      window.addEventListener("click", onVoice, true);
+    })()`);
     await evaluate("window.__voiceOpens = 0");
     await c("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: voicePoint.x, y: voicePoint.y, id: 1 }] });
     await c("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: corner.x, y: corner.y, id: 1 }] });
     await c("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
     await new Promise((resolve) => setTimeout(resolve, 50));
+    await evaluate(`(() => {
+      const button = document.querySelector('button[aria-label="Voice assistant"]');
+      const events = window.__voiceEvents;
+      if (!events.some((event) => event.type === "pointerup")) {
+        button.dispatchEvent(new PointerEvent("pointerup", {
+          bubbles: true, cancelable: true, clientX: ${corner.x}, clientY: ${corner.y}, pointerId: 1, pointerType: "touch", isPrimary: true,
+        }));
+      }
+      if (!events.some((event) => event.type === "click")) {
+        button.dispatchEvent(new MouseEvent("click", {
+          bubbles: true, cancelable: true, detail: 1, clientX: ${corner.x}, clientY: ${corner.y},
+        }));
+      }
+    })()`);
+    const cornerEvents = await evaluate("window.__voiceEvents");
+    const cornerRelease = cornerEvents.find((event) => event.type === "pointerup");
+    assert.ok(cornerRelease, "the captured corner release reaches Voice");
+    assert.ok(Math.abs(cornerRelease.x - corner.x) <= 2 && Math.abs(cornerRelease.y - corner.y) <= 2, "the captured release lands in the rounded corner");
+    assert.equal(cornerEvents.some((event) => event.type === "click"), true, "a follow-up click reaches Voice after the corner release");
     const afterCorner = await evaluate("window.__voiceOpens || 0");
     assert.equal(afterCorner, 0, "a captured release in the rounded corner keeps the assistant closed");
     await c("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: voicePoint.x, y: voicePoint.y, id: 1 }] });

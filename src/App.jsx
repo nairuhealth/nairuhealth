@@ -8187,6 +8187,20 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       consumeReleased(id, cancelled.get(id));
       return decide(true);
     }
+    if (!releaseLandsOnVoice(voiceButton(), event)) {
+      let pendingKey = null;
+      for (const [key, entry] of cancelled) {
+        if (entry.released === true && entry.pendingClick) {
+          pendingKey = key;
+          break;
+        }
+      }
+      if (pendingKey != null) {
+        if (latestVoiceReleaseRef.current?.key === pendingKey) latestVoiceReleaseRef.current = null;
+        consumeReleased(pendingKey, cancelled.get(pendingKey));
+        return decide(true);
+      }
+    }
     const latest = latestVoiceReleaseRef.current;
     latestVoiceReleaseRef.current = null;
     if (latest && !latest.cancelled && latest.activation === voiceActivationRef.current) return decide(false);
