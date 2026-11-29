@@ -280,6 +280,12 @@ function appScrollerOf(target) {
   return typeof target.closest === "function" ? target.closest("[data-app-scroll]") : null;
 }
 
+function scrollingHoldTarget(target) {
+  if (!target || typeof target.hasAttribute !== "function") return null;
+  if (nativeScrollers.has(target) || target.hasAttribute("data-app-scroll")) return target;
+  return null;
+}
+
 function scrollEndSupported() {
   return typeof window !== "undefined" && "onscrollend" in window;
 }
@@ -600,7 +606,7 @@ function noteTouchStart(event) {
 }
 
 function noteNativeScroll(target) {
-  const scroller = appScrollerOf(target);
+  const scroller = scrollingHoldTarget(target);
   if (!scroller) return;
   if (wheelScrollActive && nativeTouchContacts.size === 0 && !nativeScrollGesture && scrollTakeovers === 0) {
     noteGestureScroll(scroller);
@@ -621,7 +627,7 @@ function noteNativeScroll(target) {
 }
 
 function noteNativeScrollEnd(target) {
-  const scroller = appScrollerOf(target);
+  const scroller = scrollingHoldTarget(target);
   if (!scroller || !nativeScrollers.has(scroller)) return;
   if (nativeTouchContacts.size > 0) {
     settleNativeScroller(scroller);

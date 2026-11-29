@@ -11350,6 +11350,74 @@ test("a wheel scroll that crosses the docking line docks the voice button when t
   }
 });
 
+test("a child scrollend leaves the outer wheel hold active", async () => {
+  const dom = installDom();
+  const style = document.createElement("style");
+  style.textContent = ".nh-app-scroll { box-sizing: border-box; padding-bottom: 96px; scroll-padding-bottom: 96px; }";
+  document.head.appendChild(style);
+  let frameHeight = 400;
+  const observers = [];
+  const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; observers.push(this); }
+    observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.hasAttribute("data-app-scroll") || this.querySelector?.("[data-app-scroll]")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: frameHeight, width: 320, height: frameHeight, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  const releaseListeners = bindAppScrollListeners();
+  const root = createRoot(document.getElementById("root"));
+  try {
+    await act(async () => {
+      root.render(
+        <div style={{ height: 400, display: "flex", flexDirection: "column" }}>
+          <ScrollAndVoice className="nh-app-scroll" scrollKey="member" onVoice={() => {}}>
+            <div data-strip style={{ overflow: "auto", height: 48 }}>
+              <div style={{ height: 240 }} />
+            </div>
+            <button type="button">Member</button>
+            <div style={{ height: 1800 }} />
+          </ScrollAndVoice>
+        </div>,
+      );
+    });
+    const scroller = document.querySelector("[data-app-scroll]");
+    const strip = document.querySelector("[data-strip]");
+    const voice = document.querySelector('button[aria-label="Voice assistant"]');
+    const notify = () => {
+      observers.forEach((observer) => observer.callback([{ target: scroller, contentRect: scroller.getBoundingClientRect() }]));
+    };
+    await act(async () => {
+      scroller.dispatchEvent(new dom.window.WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 40 }));
+      frameHeight = 80;
+      notify();
+    });
+    assert.equal(voice.getAttribute("data-voice-docked"), "false", "the wheel holds the dock while the short screen is queued");
+    await act(async () => {
+      strip.dispatchEvent(new dom.window.Event("scrollend", { bubbles: true }));
+      scroller.scrollTop = 48;
+      scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+    });
+    assert.equal(voice.getAttribute("data-voice-docked"), "false", "a child scrollend leaves the outer wheel hold active");
+    assert.equal(scroller.scrollTop, 48, "the outer page keeps the offset from the scroll that follows the child scrollend");
+    await act(async () => {
+      scroller.dispatchEvent(new dom.window.Event("scrollend", { bubbles: true }));
+    });
+    assert.equal(voice.getAttribute("data-voice-docked"), "true", "the outer scrollend docks the voice button when the wheel settles");
+    assert.equal(scroller.scrollTop, 48, "the settled outer wheel keeps the offset from the outer scroll");
+    await act(async () => { root.unmount(); });
+  } finally {
+    releaseListeners();
+    dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
+    dom.window.close();
+  }
+});
+
 test("a touch that finishes while Space is held lets the later Space release reveal the replacement", async () => {
   const dom = installDom();
   let width = 480;
