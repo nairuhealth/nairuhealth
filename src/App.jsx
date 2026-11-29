@@ -421,11 +421,21 @@ function clearScrollTakeover() {
 function armScrollFallback(scroller) {
   const timer = nativeScrollTimers.get(scroller);
   if (timer) clearTimeout(timer);
-  nativeScrollTimers.set(scroller, setTimeout(() => {
-    sealOffsetFromCancelledContacts();
-    retireCancelledContacts();
-    settleNativeScroller(scroller);
-  }, 120));
+  const fallback = setTimeout(() => {
+    if (nativeScrollTimers.get(scroller) !== fallback) return;
+    nativeScrollTimers.delete(scroller);
+    if (cancelledTouchContacts.size === 0) {
+      settleNativeScroller(scroller);
+      return;
+    }
+    nativeScrollers.delete(scroller);
+    releaseCancelledContacts();
+    if (cancelledTouchContacts.size > 0 || nativeScrollers.size > 0 || nativeTouchContacts.size > 0) {
+      retireCancelledContacts();
+      settleNativeScroller(scroller);
+    }
+  }, 120);
+  nativeScrollTimers.set(scroller, fallback);
 }
 
 function armWheelIdle(scroller) {
