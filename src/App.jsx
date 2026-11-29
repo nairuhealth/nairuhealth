@@ -3732,7 +3732,9 @@ export function BodySystemMap({ memberId, onSystemClick }) {
         if (sample.clientX === state.x && sample.clientY === state.y) return;
         state.moved = true;
         const local = svgLocalPoint(svg, sample);
-        if (local && !selectionContainsPoint(state, local)) state.leftTarget = true;
+        if (!local) return;
+        const resolved = bodyMapHit(local);
+        if (!selectionContainsPoint(state, local) || (resolved && resolved.system.key !== state.key)) state.leftTarget = true;
       });
     };
     const onMove = (event) => {

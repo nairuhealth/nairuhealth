@@ -310,6 +310,33 @@ test("a drag from Cardio onto the Respiration marker does not open Cardio", asyn
   });
   assert.deepEqual(opened, [], "releasing on the Respiration marker cancels the Cardio press");
 
+  await act(async () => {
+    cardio.dispatchEvent(at("pointerdown", 244, 100.5));
+    dom.window.dispatchEvent(at("pointermove", 213, 95));
+    dom.window.dispatchEvent(at("pointermove", 244, 100.5));
+    dom.window.dispatchEvent(at("pointerup", 244, 100.5));
+  });
+  assert.deepEqual(opened, [], "a drag onto the Respiration marker and back stays closed");
+
+  const batched = at("pointermove", 244, 100.5);
+  batched.getCoalescedEvents = () => [
+    { clientX: 213, clientY: 95 },
+    { clientX: 244, clientY: 100.5 },
+  ];
+  await act(async () => {
+    cardio.dispatchEvent(at("pointerdown", 244, 100.5));
+    dom.window.dispatchEvent(batched);
+    dom.window.dispatchEvent(at("pointerup", 244, 100.5));
+  });
+  assert.deepEqual(opened, [], "a coalesced drag onto the Respiration marker and back stays closed");
+
+  await act(async () => {
+    cardio.dispatchEvent(at("pointerdown", 244, 100.5));
+    dom.window.dispatchEvent(at("pointermove", 245, 100.5));
+    dom.window.dispatchEvent(at("pointerup", 245, 100.5));
+  });
+  assert.deepEqual(opened, ["cardio"], "a one-pixel move that stays on Cardio opens it");
+
   await act(async () => { root.unmount(); });
   dom.window.close();
 });
