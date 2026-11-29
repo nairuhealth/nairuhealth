@@ -4986,6 +4986,44 @@ test("coincident Voice releases stay closed until the successful pointer's click
   await run(true, true);
 });
 
+test("a Voice click away from its successful release stays closed", async () => {
+  const dom = installDom();
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="home" onVoice={() => opened.push("voice")}>
+        <button type="button">Choose row</button>
+      </ScrollAndVoice>,
+    );
+  });
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  const box = { x: 200, y: 320, top: 320, left: 200, right: 360, bottom: 400, width: 160, height: 80, toJSON() { return this; } };
+  voice.getBoundingClientRect = () => box;
+  document.elementFromPoint = (x, y) => (x >= 200 && x <= 360 && y >= 320 && y <= 400 ? voice : document.body);
+  const at = (type, pointerId, x, y) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: x, clientY: y, pointerId, isPrimary: true, pointerType: "touch",
+  });
+  const identifiedClick = (x, y) => new dom.window.PointerEvent("click", {
+    bubbles: true, cancelable: true, detail: 1, pointerId: 5, clientX: x, clientY: y, pointerType: "touch",
+  });
+  await act(async () => {
+    voice.dispatchEvent(at("pointerdown", 5, 260, 360));
+    voice.dispatchEvent(at("pointerup", 5, 260, 360));
+  });
+  await act(async () => {
+    voice.dispatchEvent(identifiedClick(300, 360));
+  });
+  assert.deepEqual(opened, [], "a click away from the successful release stays closed");
+  await act(async () => {
+    voice.dispatchEvent(identifiedClick(260, 360));
+  });
+  assert.deepEqual(opened, ["voice"], "the click at the successful release still opens the assistant");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("an equidistant click between two Voice releases stays closed", async () => {
   const dom = installDom();
   const opened = [];
@@ -5742,6 +5780,15 @@ test("an evicted Voice press stays closed when its release arrives", async () =>
     voice.dispatchEvent(identifiedClick(1));
   });
   assert.deepEqual(opened, [], "the evicted Voice press stays closed when its release arrives");
+  await act(async () => {
+    for (let pointerId = 31; pointerId <= 35; pointerId += 1) {
+      voice.dispatchEvent(at("pointerdown", pointerId));
+    }
+    dom.window.dispatchEvent(new dom.window.Event("blur"));
+    voice.dispatchEvent(at("pointerup", 31));
+    voice.dispatchEvent(identifiedClick(31));
+  });
+  assert.deepEqual(opened, [], "an evicted Voice press stays closed when newer presses replace it before the release");
   await act(async () => {
     voice.dispatchEvent(identifiedClick(5));
   });

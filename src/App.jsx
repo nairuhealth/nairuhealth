@@ -8010,7 +8010,14 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
   const voiceClearedRef = useRef(new Set());
   const voiceOutsidePointsRef = useRef([]);
   const voiceOriginRef = useRef(new Map());
+  const voiceRejectedRef = useRef(new Set());
   const voiceActivationRef = useRef(0);
+  const rejectVoicePointer = (key) => {
+    const rejected = voiceRejectedRef.current;
+    rejected.delete(key);
+    rejected.add(key);
+    while (rejected.size > 4) rejected.delete(rejected.values().next().value);
+  };
   const releaseVoiceEpoch = (key) => {
     if (voicePointersRef.current.has(key) || voiceCancelledRef.current.has(key)) return;
     voicePressEpochRef.current.delete(key);
@@ -8074,6 +8081,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
     voiceClearedRef.current.clear();
     voiceOutsidePointsRef.current = [];
     voiceOriginRef.current.clear();
+    voiceRejectedRef.current.clear();
     syncVoiceOrigins();
     syncVoiceBlock();
   };
@@ -8106,8 +8114,16 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       if (entry.released === true) released.push(key);
       else abandoned.push(key);
     });
-    while (released.length > 4) releaseVoiceCancellation(released.shift());
-    while (abandoned.length > 4) dropVoiceCancellation(abandoned.shift());
+    while (released.length > 4) {
+      const dropped = released.shift();
+      rejectVoicePointer(dropped);
+      releaseVoiceCancellation(dropped);
+    }
+    while (abandoned.length > 4) {
+      const dropped = abandoned.shift();
+      rejectVoicePointer(dropped);
+      dropVoiceCancellation(dropped);
+    }
   };
   const dropUnconsumedVoiceSuccess = () => {
     voiceActivationRef.current += 1;
@@ -8249,12 +8265,18 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
     }
     if (!entry && !trackedVoice) {
       const origin = voiceOriginRef.current.get(key);
-      if (origin?.onVoice === true || origin == null) rememberCancelledRelease();
+      if (voiceRejectedRef.current.has(key) || origin?.onVoice === true) rememberCancelledRelease();
       dropEndingVoiceSuccess();
       finish();
       return;
     }
     if (trackedVoice && entry) {
+      if (voiceOriginRef.current.get(key)?.onVoice !== true || voiceRejectedRef.current.has(key)) {
+        rememberCancelledRelease();
+        dropEndingVoiceSuccess();
+        finish();
+        return;
+      }
       voiceCancelledRef.current.delete(key);
       syncVoiceBlock();
       noteRelease(false);
@@ -8269,6 +8291,12 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
     }
     if (entry) {
       rememberCancelledRelease();
+      finish();
+      return;
+    }
+    if (voiceOriginRef.current.get(key)?.onVoice !== true || voiceRejectedRef.current.has(key) || !trackedVoice) {
+      if (voiceRejectedRef.current.has(key) || voiceOriginRef.current.get(key)?.onVoice === true) rememberCancelledRelease();
+      dropEndingVoiceSuccess();
       finish();
       return;
     }
@@ -8300,19 +8328,21 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       voiceOutsidePointsRef.current = voiceOutsidePointsRef.current.filter((point) => point.key !== key);
     };
     if (id != null && id !== 0) {
+      if (voiceRejectedRef.current.has(id)) return decide(true);
       const success = voiceSuccessRef.current.get(id);
       const recorded = latestVoiceReleaseRef.current;
       const activation = voiceActivationRef.current;
-      const matchedSuccess = !!(success && success.cancelled === false && success.activation === activation);
-      const latestSuccess = !!(recorded && recorded.key === id && recorded.cancelled === false && recorded.activation === activation);
-      if (recorded?.key === id) latestVoiceReleaseRef.current = null;
-      voiceSuccessRef.current.delete(id);
+      const atRelease = (entry) => !!entry && pointsMatch(entry.x, entry.y, event.clientX, event.clientY);
+      const matchedSuccess = !!(success && success.cancelled === false && success.activation === activation && atRelease(success));
+      const latestSuccess = !!(recorded && recorded.key === id && recorded.cancelled === false && recorded.activation === activation && atRelease(recorded));
       if (cancelled.has(id)) {
         consumeReleased(id, cancelled.get(id));
         return decide(true);
       }
       if (matchedSuccess || latestSuccess) {
+        voiceSuccessRef.current.delete(id);
         voiceArmedRef.current.delete(id);
+        if (recorded?.key === id) latestVoiceReleaseRef.current = null;
         return decide(false);
       }
       return decide(true);
@@ -8522,7 +8552,10 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
         ? target.closest('button[aria-label="Voice assistant"]')
         : null;
       const onVoice = !!(voice && footerRef.current?.contains(voice) && (event.button == null || event.button === 0));
-      if (onVoice) supersedePendingVoiceClick(key);
+      if (onVoice) {
+        voiceRejectedRef.current.delete(key);
+        supersedePendingVoiceClick(key);
+      }
       noteVoiceEpoch(key, onVoice);
       voiceOriginRef.current.delete(key);
       voiceOriginRef.current.set(key, { onVoice, epoch: voicePressEpochRef.current.get(key) ?? 0 });
@@ -8533,7 +8566,12 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
         else ordinaryOrigins.push(originKey);
       });
       while (ordinaryOrigins.length > 4) voiceOriginRef.current.delete(ordinaryOrigins.shift());
-      while (voiceOrigins.length > 4) voiceOriginRef.current.delete(voiceOrigins.shift());
+      while (voiceOrigins.length > 4) {
+        const dropped = voiceOrigins.shift();
+        voiceOriginRef.current.delete(dropped);
+        voicePointersRef.current.delete(dropped);
+        rejectVoicePointer(dropped);
+      }
       syncVoiceOrigins();
       if (onVoice) voicePointersRef.current.add(key);
       const starting = !pointerHeld.current;
