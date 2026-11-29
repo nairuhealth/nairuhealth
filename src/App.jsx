@@ -8480,6 +8480,8 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
             if (pointsMatch(voiceSuccessRef.current.get(successKey)?.x, voiceSuccessRef.current.get(successKey)?.y, event.clientX, event.clientY)) return acceptMatchedSuccess(successKey);
             return decide(true);
           }
+          const samePoint = !!pending && !!success && pending.x === success.x && pending.y === success.y;
+          if (!samePoint) return decide(true);
           if (success && recorded?.key === successKey && recorded.cancelled === false && recorded.activation === success.activation && pointsMatch(success.x, success.y, event.clientX, event.clientY)) {
             return acceptMatchedSuccess(successKey);
           }
