@@ -11070,6 +11070,155 @@ test("a wheel scroll keeps the queued dock while focus moves to a tall row and d
   }
 });
 
+test("a wheel scroll keeps the voice button floating when focus moves from a tall row to a footer control", async () => {
+  const dom = installDom();
+  let frameHeight = 400;
+  const observers = [];
+  const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; observers.push(this); }
+    observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    const label = this.getAttribute?.("aria-label") || "";
+    if (label === "Tall row") {
+      return { x: 200, y: 20, top: 20, left: 200, right: 320, bottom: 100, width: 120, height: 80, toJSON() { return this; } };
+    }
+    if (this.hasAttribute("data-app-scroll") || this.querySelector?.("[data-app-scroll]")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: frameHeight, width: 320, height: frameHeight, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  const releaseListeners = bindAppScrollListeners();
+  const root = createRoot(document.getElementById("root"));
+  try {
+    await act(async () => {
+      root.render(
+        <div style={{ height: 400, display: "flex", flexDirection: "column" }}>
+          <ScrollAndVoice
+            className="nh-app-scroll"
+            scrollKey="member"
+            onVoice={() => {}}
+            footer={<button type="button" aria-label="Page menu">Menu</button>}
+          >
+            <button type="button" aria-label="Tall row">Records</button>
+            <div style={{ height: 1800 }} />
+          </ScrollAndVoice>
+        </div>,
+      );
+    });
+    const scroller = document.querySelector("[data-app-scroll]");
+    const voice = document.querySelector('button[aria-label="Voice assistant"]');
+    const row = document.querySelector('button[aria-label="Tall row"]');
+    const menu = document.querySelector('button[aria-label="Page menu"]');
+    const notify = () => {
+      observers.forEach((observer) => observer.callback([{ target: scroller, contentRect: scroller.getBoundingClientRect() }]));
+    };
+    assert.equal(voice.getAttribute("data-voice-docked"), "false", "the tall screen starts with the voice button floating");
+    await act(async () => {
+      frameHeight = 150;
+      notify();
+      row.focus({ preventScroll: true });
+    });
+    assert.equal(voice.getAttribute("data-voice-docked"), "true", "the tall row docks the voice button");
+    await act(async () => { menu.focus({ preventScroll: true }); });
+    assert.equal(voice.getAttribute("data-voice-docked"), "false", "a footer control lets the voice button float");
+    await act(async () => {
+      frameHeight = 400;
+      notify();
+      row.focus({ preventScroll: true });
+    });
+    assert.equal(voice.getAttribute("data-voice-docked"), "false", "the tall screen lets the voice button float again");
+    await act(async () => {
+      scroller.dispatchEvent(new dom.window.WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 40 }));
+      frameHeight = 150;
+      notify();
+      row.focus({ preventScroll: true });
+      menu.focus({ preventScroll: true });
+    });
+    assert.equal(voice.getAttribute("data-voice-docked"), "false", "the wheel holds the dock while focus rests on the footer control");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    });
+    assert.equal(voice.getAttribute("data-voice-docked"), "false", "the settled wheel keeps the voice button floating for the footer control");
+    assert.equal(document.activeElement, menu, "the footer control keeps focus when the wheel settles");
+    await act(async () => { root.unmount(); });
+  } finally {
+    releaseListeners();
+    dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
+    dom.window.close();
+  }
+});
+
+test("a clamped wheel reveals the focused row when it settles and a moving wheel keeps that offset", async () => {
+  const dom = installDom();
+  const frameHeight = 400;
+  const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    const label = this.getAttribute?.("aria-label") || "";
+    if (label === "Clipped row") {
+      return { x: 16, y: 520, top: 520, left: 16, right: 220, bottom: 560, width: 204, height: 40, toJSON() { return this; } };
+    }
+    if (this.hasAttribute("data-app-scroll") || this.querySelector?.("[data-app-scroll]")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: frameHeight, width: 320, height: frameHeight, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  const releaseListeners = bindAppScrollListeners();
+  const root = createRoot(document.getElementById("root"));
+  try {
+    await act(async () => {
+      root.render(
+        <div style={{ height: frameHeight, display: "flex", flexDirection: "column" }}>
+          <ScrollAndVoice className="nh-app-scroll" scrollKey="member" onVoice={() => {}}>
+            <button type="button" aria-label="Clipped row">Records</button>
+            <div style={{ height: 1800 }} />
+          </ScrollAndVoice>
+        </div>,
+      );
+    });
+    const scroller = document.querySelector("[data-app-scroll]");
+    const row = document.querySelector('button[aria-label="Clipped row"]');
+    Object.defineProperty(scroller, "clientHeight", { configurable: true, get() { return frameHeight; } });
+    Object.defineProperty(scroller, "scrollHeight", { configurable: true, get() { return 2200; } });
+    await act(async () => {
+      scroller.scrollTop = 0;
+      scroller.dispatchEvent(new dom.window.WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 40 }));
+      row.focus({ preventScroll: true });
+    });
+    assert.equal(scroller.scrollTop, 0, "the clamped wheel leaves the page still while focus is queued");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    });
+    assert.ok(scroller.scrollTop > 0, "the settled clamped wheel reveals the focused row");
+    const origin = scroller.scrollTop;
+    await act(async () => {
+      scroller.dispatchEvent(new dom.window.WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 40 }));
+      scroller.scrollTop = origin + 40;
+      row.focus({ preventScroll: true });
+    });
+    const placed = scroller.scrollTop;
+    assert.equal(placed, origin + 40, "the moving wheel holds the offset while the row is focused");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    });
+    assert.equal(scroller.scrollTop, placed, "the settled moving wheel keeps the offset");
+    await act(async () => { root.unmount(); });
+  } finally {
+    releaseListeners();
+    dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
+    dom.window.close();
+  }
+});
+
 test("a wheel scroll that crosses the docking line docks the voice button when the wheel settles", async () => {
   const dom = installDom();
   const style = document.createElement("style");

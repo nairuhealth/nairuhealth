@@ -9424,7 +9424,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
     };
     const ensureNativeLayoutRetry = () => {
       if (nativeLayoutRetry) return;
-      nativeLayoutRetry = () => {
+      nativeLayoutRetry = (movedDuringHold) => {
         if (!layoutCurrent || !scroller.isConnected) {
           releaseNativeLayoutRetry();
           return;
@@ -9432,18 +9432,27 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
         if (nativeScrollHeld() || pointerHeld.current) return;
         releaseNativeLayoutRetry();
         const layout = pendingLayout.current;
-        if (!layout) return;
+        const queuedReveal = pendingReveal.current;
+        if (!layout && !queuedReveal) return;
         pendingLayout.current = null;
-        setKeptClearance(layout.docked ? clearanceThatKeepsOffset(scroller) : 0);
-        queuedDock.current = layout.docked === committedDock.current ? null : layout.docked;
+        pendingReveal.current = false;
+        const rect = scroller.getBoundingClientRect();
+        const height = availableScrollportHeight(scroller, rect);
+        const docked = voiceCoversScrollport(height, controlHeightForDock(rect));
+        const moved = !!movedDuringHold || gestureScrollMoved();
+        const focusedInside = document.activeElement instanceof HTMLElement && scroller.contains(document.activeElement);
+        const reveal = !!(queuedReveal && !moved && focusedInside);
+        setKeptClearance(docked ? clearanceThatKeepsOffset(scroller) : 0);
+        queuedDock.current = docked === committedDock.current ? null : docked;
         setScrollLayout((prev) => {
-          if (prev.docked === layout.docked && prev.width === layout.width && prev.height === layout.height && prev.reveal === false) return prev;
+          const same = prev.docked === docked && prev.width === rect.width && prev.height === height;
+          if (same && !reveal && prev.reveal === false) return prev;
           return {
-            docked: layout.docked,
-            width: layout.width,
-            height: layout.height,
-            focusTick: prev.focusTick,
-            reveal: false,
+            docked,
+            width: rect.width,
+            height,
+            focusTick: reveal ? prev.focusTick + 1 : prev.focusTick,
+            reveal,
           };
         });
       };
@@ -9546,10 +9555,13 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
         });
         return;
       }
-      if (focusChanged && !inside) return;
+      if (focusChanged && !inside) {
+        const footerFocus = active instanceof HTMLElement && !!footerRef.current?.contains(active);
+        if (!footerFocus || voiceChromeFocused()) return;
+      }
       if (pointerHeld.current || nativeScrollHeld() || (scrollSettling.current && !focusChanged)) {
         pendingLayout.current = next;
-        if (pointerHeld.current && focusChanged && inside && !scrollKeep.current) pendingReveal.current = true;
+        if ((pointerHeld.current || nativeScrollHeld()) && focusChanged && inside && !scrollKeep.current) pendingReveal.current = true;
         if (!pointerHeld.current && nativeScrollHeld()) ensureNativeLayoutRetry();
         return;
       }
@@ -9567,6 +9579,8 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
     update();
     scroller.addEventListener("focusin", update);
     scroller.addEventListener("focusout", update);
+    footerRef.current?.addEventListener("focusin", update);
+    footerRef.current?.addEventListener("focusout", update);
     let observer;
     if (typeof ResizeObserver !== "undefined") {
       observer = new ResizeObserver(update);
@@ -9660,6 +9674,8 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       clearPressScroll();
       scroller.removeEventListener("focusin", update);
       scroller.removeEventListener("focusout", update);
+      footerRef.current?.removeEventListener("focusin", update);
+      footerRef.current?.removeEventListener("focusout", update);
       scroller.removeEventListener("pointerdown", onPointerDown);
       footerRef.current?.removeEventListener("pointerdown", onPointerDown);
       document.removeEventListener("pointerdown", onSheetPointerDown, true);
