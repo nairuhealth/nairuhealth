@@ -4089,6 +4089,65 @@ test("releasing another control keeps the interrupted Voice click closed", async
   dom.window.close();
 });
 
+test("a Voice release that produces no click keeps the interrupted click closed", async () => {
+  const dom = installDom();
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="home" onVoice={() => opened.push("voice")}>
+        <button type="button">Choose row</button>
+      </ScrollAndVoice>,
+    );
+  });
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  const row = document.querySelector("[data-app-scroll] button");
+  const voiceAt = (type, pointerId) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: 270, clientY: 360, pointerId, isPrimary: true,
+  });
+  const rowAt = (type, pointerId) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: 20, clientY: 20, pointerId, isPrimary: true,
+  });
+  const anonymousClick = () => new dom.window.MouseEvent("click", {
+    bubbles: true, cancelable: true, detail: 1, clientX: 270, clientY: 360,
+  });
+  await act(async () => {
+    voice.dispatchEvent(voiceAt("pointerdown", 4));
+    dom.window.dispatchEvent(new dom.window.Event("blur"));
+  });
+  await act(async () => {
+    voice.dispatchEvent(voiceAt("pointerdown", 3));
+    voice.dispatchEvent(voiceAt("pointerup", 3));
+    voice.dispatchEvent(anonymousClick());
+  });
+  assert.deepEqual(opened, ["voice"], "the release's own click still opens Voice");
+  opened.length = 0;
+  await act(async () => {
+    voice.dispatchEvent(voiceAt("pointerdown", 5));
+    voice.dispatchEvent(voiceAt("pointerup", 5));
+    row.dispatchEvent(rowAt("pointerdown", 9));
+    voice.dispatchEvent(anonymousClick());
+  });
+  assert.deepEqual(opened, [], "a new press keeps the interrupted click closed after a Voice release with no click");
+  await act(async () => {
+    voice.dispatchEvent(voiceAt("pointerdown", 8));
+    voice.dispatchEvent(voiceAt("pointerdown", 7));
+    voice.dispatchEvent(voiceAt("pointerup", 7));
+    dom.window.dispatchEvent(new dom.window.Event("blur"));
+    voice.dispatchEvent(anonymousClick());
+  });
+  assert.deepEqual(opened, [], "an interrupted press keeps the interrupted click closed after a Voice release with no click");
+  await act(async () => {
+    voice.dispatchEvent(voiceAt("pointerdown", 10));
+    voice.dispatchEvent(voiceAt("pointerup", 10));
+    voice.dispatchEvent(anonymousClick());
+  });
+  assert.deepEqual(opened, ["voice"], "a fresh Voice press opens the assistant once");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("an interrupted press on a label's text does not open that system", async () => {
   const dom = installDom();
   dom.window.SVGElement.prototype.getBoundingClientRect = () => ({

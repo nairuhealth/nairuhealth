@@ -7895,7 +7895,11 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
     releaseVoiceEpoch(key);
     syncVoiceBlock();
   };
+  const dropUnconsumedVoiceSuccess = () => {
+    if (latestVoiceReleaseRef.current?.cancelled === false) latestVoiceReleaseRef.current = null;
+  };
   const suppressHeldVoice = () => {
+    dropUnconsumedVoiceSuccess();
     const held = voicePointersRef.current;
     if (held.size === 0) return;
     held.forEach((key) => voiceCancelledRef.current.set(key, {
@@ -8047,6 +8051,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       setScrollLayout((prev) => (prev.docked === keep ? prev : { ...prev, docked: keep, reveal: false }));
     };
     const onPointerDown = (event) => {
+      dropUnconsumedVoiceSuccess();
       const key = pressKeyOf(event);
       const target = eventElement(event);
       const voice = target && typeof target.closest === "function"
