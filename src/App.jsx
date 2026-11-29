@@ -332,13 +332,13 @@ function useCompactBodyMap() {
     let pressScrolledAway = false;
     const onPressesEnded = (scrolled) => {
       if (scrolled) pressScrolledAway = true;
-      setHeldCompact(null);
       releaseSettling.current = true;
       afterActivation(() => {
         if (scrollerPresses.size > 0) {
           releaseSettling.current = false;
           return;
         }
+        setHeldCompact(null);
         const width = svg.getBoundingClientRect().width;
         const measured = width > 0 ? width < 400 : pendingCompact.current;
         if (pendingCompact.current == null) pendingCompact.current = measured;
@@ -8002,6 +8002,8 @@ export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, 
       scrollKeep.current = false;
       pendingLayout.current = null;
       pendingReveal.current = false;
+      queuedDock.current = null;
+      setHeldDock(null);
       scrollerPresses.clear();
       pointerHeld.current = false;
       window.removeEventListener("blur", onBlur);

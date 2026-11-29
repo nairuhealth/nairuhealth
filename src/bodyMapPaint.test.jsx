@@ -3059,6 +3059,74 @@ test("a press started after a queued breakpoint change still opens that label", 
   dom.window.close();
 });
 
+test("a breakpoint press still opens when the layout can commit between pointerup and click", async () => {
+  const dom = installDom();
+  let width = 480;
+  const observers = [];
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: 0, top: 0, left: 0, right: width, bottom: 300, width, height: 300, toJSON() { return this; },
+  });
+  dom.window.ResizeObserver = class {
+    constructor(callback) {
+      this.callback = callback;
+      observers.push(this);
+    }
+    observe(target) {
+      this.target = target;
+      this.callback([{ target, contentRect: target.getBoundingClientRect() }]);
+    }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.hasAttribute("data-app-scroll")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: 400, width: 320, height: 400, toJSON() { return this; } };
+    }
+    if (this.tagName === "BUTTON" && this.getAttribute("data-system-key")) {
+      return { x: 16, y: 80, top: 80, left: 16, right: 200, bottom: 120, width: 184, height: 40, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="member" onVoice={() => {}}>
+        <BodySystemMap memberId="appa" onSystemClick={(key) => opened.push(key)} />
+      </ScrollAndVoice>,
+    );
+  });
+  const svg = document.querySelector("svg");
+  const vision = svg.querySelector('button[data-system-key="vision"]');
+  const at = (type) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: 40, clientY: 90, pointerId: 1, isPrimary: true,
+  });
+  width = 320;
+  await act(async () => {
+    observers.forEach((observer) => {
+      observer.callback([{ target: observer.target, contentRect: observer.target.getBoundingClientRect() }]);
+    });
+    vision.dispatchEvent(at("pointerdown"));
+  });
+  await act(async () => {
+    dom.window.dispatchEvent(at("pointerup"));
+  });
+  assert.equal(vision.isConnected, true, "the pressed label stays mounted until the click");
+  await act(async () => {
+    vision.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, clientX: 40, clientY: 90,
+    }));
+  });
+  assert.deepEqual(opened, ["vision"], "the click opens Vision");
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.ok(document.querySelector("button.body-system-label"), "the compact list appears after the tap");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("a breakpoint queued before a status-bar press still shows the compact list", async () => {
   const dom = installDom();
   let width = 480;
@@ -3169,6 +3237,75 @@ test("a queued docking change leaves the floating voice button in place until th
   });
   assert.deepEqual(opened, ["voice"], "releasing the voice button activates it");
   assert.equal(voice.getAttribute("data-voice-docked"), "true", "the queued docking applies after the press");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("a keyboard tab switch releases a pinned voice dock before the original pointer lifts", async () => {
+  const dom = installDom();
+  let scrollHeight = 200;
+  const observers = [];
+  dom.window.ResizeObserver = class {
+    constructor(callback) {
+      this.callback = callback;
+      observers.push(this);
+    }
+    observe(target) {
+      this.target = target;
+      this.callback([{ target, contentRect: target.getBoundingClientRect() }]);
+    }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.hasAttribute("data-app-scroll")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: scrollHeight, width: 320, height: scrollHeight, toJSON() { return this; } };
+    }
+    if (this.getAttribute("aria-label") === "Voice assistant") {
+      const top = this.getAttribute("data-voice-docked") === "true" ? scrollHeight : scrollHeight - 70;
+      return { x: 250, y: top, top, left: 250, right: 304, bottom: top + 54, width: 54, height: 54, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  const root = createRoot(document.getElementById("root"));
+  function Harness() {
+    const [page, setPage] = useState("home");
+    return (
+      <>
+        <button type="button" aria-label="Reports" onClick={() => setPage("reports")}>Reports</button>
+        <ScrollAndVoice scrollKey={page} onVoice={() => {}}>
+          <button type="button">{page}</button>
+        </ScrollAndVoice>
+      </>
+    );
+  }
+  await act(async () => {
+    root.render(<Harness />);
+  });
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  const reports = document.querySelector('button[aria-label="Reports"]');
+  assert.equal(voice.getAttribute("data-voice-docked"), "false");
+  const at = (type) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: 270, clientY: scrollHeight - 40, pointerId: 1, isPrimary: true,
+  });
+  scrollHeight = 100;
+  await act(async () => {
+    observers.forEach((observer) => observer.callback([{ target: observer.target }]));
+    voice.dispatchEvent(at("pointerdown"));
+  });
+  assert.equal(voice.getAttribute("data-voice-docked"), "false", "the press pins the floating voice button");
+  await act(async () => {
+    reports.focus();
+    reports.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    reports.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true, detail: 0 }));
+  });
+  assert.equal(document.activeElement, reports, "the keyboard moved to Reports");
+  assert.equal(voice.getAttribute("data-voice-docked"), "true", "the new page uses the docked voice button");
+  await act(async () => {
+    dom.window.dispatchEvent(at("pointerup"));
+  });
+  assert.equal(voice.getAttribute("data-voice-docked"), "true", "lifting the original pointer leaves the docked voice button");
 
   await act(async () => { root.unmount(); });
   dom.window.close();
