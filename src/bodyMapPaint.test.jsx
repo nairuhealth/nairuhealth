@@ -4066,14 +4066,18 @@ test("releasing another control keeps the interrupted Voice click closed", async
   const voiceClick = () => new dom.window.PointerEvent("click", {
     bubbles: true, cancelable: true, detail: 1, pointerId: 1, clientX: 270, clientY: 360,
   });
+  const anonymousClick = () => new dom.window.MouseEvent("click", {
+    bubbles: true, cancelable: true, detail: 1, clientX: 270, clientY: 360,
+  });
   await act(async () => {
     voice.dispatchEvent(voiceAt("pointerdown"));
     dom.window.dispatchEvent(new dom.window.Event("blur"));
     row.dispatchEvent(at("pointerdown"));
     row.dispatchEvent(at("pointerup"));
     voice.dispatchEvent(voiceClick());
+    voice.dispatchEvent(anonymousClick());
   });
-  assert.deepEqual(opened, [], "the interrupted Voice click stays closed after the other control lifts");
+  assert.deepEqual(opened, [], "the interrupted Voice click stays closed with a pointer id and without one");
   await act(async () => {
     voice.dispatchEvent(voiceAt("pointerdown"));
     voice.dispatchEvent(voiceAt("pointerup"));
