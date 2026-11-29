@@ -1186,6 +1186,28 @@ test("a connector scroll that returns, or a release past the map edge, does not 
   });
   assert.deepEqual(opened, ["vision"], "a one-pixel move that stays on the visible stroke opens it");
 
+  opened.length = 0;
+  document.elementFromPoint = () => vision;
+  await act(async () => {
+    vision.dispatchEvent(at("pointerdown", 280, 39));
+    dom.window.dispatchEvent(at("pointermove", 280, 44));
+    dom.window.dispatchEvent(at("pointermove", 280, 39));
+    dom.window.dispatchEvent(at("pointerup", 280, 39));
+  });
+  assert.deepEqual(opened, [], "a drag below the scrollport and back stays closed");
+
+  const batched = at("pointermove", 280, 39);
+  batched.getCoalescedEvents = () => [
+    { clientX: 280, clientY: 44 },
+    { clientX: 280, clientY: 39 },
+  ];
+  await act(async () => {
+    vision.dispatchEvent(at("pointerdown", 280, 39));
+    dom.window.dispatchEvent(batched);
+    dom.window.dispatchEvent(at("pointerup", 280, 39));
+  });
+  assert.deepEqual(opened, [], "a coalesced drag below the scrollport and back stays closed");
+
   await act(async () => { root.unmount(); });
   dom.window.close();
 });

@@ -3733,6 +3733,7 @@ export function BodySystemMap({ memberId, onSystemClick }) {
         if (atOrigin && !state.moved) return;
         if (!atOrigin) state.moved = true;
         const local = svgLocalPoint(svg, sample);
+        if (!releaseOnVisibleSvg(svg, sample)) state.leftTarget = true;
         if (!local) return;
         const resolved = bodyMapHit(local);
         if (!selectionContainsPoint(state, local) || (resolved && resolved.system.key !== state.key)) state.leftTarget = true;
