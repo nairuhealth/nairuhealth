@@ -349,9 +349,11 @@ function useCompactBodyMap() {
   const [compact, setCompact] = useState(null);
   const [heldCompact, setHeldCompact] = useState(null);
   const compactRef = useRef(compact);
-  compactRef.current = heldCompact == null ? compact : heldCompact;
   const committedCompact = useRef(compact);
-  if (heldCompact == null) committedCompact.current = compact;
+  compactRef.current = heldCompact == null ? compact : heldCompact;
+  useLayoutEffect(() => {
+    committedCompact.current = heldCompact == null ? compact : heldCompact;
+  });
   const pendingFocusKey = useRef("");
   const pendingFocusOrigin = useRef(null);
   const pendingFocusScroll = useRef(false);
@@ -3743,9 +3745,20 @@ function releaseOnVisibleSvg(svg, event) {
   return top === svg || svg.contains(top);
 }
 
+let duringMapRender = null;
+
+export function observeMapRender(listener) {
+  const previous = duringMapRender;
+  duringMapRender = listener;
+  return () => {
+    duringMapRender = previous;
+  };
+}
+
 export function BodySystemMap({ memberId, onSystemClick }) {
   const statuses = BODY_SYSTEMS[memberId] || {};
   const [svgRef, compact] = useCompactBodyMap();
+  duringMapRender?.();
   const interactive = Boolean(onSystemClick);
   // scoped to this component only \u2014 doesn't touch the global STATUS_* maps used for risk badges elsewhere
   const BODY_STATUS_COLOR = { ...STATUS_COLOR, "no-data": C.textMuted };

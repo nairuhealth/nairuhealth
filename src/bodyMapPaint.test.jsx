@@ -4,7 +4,7 @@ import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { act } from "react-dom/test-utils";
 import { JSDOM } from "jsdom";
-import App, { BodySystemMap, FrameLayer, MEMBERS, MemberDetail, ScrollAndVoice } from "./App.jsx";
+import App, { BodySystemMap, FrameLayer, MEMBERS, MemberDetail, ScrollAndVoice, observeMapRender } from "./App.jsx";
 import { BODY_MAP_LAYOUT, SYSTEM_DEFS, VISIBLE_MARKER_RADIUS, closestOnSegment, connectorSegment } from "./bodyMapHit.js";
 
 const CROSSING = { x: 176.8, y: 43.8 };
@@ -5973,6 +5973,70 @@ test("a keyboard-only Space press keeps the original button across a queued resi
   assert.equal(svg.contains(vision), false, "the compact list applies after Space activation completes");
   const listVision = [...document.querySelectorAll("button")].find((button) => button.getAttribute("data-system-key") === "vision" && !button.closest("svg"));
   assert.ok(listVision, "the compact list shows Vision after the keyboard activation");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("Space during an uncommitted resize keeps the mounted system button", async () => {
+  const dom = installDom();
+  let width = 480;
+  const observers = [];
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: 0, top: 0, left: 0, right: width, bottom: 300, width, height: 300, toJSON() { return this; },
+  });
+  dom.window.ResizeObserver = class {
+    constructor(callback) {
+      this.callback = callback;
+      observers.push(this);
+    }
+    observe(target) {
+      this.target = target;
+      this.callback([{ target, contentRect: target.getBoundingClientRect() }]);
+    }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="member" onVoice={() => {}}>
+        <BodySystemMap memberId="appa" onSystemClick={(key) => opened.push(key)} />
+      </ScrollAndVoice>,
+    );
+  });
+  const svg = document.querySelector("svg");
+  const vision = svg.querySelector('button[data-system-key="vision"]');
+  assert.ok(vision, "the wide map shows the Vision button");
+  vision.focus();
+  let pressedDuringRender = false;
+  const stopObserving = observeMapRender(() => {
+    if (pressedDuringRender || !vision.isConnected) return;
+    pressedDuringRender = true;
+    vision.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: " ", bubbles: true }));
+  });
+  width = 320;
+  try {
+    await act(async () => {
+      observers.forEach((observer) => observer.callback([{ target: observer.target, contentRect: observer.target.getBoundingClientRect() }]));
+    });
+  } finally {
+    stopObserving();
+  }
+  assert.equal(pressedDuringRender, true, "Space is pressed while the resize render is still uncommitted");
+  assert.equal(vision.isConnected, true, "the original Vision button stays mounted through the uncommitted resize");
+  assert.equal(document.activeElement, vision);
+  assert.deepEqual(opened, []);
+  await act(async () => {
+    vision.dispatchEvent(new dom.window.KeyboardEvent("keyup", { key: " ", bubbles: true }));
+    vision.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true, detail: 0 }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.deepEqual(opened, ["vision"], "releasing Space opens the original system once");
+  assert.equal(vision.isConnected, false, "the compact list applies after Space activation completes");
+  const listVision = [...document.querySelectorAll("button")].find((button) => button.getAttribute("data-system-key") === "vision" && !button.closest("svg"));
+  assert.ok(listVision, "the compact list shows Vision after the uncommitted resize settles");
 
   await act(async () => { root.unmount(); });
   dom.window.close();
