@@ -5750,6 +5750,78 @@ test("repeated abandoned Voice presses retire their cancellation records", async
   dom.window.close();
 });
 
+test("an evicted Voice press past both retention limits leaves the valid tap", async () => {
+  const dom = installDom();
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="home" onVoice={() => opened.push("voice")}>
+        <button type="button">Choose row</button>
+      </ScrollAndVoice>,
+    );
+  });
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  const box = { x: 200, y: 320, top: 320, left: 200, right: 360, bottom: 400, width: 160, height: 80, toJSON() { return this; } };
+  voice.getBoundingClientRect = () => box;
+  document.elementFromPoint = () => voice;
+  const at = (type, pointerId) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: 260, clientY: 360, pointerId, isPrimary: true, pointerType: "touch",
+  });
+  await act(async () => {
+    for (let pointerId = 1; pointerId <= 9; pointerId += 1) voice.dispatchEvent(at("pointerdown", pointerId));
+  });
+  assert.ok(Number(voice.getAttribute("data-voice-origins")) <= 4, "nine held Voice presses keep a bounded origin set");
+  await act(async () => {
+    voice.dispatchEvent(at("pointerup", 9));
+    voice.dispatchEvent(at("pointerup", 1));
+    voice.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, clientX: 260, clientY: 360,
+    }));
+  });
+  assert.deepEqual(opened, [], "the evicted press stays closed and leaves the valid release");
+  await act(async () => {
+    voice.dispatchEvent(new dom.window.PointerEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, pointerId: 9, clientX: 260, clientY: 360, pointerType: "touch",
+    }));
+  });
+  assert.deepEqual(opened, ["voice"], "the valid pointer still opens the assistant");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("an evicted Voice epoch retires after blur and the guard timer", async () => {
+  const dom = installDom();
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="home" onVoice={() => opened.push("voice")}>
+        <button type="button">Choose row</button>
+      </ScrollAndVoice>,
+    );
+  });
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  const at = (pointerId) => new dom.window.PointerEvent("pointerdown", {
+    bubbles: true, button: 0, clientX: 270, clientY: 360, pointerId, isPrimary: true,
+  });
+  await act(async () => {
+    for (let pointerId = 1; pointerId <= 9; pointerId += 1) voice.dispatchEvent(at(pointerId));
+    dom.window.dispatchEvent(new dom.window.Event("blur"));
+  });
+  assert.ok(Number(voice.getAttribute("data-voice-epochs")) <= 4, "evicted Voice presses leave a bounded epoch set");
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  });
+  assert.equal(voice.getAttribute("data-voice-epochs"), null, "blur and the guard timer retire every Voice epoch without pointerup");
+  assert.equal(voice.getAttribute("data-voice-guards"), null, "the interrupted presses leave no cancellation records behind");
+  assert.deepEqual(opened, [], "the retired presses stay closed");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("an evicted Voice press stays closed when its release arrives", async () => {
   const dom = installDom();
   const opened = [];
