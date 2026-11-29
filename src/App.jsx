@@ -472,7 +472,10 @@ function useCompactBodyMap() {
         };
       }
       const rawSource = direct || event.target;
-      state.clickSource = rawSource && typeof rawSource.addEventListener === "function" ? rawSource : target;
+      const sourceControl = rawSource && typeof rawSource.closest === "function"
+        ? rawSource.closest("button[data-system-key], g[data-system-key]")
+        : null;
+      state.clickSource = sourceControl || target;
       state.mark = () => { state.activated = true; };
       target.addEventListener("click", state.mark);
       labelPresses.set(event.pointerId == null ? "pointer" : event.pointerId, state);
@@ -628,16 +631,16 @@ function useCompactBodyMap() {
     const armLabelSuppress = (source, pointerId, ttl = 0) => {
       const key = pointerId == null ? "pointer" : pointerId;
       dropLabelGuard(key);
-      const label = source && typeof source.closest === "function"
+      const control = source && typeof source.closest === "function"
         ? source.closest("button[data-system-key], g[data-system-key]")
         : null;
-      if (!source || label !== source || typeof source.addEventListener !== "function") return;
-      if (!labelGuardSources.has(source)) {
-        source.addEventListener("click", onLabelGuardClick, true);
-        labelGuardSources.add(source);
+      if (!control || typeof control.addEventListener !== "function") return;
+      if (!labelGuardSources.has(control)) {
+        control.addEventListener("click", onLabelGuardClick, true);
+        labelGuardSources.add(control);
       }
       const timer = ttl == null ? 0 : setTimeout(() => dropLabelGuard(key), ttl);
-      labelGuards.set(key, { source, pointerId, timer });
+      labelGuards.set(key, { source: control, pointerId, timer });
     };
     const interruptLabels = () => {
       const pending = [...labelPresses.values()];
@@ -7802,7 +7805,7 @@ function VoiceButton({ docked, onClick }) {
   );
 }
 
-export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, footer, children }) {
+export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, onClickCapture, onVoice, footer, children }) {
   const scrollRef = useRef(null);
   const footerRef = useRef(null);
   const pointerHeld = useRef(false);
@@ -7814,7 +7817,26 @@ export function ScrollAndVoice({ scrollKey, className, onClickCapture, onVoice, 
   const [heldDock, setHeldDock] = useState(null);
   const committedDock = useRef(scrollLayout.docked);
   const queuedDock = useRef(null);
+  const seenScreen = useRef(screenKey);
   if (heldDock == null) committedDock.current = scrollLayout.docked;
+  useLayoutEffect(() => {
+    if (seenScreen.current === screenKey) return;
+    seenScreen.current = screenKey;
+    queuedDock.current = null;
+    pendingLayout.current = null;
+    pointerHeld.current = false;
+    scrollerPresses.clear();
+    setHeldDock(null);
+    const scroller = scrollRef.current;
+    if (!scroller) return;
+    const rect = scroller.getBoundingClientRect();
+    const height = availableScrollportHeight(scroller, rect);
+    const docked = voiceCoversScrollport(height, focusedControlHeight(scroller, rect));
+    setScrollLayout((prev) => {
+      if (prev.docked === docked && prev.width === rect.width && prev.height === height) return prev;
+      return { docked, width: rect.width, height, focusTick: prev.focusTick, reveal: false };
+    });
+  }, [screenKey]);
   useLayoutEffect(() => {
     const scroller = scrollRef.current;
     if (!scroller) return undefined;
@@ -8372,6 +8394,7 @@ export default function App() {
 
             <ScrollAndVoice
               scrollKey={tab}
+              screenKey={screenKey}
               className="nh-app-scroll h-full overflow-y-auto"
               onClickCapture={rememberScroll}
               onVoice={openVoice}
