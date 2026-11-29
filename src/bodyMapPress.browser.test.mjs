@@ -859,6 +859,90 @@ test("a real pointer press across the map breakpoint opens the system detail", {
       assert.ok(afterClose.padding >= 90, "closing the dialog keeps the retained clearance");
       assert.ok(Math.abs(afterClose.top - beforeSettle) < 1, `closing the dialog keeps the swipe offset (${afterClose.top} from ${beforeSettle})`);
     });
+    await t.test("a native wheel that crosses the docking line keeps its offset through the voice assistant", async () => {
+      await evaluate("window.__productionVoice = false; window.__closeVoice()");
+      await evaluate("window.__setStageHeight(780)");
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      const floating = await evaluate(`(() => {
+        const scroller = document.querySelector("[data-app-scroll]");
+        const voice = document.querySelector('button[aria-label="Voice assistant"]');
+        scroller.scrollTop = 0;
+        scroller.dispatchEvent(new Event("scroll", { bubbles: true }));
+        const box = scroller.getBoundingClientRect();
+        return {
+          docked: voice.getAttribute("data-voice-docked"),
+          padding: parseFloat(getComputedStyle(scroller).paddingBottom) || 0,
+          footer: document.querySelector("[data-app-footer]").getBoundingClientRect().height,
+          x: Math.round(box.left + box.width / 2),
+          y: Math.round(box.top + Math.min(box.height / 2, 180)),
+        };
+      })()`);
+      assert.equal(floating.docked, "false", "the tall screen keeps the voice button floating");
+      const short = Math.ceil(floating.footer + 110);
+      for (let step = 0; step < 3; step += 1) {
+        await c("Input.dispatchMouseEvent", { type: "mouseWheel", x: floating.x, y: floating.y, deltaX: 0, deltaY: 280 });
+      }
+      await evaluate(`(() => {
+        const scroller = document.querySelector("[data-app-scroll]");
+        scroller.addEventListener("wheel", () => window.__setStageHeight(${short}), { capture: true, once: true });
+      })()`);
+      await c("Input.dispatchMouseEvent", { type: "mouseWheel", x: floating.x, y: floating.y, deltaX: 0, deltaY: 280 });
+      await new Promise((resolve) => setTimeout(resolve, 240));
+      const settled = await evaluate(`(() => {
+        const scroller = document.querySelector("[data-app-scroll]");
+        const voice = document.querySelector('button[aria-label="Voice assistant"]');
+        return {
+          top: scroller.scrollTop,
+          docked: voice.getAttribute("data-voice-docked"),
+          frame: scroller.parentElement.getBoundingClientRect().height,
+          padding: parseFloat(getComputedStyle(scroller).paddingBottom) || 0,
+        };
+      })()`);
+      assert.ok(settled.top > 0, `the native wheel reaches a nonzero offset (${settled.top})`);
+      assert.ok(settled.frame < 129, "the wheel crosses the docking threshold");
+      assert.equal(settled.docked, "true", "the voice button docks when the native wheel settles");
+      const beforeSettle = settled.top;
+      await evaluate("window.__productionVoice = true; window.__voiceOpens = 0");
+      const tapPoint = await evaluate(`(() => {
+        const button = document.querySelector('button[aria-label="Voice assistant"]');
+        const box = button.getBoundingClientRect();
+        return { x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) };
+      })()`);
+      await c("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: tapPoint.x, y: tapPoint.y, id: 11 }] });
+      await c("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      const opened = await waitFor(async () => evaluate(`(() => {
+        const dialog = document.querySelector('[role="dialog"][aria-label="Voice assistant"]');
+        return dialog ? dialog.getAttribute("aria-label") : null;
+      })()`), "production voice dialog");
+      assert.equal(opened, "Voice assistant", "the Voice tap opens the production assistant");
+      const whileOpen = await evaluate(`(() => {
+        const scroller = document.querySelector("[data-app-scroll]");
+        const voice = document.querySelector('button[aria-label="Voice assistant"]');
+        const dialog = document.querySelector('[role="dialog"][aria-label="Voice assistant"]');
+        return {
+          top: scroller.scrollTop,
+          docked: voice.getAttribute("data-voice-docked"),
+          padding: parseFloat(getComputedStyle(scroller).paddingBottom) || 0,
+          focused: !!dialog && dialog.contains(document.activeElement),
+        };
+      })()`);
+      assert.equal(whileOpen.focused, true, "the production assistant holds focus");
+      assert.equal(whileOpen.docked, "true", "Voice stays docked while the production assistant is open");
+      assert.ok(Math.abs(whileOpen.top - beforeSettle) < 1, `the open assistant keeps the wheel offset (${whileOpen.top} from ${beforeSettle})`);
+      await evaluate(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
+      await waitFor(async () => evaluate(`document.querySelector('[role="dialog"][aria-label="Voice assistant"]') ? null : "closed"`), "production voice dialog closed");
+      const afterClose = await evaluate(`(() => {
+        const scroller = document.querySelector("[data-app-scroll]");
+        const voice = document.querySelector('button[aria-label="Voice assistant"]');
+        return {
+          top: scroller.scrollTop,
+          docked: voice.getAttribute("data-voice-docked"),
+          padding: parseFloat(getComputedStyle(scroller).paddingBottom) || 0,
+        };
+      })()`);
+      assert.equal(afterClose.docked, "true", "Voice stays docked after the production assistant closes");
+      assert.ok(Math.abs(afterClose.top - beforeSettle) < 1, `closing the assistant keeps the wheel offset (${afterClose.top} from ${beforeSettle})`);
+    });
   } finally {
     if (ws && ws.readyState !== WebSocket.CLOSED) ws.close();
     await stopChrome(chrome);

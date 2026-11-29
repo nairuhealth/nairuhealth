@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { StrictMode, useEffect, useState } from "react";
+import { StrictMode, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { act } from "react-dom/test-utils";
 import { JSDOM } from "jsdom";
@@ -10894,6 +10894,174 @@ test("a moving swipe keeps the floating clearance until the touch settles and a 
     });
     assert.equal(voice.getAttribute("data-voice-docked"), "true", "the short screen docks the voice button again");
     assert.equal(scroller.style.paddingBottom, "0px", "the redock at the top of the page drops the empty clearance");
+    await act(async () => { root.unmount(); });
+  } finally {
+    releaseListeners();
+    dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
+    dom.window.close();
+  }
+});
+
+test("a tall focused row keeps the voice button docked through a Voice press and the assistant dialog", async () => {
+  const dom = installDom();
+  const modalRoot = document.createElement("div");
+  modalRoot.id = "nh-modal-root";
+  document.body.appendChild(modalRoot);
+  const style = document.createElement("style");
+  style.textContent = ".nh-app-scroll { box-sizing: border-box; padding-bottom: 96px; scroll-padding-bottom: 96px; }";
+  document.head.appendChild(style);
+  const frameHeight = 150;
+  const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    const label = this.getAttribute?.("aria-label") || "";
+    if (label === "Tall row") {
+      return { x: 200, y: 20, top: 20, left: 200, right: 320, bottom: 100, width: 120, height: 80, toJSON() { return this; } };
+    }
+    if (label === "Voice assistant") {
+      return { x: 250, y: 360, top: 360, left: 250, right: 304, bottom: 414, width: 54, height: 54, toJSON() { return this; } };
+    }
+    if (this.hasAttribute("data-app-scroll") || this.querySelector?.("[data-app-scroll]")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: frameHeight, width: 320, height: frameHeight, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  document.elementFromPoint = (x, y) => {
+    const voice = document.querySelector('button[aria-label="Voice assistant"]');
+    if (voice && x >= 250 && x <= 304 && y >= 360 && y <= 414) return voice;
+    return null;
+  };
+  const root = createRoot(document.getElementById("root"));
+  function Harness() {
+    const [open, setOpen] = useState(false);
+    const opener = useRef(null);
+    return (
+      <div style={{ height: frameHeight, display: "flex", flexDirection: "column" }}>
+        <ScrollAndVoice
+          className="nh-app-scroll"
+          scrollKey="member"
+          onVoice={(event) => {
+            opener.current = event.currentTarget;
+            setOpen(true);
+          }}
+        >
+          <button type="button" aria-label="Tall row">Records</button>
+          <div style={{ height: 1800 }} />
+        </ScrollAndVoice>
+        {open ? <VoiceModal onClose={() => setOpen(false)} returnFocus={opener.current} /> : null}
+      </div>
+    );
+  }
+  const point = { bubbles: true, cancelable: true, button: 0, pointerId: 4, isPrimary: true, pointerType: "mouse", clientX: 277, clientY: 387 };
+  try {
+    await act(async () => { root.render(<Harness />); });
+    const scroller = document.querySelector("[data-app-scroll]");
+    const voice = document.querySelector('button[aria-label="Voice assistant"]');
+    const row = document.querySelector('button[aria-label="Tall row"]');
+    Object.defineProperty(scroller, "clientHeight", { configurable: true, get() { return frameHeight; } });
+    Object.defineProperty(scroller, "scrollHeight", { configurable: true, get() { return 2200; } });
+    assert.equal(voice.getAttribute("data-voice-docked"), "false", "the screen starts with the voice button floating");
+    scroller.scrollTop = 2000;
+    await act(async () => { row.focus({ preventScroll: true }); });
+    const placed = scroller.scrollTop;
+    assert.equal(voice.getAttribute("data-voice-docked"), "true", "the tall row docks the voice button");
+    assert.equal(scroller.style.paddingBottom, "96px", "the tall row keeps the clearance under its offset");
+    assert.ok(placed > 0, "the tall row keeps a nonzero offset");
+    await act(async () => {
+      voice.dispatchEvent(new dom.window.PointerEvent("pointerdown", point));
+      voice.dispatchEvent(new dom.window.PointerEvent("pointerup", point));
+      voice.focus({ preventScroll: true });
+      voice.dispatchEvent(new dom.window.MouseEvent("click", { ...point, detail: 1 }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const dialog = document.querySelector('[role="dialog"][aria-label="Voice assistant"]');
+    assert.ok(dialog, "the Voice press opens the assistant dialog");
+    assert.equal(voice.getAttribute("data-voice-docked"), "true", "the voice button stays docked through the Voice press");
+    assert.equal(scroller.style.paddingBottom, "96px", "the Voice press keeps the retained clearance");
+    assert.equal(scroller.scrollTop, placed, "the Voice press keeps the tall row offset");
+    await act(async () => {
+      document.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    assert.equal(document.querySelector('[role="dialog"][aria-label="Voice assistant"]'), null, "Escape closes the assistant dialog");
+    assert.equal(voice.getAttribute("data-voice-docked"), "true", "the voice button stays docked after the assistant closes");
+    assert.equal(scroller.style.paddingBottom, "96px", "closing the assistant keeps the retained clearance");
+    assert.equal(scroller.scrollTop, placed, "closing the assistant keeps the tall row offset");
+    await act(async () => { root.unmount(); });
+  } finally {
+    dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
+    dom.window.close();
+  }
+});
+
+test("a wheel scroll keeps the queued dock while focus moves to a tall row and docks the voice button when the wheel settles", async () => {
+  const dom = installDom();
+  const style = document.createElement("style");
+  style.textContent = ".nh-app-scroll { box-sizing: border-box; padding-bottom: 96px; scroll-padding-bottom: 96px; }";
+  document.head.appendChild(style);
+  let frameHeight = 400;
+  const observers = [];
+  const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; observers.push(this); }
+    observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    const label = this.getAttribute?.("aria-label") || "";
+    if (label === "Tall row") {
+      return { x: 200, y: 20, top: 20, left: 200, right: 320, bottom: 100, width: 120, height: 80, toJSON() { return this; } };
+    }
+    if (this.hasAttribute("data-app-scroll") || this.querySelector?.("[data-app-scroll]")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: frameHeight, width: 320, height: frameHeight, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  const releaseListeners = bindAppScrollListeners();
+  const root = createRoot(document.getElementById("root"));
+  try {
+    await act(async () => {
+      root.render(
+        <div style={{ height: 400, display: "flex", flexDirection: "column" }}>
+          <ScrollAndVoice className="nh-app-scroll" scrollKey="member" onVoice={() => {}}>
+            <button type="button" aria-label="Tall row">Records</button>
+            <div style={{ height: 1800 }} />
+          </ScrollAndVoice>
+        </div>,
+      );
+    });
+    const scroller = document.querySelector("[data-app-scroll]");
+    const voice = document.querySelector('button[aria-label="Voice assistant"]');
+    const row = document.querySelector('button[aria-label="Tall row"]');
+    const notify = () => {
+      observers.forEach((observer) => observer.callback([{ target: scroller, contentRect: scroller.getBoundingClientRect() }]));
+    };
+    Object.defineProperty(scroller, "clientHeight", { configurable: true, get() { return frameHeight; } });
+    Object.defineProperty(scroller, "scrollHeight", { configurable: true, get() { return 2200; } });
+    assert.equal(voice.getAttribute("data-voice-docked"), "false", "the tall screen starts with the voice button floating");
+    await act(async () => {
+      scroller.dispatchEvent(new dom.window.WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 40 }));
+      frameHeight = 150;
+      scroller.scrollTop = 2000;
+      notify();
+      row.focus({ preventScroll: true });
+    });
+    const placed = scroller.scrollTop;
+    assert.equal(voice.getAttribute("data-voice-docked"), "false", "the voice button stays floating while the wheel holds the tall-row dock");
+    assert.equal(scroller.style.paddingBottom, "", "the wheel holds the clearance until the scroll settles");
+    assert.ok(placed > 0, "the wheel scroll reaches a nonzero offset");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    });
+    assert.equal(voice.getAttribute("data-voice-docked"), "true", "the voice button docks when the wheel scroll settles");
+    assert.equal(scroller.style.paddingBottom, "96px", "the settled wheel dock keeps the clearance");
+    assert.equal(scroller.scrollTop, placed, "the settled wheel dock keeps the offset");
     await act(async () => { root.unmount(); });
   } finally {
     releaseListeners();

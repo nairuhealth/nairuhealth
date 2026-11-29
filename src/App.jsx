@@ -8544,6 +8544,14 @@ function focusedControlHeight(scroller, rect) {
   return box.height;
 }
 
+function voiceChromeFocused() {
+  const active = document.activeElement;
+  if (!(active instanceof HTMLElement) || typeof active.closest !== "function") return false;
+  if (active.closest('button[aria-label="Voice assistant"]')) return true;
+  const dialog = active.closest("[role='dialog']");
+  return (dialog?.getAttribute("aria-label") || "") === "Voice assistant";
+}
+
 function VoiceButton({ docked, onClick }) {
   return (
     <button
@@ -9394,6 +9402,16 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
     let layoutCurrent = true;
     let nativeRevealRetry = null;
     let nativeLayoutRetry = null;
+    let settledControlHeight = VOICE_CONTROL;
+    const controlHeightForDock = (rect) => {
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && scroller.contains(active)) {
+        settledControlHeight = focusedControlHeight(scroller, rect);
+        return settledControlHeight;
+      }
+      if (voiceChromeFocused()) return settledControlHeight;
+      return VOICE_CONTROL;
+    };
     const releaseNativeRevealRetry = () => {
       if (!nativeRevealRetry) return;
       nativeScrollEnded.delete(nativeRevealRetry);
@@ -9467,7 +9485,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       const rect = scroller.getBoundingClientRect();
       const height = availableScrollportHeight(scroller, rect);
       const live = {
-        docked: voiceCoversScrollport(height, focusedControlHeight(scroller, rect)),
+        docked: voiceCoversScrollport(height, controlHeightForDock(rect)),
         width: rect.width,
         height,
       };
@@ -9503,7 +9521,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       const active = document.activeElement;
       const inside = active instanceof HTMLElement && scroller.contains(active);
       const next = {
-        docked: voiceCoversScrollport(height, focusedControlHeight(scroller, rect)),
+        docked: voiceCoversScrollport(height, controlHeightForDock(rect)),
         width: rect.width,
         height,
       };
@@ -9529,7 +9547,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
         return;
       }
       if (focusChanged && !inside) return;
-      if (pointerHeld.current || (nativeScrollHeld() && !focusChanged) || (scrollSettling.current && !focusChanged)) {
+      if (pointerHeld.current || nativeScrollHeld() || (scrollSettling.current && !focusChanged)) {
         pendingLayout.current = next;
         if (pointerHeld.current && focusChanged && inside && !scrollKeep.current) pendingReveal.current = true;
         if (!pointerHeld.current && nativeScrollHeld()) ensureNativeLayoutRetry();
