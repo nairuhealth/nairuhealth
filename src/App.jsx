@@ -9379,6 +9379,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
         scrollKeep.current = true;
         releaseKeepsOffset = true;
       }
+      const gestureMoved = !!(scrolledAway || gestureScrollMoved());
       releaseNativeRevealRetry();
       settleDeferredReveal(scrolledAway, keep);
       if (!keyboardActivationHeld()) endGestureTracking();
@@ -9389,7 +9390,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
         width: rect.width,
         height,
       };
-      const reveal = pendingReveal.current;
+      const reveal = pendingReveal.current && !gestureMoved;
       pendingLayout.current = null;
       pendingReveal.current = false;
       const focusedInside = document.activeElement instanceof HTMLElement && scroller.contains(document.activeElement);
