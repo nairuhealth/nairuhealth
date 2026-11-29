@@ -9396,7 +9396,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       const focusedInside = document.activeElement instanceof HTMLElement && scroller.contains(document.activeElement);
       setScrollLayout((prev) => {
         const same = prev.docked === live.docked && prev.width === live.width && prev.height === live.height;
-        const shouldReveal = !keep && (reveal || (!same && focusedInside));
+        const shouldReveal = !keep && (reveal || (!gestureMoved && !same && focusedInside));
         if (same && !shouldReveal && prev.reveal === false) {
           scrollSettling.current = false;
           scrollKeep.current = false;
