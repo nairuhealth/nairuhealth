@@ -4849,6 +4849,137 @@ test("an unrelated lift at the same Voice point keeps the successful tap", async
   dom.window.close();
 });
 
+test("a reused pointer that lifts over Voice keeps the other pointer's tap", async () => {
+  const dom = installDom();
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="home" onVoice={() => opened.push("voice")}>
+        <button type="button">Choose row</button>
+      </ScrollAndVoice>,
+    );
+  });
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  const row = [...document.querySelectorAll("button")].find((button) => button.textContent === "Choose row");
+  const box = { x: 200, y: 320, top: 320, left: 200, right: 320, bottom: 400, width: 120, height: 80, toJSON() { return this; } };
+  voice.getBoundingClientRect = () => box;
+  const point = { x: 260, y: 360 };
+  document.elementFromPoint = (x, y) => (x < 220 || y < 340 ? document.body : voice);
+  const at = (type, pointerId, place) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: place.x, clientY: place.y, pointerId, isPrimary: true, pointerType: "touch",
+  });
+  await act(async () => {
+    voice.dispatchEvent(at("pointerdown", 5, point));
+    dom.window.dispatchEvent(new dom.window.Event("blur"));
+    row.dispatchEvent(at("pointerdown", 5, { x: 20, y: 20 }));
+  });
+  await act(async () => {
+    voice.dispatchEvent(at("pointerdown", 9, point));
+    voice.dispatchEvent(at("pointerup", 9, point));
+  });
+  await act(async () => {
+    voice.dispatchEvent(at("pointerup", 5, point));
+  });
+  await act(async () => {
+    voice.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, clientX: point.x, clientY: point.y,
+    }));
+  });
+  assert.deepEqual(opened, ["voice"], "the other pointer's anonymous click opens after the reused pointer lifts over Voice");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("abandoned Voice origins stay bounded and a recent press stays closed", async () => {
+  const dom = installDom();
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="home" onVoice={() => opened.push("voice")}>
+        <button type="button">Choose row</button>
+      </ScrollAndVoice>,
+    );
+  });
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  const box = { x: 200, y: 320, top: 320, left: 200, right: 320, bottom: 400, width: 120, height: 80, toJSON() { return this; } };
+  voice.getBoundingClientRect = () => box;
+  const point = { x: 260, y: 360 };
+  document.elementFromPoint = (x, y) => (x < 220 || y < 340 ? document.body : voice);
+  const at = (type, pointerId, place) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: place.x, clientY: place.y, pointerId, isPrimary: true, pointerType: "touch",
+  });
+  const anonymousClick = () => new dom.window.MouseEvent("click", {
+    bubbles: true, cancelable: true, detail: 1, clientX: point.x, clientY: point.y,
+  });
+  await act(async () => {
+    for (let pointerId = 1; pointerId <= 12; pointerId += 1) {
+      voice.dispatchEvent(at("pointerdown", pointerId, point));
+      dom.window.dispatchEvent(new dom.window.Event("blur"));
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  });
+  assert.equal(voice.getAttribute("data-voice-guards"), null, "abandoned Voice presses leave no cancellation records behind");
+  await act(async () => {
+    voice.dispatchEvent(at("pointerup", 1, point));
+    voice.dispatchEvent(at("pointerdown", 20, point));
+    voice.dispatchEvent(at("pointerup", 20, point));
+    voice.dispatchEvent(anonymousClick());
+  });
+  assert.deepEqual(opened, ["voice"], "the oldest abandoned press leaves the later tap open");
+  opened.length = 0;
+  await act(async () => {
+    voice.dispatchEvent(at("pointerup", 12, point));
+    voice.dispatchEvent(anonymousClick());
+  });
+  assert.deepEqual(opened, [], "a recent abandoned press stays closed after its guard expires");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("a reused pointer after an expired Voice guard keeps the later tap", async () => {
+  const dom = installDom();
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="home" onVoice={() => opened.push("voice")}>
+        <button type="button">Choose row</button>
+      </ScrollAndVoice>,
+    );
+  });
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  const row = [...document.querySelectorAll("button")].find((button) => button.textContent === "Choose row");
+  const box = { x: 200, y: 320, top: 320, left: 200, right: 320, bottom: 400, width: 120, height: 80, toJSON() { return this; } };
+  voice.getBoundingClientRect = () => box;
+  const point = { x: 260, y: 360 };
+  document.elementFromPoint = (x, y) => (x < 220 || y < 340 ? document.body : voice);
+  const at = (type, pointerId, place) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: place.x, clientY: place.y, pointerId, isPrimary: true, pointerType: "touch",
+  });
+  await act(async () => {
+    voice.dispatchEvent(at("pointerdown", 5, point));
+    dom.window.dispatchEvent(new dom.window.Event("blur"));
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  });
+  await act(async () => {
+    row.dispatchEvent(at("pointerdown", 5, { x: 20, y: 20 }));
+    voice.dispatchEvent(at("pointerdown", 9, point));
+    voice.dispatchEvent(at("pointerup", 9, point));
+    voice.dispatchEvent(at("pointerup", 5, point));
+    voice.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, clientX: point.x, clientY: point.y,
+    }));
+  });
+  assert.deepEqual(opened, ["voice"], "reusing the pointer after the guard expires leaves the later tap open");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("a coincident Voice cancellation expires and a later tap at that point opens", async () => {
   const dom = installDom();
   const opened = [];

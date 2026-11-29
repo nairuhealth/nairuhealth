@@ -7980,7 +7980,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
   const voiceBlockRef = useRef(null);
   const latestVoiceReleaseRef = useRef(null);
   const voiceSuccessRef = useRef(new Map());
-  const voiceOriginRef = useRef(new Set());
+  const voiceOriginRef = useRef(new Map());
   const voiceActivationRef = useRef(0);
   const releaseVoiceEpoch = (key) => {
     if (voicePointersRef.current.has(key) || voiceCancelledRef.current.has(key)) return;
@@ -8126,7 +8126,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       voiceOriginRef.current.delete(key);
       releaseVoiceEpoch(key);
     };
-    const beganOnVoice = () => trackedVoice || ownsGuard || voiceOriginRef.current.has(key);
+    const beganOnVoice = () => trackedVoice || ownsGuard || voiceOriginRef.current.get(key)?.onVoice === true;
     const noteRelease = (cancelled) => {
       const release = {
         key,
@@ -8191,7 +8191,8 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       return;
     }
     if (entry && !ownsGuard) {
-      dropUnconsumedVoiceSuccess();
+      if (voiceOriginRef.current.get(key)?.onVoice === false) dropEndingVoiceSuccess();
+      else dropUnconsumedVoiceSuccess();
       finish();
       return;
     }
@@ -8395,9 +8396,14 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
         ? target.closest('button[aria-label="Voice assistant"]')
         : null;
       const onVoice = !!(voice && footerRef.current?.contains(voice) && (event.button == null || event.button === 0));
-      if (onVoice) voiceOriginRef.current.add(key);
       if (onVoice) supersedePendingVoiceClick(key);
       noteVoiceEpoch(key, onVoice);
+      voiceOriginRef.current.delete(key);
+      voiceOriginRef.current.set(key, { onVoice, epoch: voicePressEpochRef.current.get(key) ?? 0 });
+      while (voiceOriginRef.current.size > 4) {
+        const oldest = voiceOriginRef.current.keys().next().value;
+        voiceOriginRef.current.delete(oldest);
+      }
       if (onVoice) voicePointersRef.current.add(key);
       const starting = !pointerHeld.current;
       scrollerPresses.add(pressKeyOf(event));
