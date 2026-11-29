@@ -552,6 +552,10 @@ function armWheelIdle(scroller) {
   nativeScrollTimers.set(scroller, idle);
 }
 
+function consumeDetachedParent(scroller) {
+  if (detachedParentSurface && detachedParentSurface.isConnected && scroller === detachedParentSurface) clearDetachedParentTakeover();
+}
+
 function noteUserWheel(event) {
   if (!event || event.ctrlKey) return;
   if (!event.deltaX && !event.deltaY) return;
@@ -563,6 +567,7 @@ function noteUserWheel(event) {
   rememberScrollOffset(scroller);
   wheelScrollActive = true;
   nativeScrollers.add(scroller);
+  consumeDetachedParent(scroller);
   watchTouchTargets();
   if (starting) noteGestureOrigin(scroller);
   armWheelIdle(scroller);
@@ -737,6 +742,7 @@ function noteNativeScroll(target) {
     noteGestureScroll(scroller);
     noteScrollerMovement(scroller);
     nativeScrollers.add(scroller);
+    consumeDetachedParent(scroller);
     watchTouchTargets();
     armWheelIdle(scroller);
     return;
