@@ -8510,27 +8510,37 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       return dx * dx + dy * dy;
     };
     const clickIsExact = (entry) => entry?.x === event.clientX && entry?.y === event.clientY;
+    let successMatchAmbiguous = false;
     const matchedSuccessKey = ({ onButton = false } = {}) => {
       let successKey = null;
       let bestExact = false;
       let bestDist = Infinity;
       let ranked = false;
+      let tied = false;
+      const seen = new Set();
       const consider = (key, entry) => {
+        if (key == null || seen.has(key)) return;
         if (!successLive(entry)) return;
         if (onButton && entry.offButton) return;
+        seen.add(key);
         if (!pointsMatch(entry.x, entry.y, event.clientX, event.clientY)) return;
         const exact = clickIsExact(entry);
         const dist = releaseDistance(entry);
         if (!ranked || (exact && !bestExact) || (exact === bestExact && dist < bestDist)) {
           ranked = true;
+          tied = false;
           successKey = key;
           bestExact = exact;
           bestDist = dist;
-        } else if (exact === bestExact && dist === bestDist && key !== successKey) successKey = null;
+        } else if (exact === bestExact && dist === bestDist) {
+          tied = true;
+          successKey = null;
+        }
       };
       for (const [key, entry] of voiceSuccessRef.current) consider(key, entry);
       const recorded = latestVoiceReleaseRef.current;
       if (recorded) consider(recorded.key, recorded);
+      successMatchAmbiguous = tied;
       return successKey;
     };
     const acceptMatchedSuccess = (successKey) => {
@@ -8613,6 +8623,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
     if (outsideHit) {
       voiceOutsidePointsRef.current = voiceOutsidePointsRef.current.filter((point) => !pointsMatch(point.x, point.y, event.clientX, event.clientY));
       const successKey = matchedSuccessKey();
+      if (successMatchAmbiguous) return decide(true);
       if (successKey != null) {
         if (successOutlastsCancellation(successKey)) return acceptMatchedSuccess(successKey);
         return keepExactCancellation();
@@ -8624,6 +8635,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
     if (!clickOnVoice) {
       const pendingKey = closestPending(true);
       const successKey = matchedSuccessKey();
+      if (successMatchAmbiguous) return decide(true);
       if (pendingKey != null && pointsMatch(cancelled.get(pendingKey)?.x, cancelled.get(pendingKey)?.y, event.clientX, event.clientY)) {
         if (successKey != null && successOutlastsCancellation(successKey)) return acceptMatchedSuccess(successKey);
         return consumePending(pendingKey);
@@ -8648,6 +8660,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
           return dx * dx + dy * dy;
         };
         const successKey = matchedSuccessKey({ onButton: true });
+        if (successMatchAmbiguous) return decide(true);
         const chosenSuccess = successKey == null
           ? null
           : (voiceSuccessRef.current.get(successKey) ?? (latestVoiceReleaseRef.current?.key === successKey ? latestVoiceReleaseRef.current : null));
@@ -8671,6 +8684,8 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
         if (successKey != null && successDist < pendingDist && pointsMatch(voiceSuccessRef.current.get(successKey)?.x, voiceSuccessRef.current.get(successKey)?.y, event.clientX, event.clientY)) return acceptMatchedSuccess(successKey);
       }
     }
+    matchedSuccessKey();
+    if (successMatchAmbiguous) return decide(true);
     const releaseMatchesClick = (entry) => (entry?.offButton == null || !!entry.offButton !== clickOnVoice) && pointsMatch(entry.x, entry.y, event.clientX, event.clientY);
     const latest = latestVoiceReleaseRef.current;
     const pendingMatchesClick = (entry) => !!entry && entry.released === true && entry.pendingClick && pointsMatch(entry.x, entry.y, event.clientX, event.clientY);

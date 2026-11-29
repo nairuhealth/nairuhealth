@@ -6670,6 +6670,57 @@ test("an identified in-between Voice success leaves both exact clicks", async ()
   await run(false);
 });
 
+test("an anonymous Voice click that matches two successes equally leaves both releases", async () => {
+  const point = { x: 270, y: 360 };
+  const run = async (olderClickFirst) => {
+    const dom = installDom();
+    const opened = [];
+    const root = createRoot(document.getElementById("root"));
+    await act(async () => {
+      root.render(
+        <ScrollAndVoice scrollKey="home" onVoice={() => opened.push("voice")}>
+          <button type="button">Choose row</button>
+        </ScrollAndVoice>,
+      );
+    });
+    const voice = document.querySelector('button[aria-label="Voice assistant"]');
+    const box = { x: 200, y: 320, top: 320, left: 200, right: 360, bottom: 400, width: 160, height: 80, toJSON() { return this; } };
+    voice.getBoundingClientRect = () => box;
+    document.elementFromPoint = () => voice;
+    const at = (type, pointerId) => new dom.window.PointerEvent(type, {
+      bubbles: true, button: 0, clientX: point.x, clientY: point.y, pointerId, isPrimary: true, pointerType: "touch",
+    });
+    const anonymousClick = () => new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, clientX: point.x, clientY: point.y,
+    });
+    const identifiedClick = (pointerId) => new dom.window.PointerEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, pointerId, clientX: point.x, clientY: point.y, pointerType: "touch",
+    });
+    await act(async () => {
+      voice.dispatchEvent(at("pointerdown", 4));
+      voice.dispatchEvent(at("pointerup", 4));
+      voice.dispatchEvent(at("pointerdown", 5));
+      voice.dispatchEvent(at("pointerup", 5));
+      voice.dispatchEvent(anonymousClick());
+    });
+    assert.deepEqual(opened, [], "the anonymous click stays closed while both successes match equally");
+    const first = olderClickFirst ? 4 : 5;
+    const second = olderClickFirst ? 5 : 4;
+    await act(async () => {
+      voice.dispatchEvent(identifiedClick(first));
+    });
+    assert.deepEqual(opened, ["voice"], "the first pointer's own click opens the assistant");
+    await act(async () => {
+      voice.dispatchEvent(identifiedClick(second));
+    });
+    assert.deepEqual(opened, ["voice", "voice"], "the other pointer's own click opens the assistant");
+    await act(async () => { root.unmount(); });
+    dom.window.close();
+  };
+  await run(true);
+  await run(false);
+});
+
 test("an identified in-between Voice click leaves both exact clicks", async () => {
   const successAt = { x: 260.6, y: 360.6 };
   const cancelledAt = { x: 260, y: 360 };
