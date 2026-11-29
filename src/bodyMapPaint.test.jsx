@@ -4148,6 +4148,58 @@ test("a Voice release that produces no click keeps the interrupted click closed"
   dom.window.close();
 });
 
+test("a clickless Voice release followed by a second blur keeps the interrupted click closed", async () => {
+  const dom = installDom();
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="home" onVoice={() => opened.push("voice")}>
+        <button type="button">Choose row</button>
+      </ScrollAndVoice>,
+    );
+  });
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  const row = document.querySelector("[data-app-scroll] button");
+  const voiceAt = (type, pointerId) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: 270, clientY: 360, pointerId, isPrimary: true,
+  });
+  const rowAt = (type) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: 20, clientY: 20, pointerId: 1, isPrimary: true,
+  });
+  const anonymousClick = () => new dom.window.MouseEvent("click", {
+    bubbles: true, cancelable: true, detail: 1, clientX: 270, clientY: 360,
+  });
+  await act(async () => {
+    voice.dispatchEvent(voiceAt("pointerdown", 1));
+    voice.dispatchEvent(voiceAt("pointerup", 1));
+  });
+  await act(async () => {
+    voice.dispatchEvent(voiceAt("pointerdown", 1));
+    dom.window.dispatchEvent(new dom.window.Event("blur"));
+    row.dispatchEvent(rowAt("pointerdown"));
+    row.dispatchEvent(rowAt("pointerup"));
+    voice.dispatchEvent(anonymousClick());
+  });
+  assert.deepEqual(opened, [], "the same pointer's row release keeps the interrupted Voice click closed");
+  await act(async () => {
+    voice.dispatchEvent(voiceAt("pointerdown", 3));
+    voice.dispatchEvent(voiceAt("pointerup", 3));
+    dom.window.dispatchEvent(new dom.window.Event("blur"));
+    voice.dispatchEvent(anonymousClick());
+  });
+  assert.deepEqual(opened, [], "a second blur keeps the interrupted Voice click closed after a release with no click");
+  await act(async () => {
+    voice.dispatchEvent(voiceAt("pointerdown", 4));
+    voice.dispatchEvent(voiceAt("pointerup", 4));
+    voice.dispatchEvent(anonymousClick());
+  });
+  assert.deepEqual(opened, ["voice"], "that release's own click still opens the assistant");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("an interrupted press on a label's text does not open that system", async () => {
   const dom = installDom();
   dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
@@ -6802,6 +6854,45 @@ test("a daily tip waits for a footer press when ResizeObserver is missing", asyn
   const moreHeading = [...document.querySelectorAll("h1")].find((heading) => heading.textContent === "More");
   assert.ok(moreHeading, "the More press opens More without ResizeObserver");
   assert.equal(document.querySelector("[aria-label=\"Today's Health Tip\"]"), null, "the tip does not replace More");
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("a daily tip waits while Space is held on a footer button", async () => {
+  const dom = installDom();
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) {
+      const box = target.getBoundingClientRect();
+      this.callback([{ target, contentRect: box }]);
+    }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => { root.render(<App />); });
+  const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+  await act(async () => {
+    start.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const more = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("More"));
+  assert.ok(more, "More is on the home screen");
+  more.focus();
+  await act(async () => {
+    more.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: " ", bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 700));
+  });
+  assert.equal(document.querySelector("[aria-label=\"Today's Health Tip\"]"), null, "the tip stays closed while Space is held on More");
+  await act(async () => {
+    more.dispatchEvent(new dom.window.KeyboardEvent("keyup", { key: " ", bubbles: true }));
+    more.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  const moreHeading = [...document.querySelectorAll("h1")].find((heading) => heading.textContent === "More");
+  assert.ok(moreHeading, "releasing Space opens More");
+  assert.equal(document.querySelector("[aria-label=\"Today's Health Tip\"]"), null, "the tip does not replace More");
+
   await act(async () => { root.unmount(); });
   dom.window.close();
 });

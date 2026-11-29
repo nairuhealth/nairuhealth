@@ -169,6 +169,8 @@ function useIsWideViewport() {
 const scrollerPresses = new Set();
 const scrollerPressEnded = new Set();
 const pressInterrupts = new Set();
+const keyboardActivations = new Set();
+const keyboardActivationEnded = new Set();
 let deferredReveal = null;
 let afterClickTasks = [];
 let afterClickTimer = 0;
@@ -196,6 +198,39 @@ function modalOwnsFocus() {
 
 function scrollerPressHeld() {
   return scrollerPresses.size > 0;
+}
+
+function activationKey(event) {
+  if (event.key === " " || event.key === "Spacebar") return " ";
+  if (event.key === "Enter") return "Enter";
+  return "";
+}
+
+function noteKeyboardActivation(event) {
+  const key = activationKey(event);
+  if (!key || event.repeat) return;
+  const node = event.target;
+  const button = node && typeof node.closest === "function" ? node.closest("button, [role='button']") : null;
+  if (!(button instanceof HTMLElement)) return;
+  if (!button.closest("[data-app-scroll], [data-app-footer]")) return;
+  keyboardActivations.add(key);
+}
+
+function finishKeyboardActivation(event) {
+  const key = activationKey(event);
+  if (!key || !keyboardActivations.delete(key)) return;
+  if (keyboardActivations.size > 0) return;
+  keyboardActivationEnded.forEach((notify) => notify());
+}
+
+function keyboardActivationHeld() {
+  return keyboardActivations.size > 0;
+}
+
+function cancelKeyboardActivations() {
+  if (keyboardActivations.size === 0) return;
+  keyboardActivations.clear();
+  keyboardActivationEnded.forEach((notify) => notify());
 }
 
 function pointerPressHeld(key) {
@@ -7921,9 +7956,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
     const finish = () => releaseVoiceEpoch(key);
     if (event.type === "pointercancel" || !onButton) {
       if (ownsGuard) dropVoiceCancellation(key);
-      else if (!entry && latestVoiceReleaseRef.current?.key === key && latestVoiceReleaseRef.current.epoch === endingEpoch) {
-        latestVoiceReleaseRef.current = null;
-      }
+      if (latestVoiceReleaseRef.current?.cancelled === false) latestVoiceReleaseRef.current = null;
       finish();
       return;
     }
@@ -8189,6 +8222,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       onPointerDown(event);
     };
     const releaseInterruptedPress = () => {
+      dropUnconsumedVoiceSuccess();
       if (!pointerHeld.current && scrollerPresses.size === 0) return;
       suppressHeldVoice();
       const offsetsMoved = scroller.scrollTop !== pressOriginTop || scroller.scrollLeft !== pressOriginLeft;
@@ -8393,6 +8427,26 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    const onKeyDown = (event) => noteKeyboardActivation(event);
+    const onKeyUp = (event) => finishKeyboardActivation(event);
+    const onBlur = () => cancelKeyboardActivations();
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") cancelKeyboardActivations();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    document.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", onBlur);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onBlur);
+      document.removeEventListener("visibilitychange", onVisibility);
+      keyboardActivations.clear();
+    };
+  }, []);
+
+  useEffect(() => {
     if (showWelcome || showDailyTip || dailyTipSeen || tipDue || blockTimedSheets || sheetCount > 0) return;
     const t = setTimeout(() => setTipDue(true), 500);
     return () => clearTimeout(t);
@@ -8405,17 +8459,21 @@ export default function App() {
   useLayoutEffect(() => {
     const tryOpen = () => {
       const gate = sheetGateRef.current;
-      if (scrollerPressHeld()) return;
+      if (scrollerPressHeld() || keyboardActivationHeld()) return;
       if (!gate.tipDue || gate.showDailyTip || gate.dailyTipSeen || !gate.homeVisible || gate.voiceOpen || userDialogRef.current > 0 || openSheetCount > 0) return;
       const carried = claimPendingSheetReturn();
       tipReturnRef.current = carried || focusedControl();
       if (carried) carried.focus({ preventScroll: true });
       setShowDailyTip(true);
     };
-    if (scrollerPressHeld()) {
+    if (scrollerPressHeld() || keyboardActivationHeld()) {
       const afterRelease = () => afterActivation(tryOpen);
       scrollerPressEnded.add(afterRelease);
-      return () => scrollerPressEnded.delete(afterRelease);
+      keyboardActivationEnded.add(afterRelease);
+      return () => {
+        scrollerPressEnded.delete(afterRelease);
+        keyboardActivationEnded.delete(afterRelease);
+      };
     }
     tryOpen();
     return undefined;
@@ -8430,17 +8488,21 @@ export default function App() {
   useLayoutEffect(() => {
     const tryOpen = () => {
       const gate = sheetGateRef.current;
-      if (scrollerPressHeld()) return;
+      if (scrollerPressHeld() || keyboardActivationHeld()) return;
       if (!gate.alertsDue || gate.showHighAlerts || gate.alertsSeen || gate.showDailyTip || !gate.homeVisible || gate.voiceOpen || userDialogRef.current > 0 || openSheetCount > 0 || PENDING_ACTIONS.high.length === 0) return;
       const carried = claimPendingSheetReturn();
       alertsReturnRef.current = carried || focusedControl();
       if (carried) carried.focus({ preventScroll: true });
       setShowHighAlerts(true);
     };
-    if (scrollerPressHeld()) {
+    if (scrollerPressHeld() || keyboardActivationHeld()) {
       const afterRelease = () => afterActivation(tryOpen);
       scrollerPressEnded.add(afterRelease);
-      return () => scrollerPressEnded.delete(afterRelease);
+      keyboardActivationEnded.add(afterRelease);
+      return () => {
+        scrollerPressEnded.delete(afterRelease);
+        keyboardActivationEnded.delete(afterRelease);
+      };
     }
     tryOpen();
     return undefined;
