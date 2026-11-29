@@ -3729,8 +3729,9 @@ export function BodySystemMap({ memberId, onSystemClick }) {
       const points = samples && samples.length ? [...samples, event] : [event];
       points.forEach((sample) => {
         if (!Number.isFinite(sample.clientX) || !Number.isFinite(sample.clientY)) return;
-        if (sample.clientX === state.x && sample.clientY === state.y) return;
-        state.moved = true;
+        const atOrigin = sample.clientX === state.x && sample.clientY === state.y;
+        if (atOrigin && !state.moved) return;
+        if (!atOrigin) state.moved = true;
         const local = svgLocalPoint(svg, sample);
         if (!local) return;
         const resolved = bodyMapHit(local);

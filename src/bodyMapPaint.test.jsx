@@ -341,6 +341,65 @@ test("a drag from Cardio onto the Respiration marker does not open Cardio", asyn
   dom.window.close();
 });
 
+test("a layout shift under the original press point cancels a drag that returns there", async () => {
+  const dom = installDom();
+  let originX = 0;
+  let originY = 0;
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: 0, top: 0, left: 0, right: 480, bottom: 400, width: 480, height: 400, toJSON() { return this; },
+  });
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(<BodySystemMap memberId="appa" onSystemClick={(key) => opened.push(key)} />);
+  });
+  const svg = document.querySelector("svg");
+  svg.createSVGPoint = () => ({
+    x: 0,
+    y: 0,
+    matrixTransform() { return { x: this.x + originX, y: this.y + originY }; },
+  });
+  svg.getScreenCTM = () => ({ inverse() { return {}; } });
+  const cardio = document.querySelector('line[data-connector-key="cardio"]');
+  const at = (type, x, y) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: x, clientY: y, pointerId: 1, isPrimary: true,
+  });
+  const shiftRespirationUnderPress = () => {
+    originX = 213 - 244;
+    originY = 95 - 100.5;
+  };
+  await act(async () => {
+    cardio.dispatchEvent(at("pointerdown", 244, 100.5));
+    dom.window.dispatchEvent(at("pointermove", 260, 100.5));
+    shiftRespirationUnderPress();
+    dom.window.dispatchEvent(at("pointermove", 244, 100.5));
+    dom.window.dispatchEvent(at("pointerup", 275, 106));
+  });
+  assert.deepEqual(opened, [], "returning to the press point after it covers Respiration keeps Cardio closed");
+
+  originX = 0;
+  originY = 0;
+  const batched = at("pointermove", 244, 100.5);
+  batched.getCoalescedEvents = () => [{ clientX: 244, clientY: 100.5 }];
+  await act(async () => {
+    cardio.dispatchEvent(at("pointerdown", 244, 100.5));
+    dom.window.dispatchEvent(at("pointermove", 260, 100.5));
+    shiftRespirationUnderPress();
+    dom.window.dispatchEvent(batched);
+    dom.window.dispatchEvent(at("pointerup", 275, 106));
+  });
+  assert.deepEqual(opened, [], "a coalesced return to the shifted press point keeps Cardio closed");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("a batched move that returns to its screen point does not open the connector", async () => {
   const dom = installDom();
   let width = 480;
