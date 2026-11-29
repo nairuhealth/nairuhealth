@@ -4044,6 +4044,47 @@ test("a reused Voice pointer keeps the interrupted click closed until the new pr
   dom.window.close();
 });
 
+test("releasing another control keeps the interrupted Voice click closed", async () => {
+  const dom = installDom();
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="home" onVoice={() => opened.push("voice")}>
+        <button type="button">Choose row</button>
+      </ScrollAndVoice>,
+    );
+  });
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  const row = document.querySelector("[data-app-scroll] button");
+  const at = (type) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: 20, clientY: 20, pointerId: 1, isPrimary: true,
+  });
+  const voiceAt = (type) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: 270, clientY: 360, pointerId: 1, isPrimary: true,
+  });
+  const voiceClick = () => new dom.window.PointerEvent("click", {
+    bubbles: true, cancelable: true, detail: 1, pointerId: 1, clientX: 270, clientY: 360,
+  });
+  await act(async () => {
+    voice.dispatchEvent(voiceAt("pointerdown"));
+    dom.window.dispatchEvent(new dom.window.Event("blur"));
+    row.dispatchEvent(at("pointerdown"));
+    row.dispatchEvent(at("pointerup"));
+    voice.dispatchEvent(voiceClick());
+  });
+  assert.deepEqual(opened, [], "the interrupted Voice click stays closed after the other control lifts");
+  await act(async () => {
+    voice.dispatchEvent(voiceAt("pointerdown"));
+    voice.dispatchEvent(voiceAt("pointerup"));
+    voice.dispatchEvent(voiceClick());
+  });
+  assert.deepEqual(opened, ["voice"], "a fresh Voice press opens the assistant once");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("an interrupted press on a label's text does not open that system", async () => {
   const dom = installDom();
   dom.window.SVGElement.prototype.getBoundingClientRect = () => ({

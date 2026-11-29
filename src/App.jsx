@@ -7847,8 +7847,14 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
   const releasePressRef = useRef(() => {});
   const voicePointersRef = useRef(new Set());
   const voiceCancelledRef = useRef(new Map());
+  const voicePressEpochRef = useRef(new Map());
   const voiceBlockRef = useRef(null);
   const latestVoiceReleaseRef = useRef(null);
+  const beginVoicePress = (key) => {
+    const next = (voicePressEpochRef.current.get(key) || 0) + 1;
+    voicePressEpochRef.current.set(key, next);
+    return next;
+  };
   const voiceButton = () => footerRef.current?.querySelector('button[aria-label="Voice assistant"]');
   const syncVoiceBlock = () => {
     const button = voiceButton();
@@ -7886,7 +7892,10 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
   const suppressHeldVoice = () => {
     const held = voicePointersRef.current;
     if (held.size === 0) return;
-    held.forEach((key) => voiceCancelledRef.current.set(key, { released: false }));
+    held.forEach((key) => voiceCancelledRef.current.set(key, {
+      released: false,
+      epoch: voicePressEpochRef.current.get(key) || 0,
+    }));
     held.clear();
     syncVoiceBlock();
   };
@@ -7897,20 +7906,25 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       ? target.closest('button[aria-label="Voice assistant"]')
       : null;
     const onButton = !!(voice && footerRef.current?.contains(voice));
+    const endingEpoch = voicePressEpochRef.current.get(key);
+    const ownsGuard = !!entry && entry.epoch === endingEpoch;
     if (event.type === "pointercancel" || !onButton) {
-      if (entry) dropVoiceCancellation(key);
-      else if (latestVoiceReleaseRef.current?.key === key) latestVoiceReleaseRef.current = null;
+      if (ownsGuard) dropVoiceCancellation(key);
+      else if (!entry && latestVoiceReleaseRef.current?.key === key && latestVoiceReleaseRef.current.epoch === endingEpoch) {
+        latestVoiceReleaseRef.current = null;
+      }
       return;
     }
     if (!entry && !trackedVoice) return;
-    if (entry && trackedVoice) {
+    if (trackedVoice && entry) {
       voiceCancelledRef.current.delete(key);
       syncVoiceBlock();
-      latestVoiceReleaseRef.current = { key, cancelled: false };
+      latestVoiceReleaseRef.current = { key, cancelled: false, epoch: endingEpoch };
       return;
     }
+    if (entry && !ownsGuard) return;
     if (entry) entry.released = true;
-    latestVoiceReleaseRef.current = { key, cancelled: !!entry };
+    latestVoiceReleaseRef.current = { key, cancelled: !!entry, epoch: endingEpoch };
   };
   const takeVoiceClick = (event) => {
     if (event.detail === 0) return false;
@@ -8008,6 +8022,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       setScrollLayout((prev) => (prev.docked === keep ? prev : { ...prev, docked: keep, reveal: false }));
     };
     const onPointerDown = (event) => {
+      beginVoicePress(pressKeyOf(event));
       const target = eventElement(event);
       const voice = target && typeof target.closest === "function"
         ? target.closest('button[aria-label="Voice assistant"]')
