@@ -8615,19 +8615,21 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
         if (successKey != null && successDist < pendingDist && pointsMatch(voiceSuccessRef.current.get(successKey)?.x, voiceSuccessRef.current.get(successKey)?.y, event.clientX, event.clientY)) return acceptMatchedSuccess(successKey);
       }
     }
-    const releaseMatchesClick = (entry) => entry?.offButton == null || !!entry.offButton !== clickOnVoice;
+    const releaseMatchesClick = (entry) => (entry?.offButton == null || !!entry.offButton !== clickOnVoice) && pointsMatch(entry.x, entry.y, event.clientX, event.clientY);
     const latest = latestVoiceReleaseRef.current;
-    latestVoiceReleaseRef.current = null;
     const pendingMatchesClick = (entry) => !!entry && entry.released === true && entry.pendingClick && pointsMatch(entry.x, entry.y, event.clientX, event.clientY);
     if (latest && successLive(latest) && pointsMatch(latest.x, latest.y, event.clientX, event.clientY) && ![...cancelled.values()].some(pendingMatchesClick)) {
+      latestVoiceReleaseRef.current = null;
       return acceptMatchedSuccess(latest.key);
     }
     if (latest && cancelled.has(latest.key) && releaseMatchesClick(cancelled.get(latest.key))) {
+      latestVoiceReleaseRef.current = null;
       consumeReleased(latest.key, cancelled.get(latest.key));
       return decide(true);
     }
     for (const [key, entry] of cancelled) {
       if (!entry.released || !releaseMatchesClick(entry)) continue;
+      if (latestVoiceReleaseRef.current?.key === key) latestVoiceReleaseRef.current = null;
       consumeReleased(key, entry);
       return decide(true);
     }

@@ -6467,6 +6467,62 @@ test("an exact cancelled Voice click stays closed and leaves the successful clic
   dom.window.close();
 });
 
+test("an unmatched Voice click leaves both exact releases in place", async () => {
+  const successAt = { x: 260.4, y: 360.4 };
+  const cancelledAt = { x: 260, y: 360 };
+  const run = async (clickSuccessFirst) => {
+    const dom = installDom();
+    const opened = [];
+    const root = createRoot(document.getElementById("root"));
+    await act(async () => {
+      root.render(
+        <ScrollAndVoice scrollKey="home" onVoice={() => opened.push("voice")}>
+          <button type="button">Choose row</button>
+        </ScrollAndVoice>,
+      );
+    });
+    const voice = document.querySelector('button[aria-label="Voice assistant"]');
+    const box = { x: 200, y: 320, top: 320, left: 200, right: 360, bottom: 400, width: 160, height: 80, toJSON() { return this; } };
+    voice.getBoundingClientRect = () => box;
+    document.elementFromPoint = () => voice;
+    const at = (type, pointerId, x, y) => new dom.window.PointerEvent(type, {
+      bubbles: true, button: 0, clientX: x, clientY: y, pointerId, isPrimary: true, pointerType: "touch",
+    });
+    const anonymousClick = (x, y) => new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, clientX: x, clientY: y,
+    });
+    await act(async () => {
+      voice.dispatchEvent(at("pointerdown", 4, cancelledAt.x, cancelledAt.y));
+      dom.window.dispatchEvent(new dom.window.Event("blur"));
+      voice.dispatchEvent(at("pointerup", 4, cancelledAt.x, cancelledAt.y));
+      voice.dispatchEvent(at("pointerdown", 5, successAt.x, successAt.y));
+      voice.dispatchEvent(at("pointerup", 5, successAt.x, successAt.y));
+    });
+    await act(async () => {
+      voice.dispatchEvent(anonymousClick(300, 380));
+    });
+    assert.deepEqual(opened, [], "an unmatched click on Voice stays closed");
+    const first = clickSuccessFirst ? successAt : cancelledAt;
+    const second = clickSuccessFirst ? cancelledAt : successAt;
+    await act(async () => {
+      voice.dispatchEvent(anonymousClick(first.x, first.y));
+    });
+    assert.deepEqual(opened, clickSuccessFirst ? ["voice"] : [], clickSuccessFirst
+      ? "the exact successful click opens the assistant"
+      : "the exact cancelled click stays closed");
+    await act(async () => {
+      voice.dispatchEvent(anonymousClick(second.x, second.y));
+    });
+    assert.deepEqual(opened, ["voice"], clickSuccessFirst
+      ? "the exact cancelled click stays closed after the successful click"
+      : "the exact successful click opens after the cancelled click");
+    await act(async () => { root.unmount(); });
+    dom.window.close();
+  };
+  await run(true);
+  await run(false);
+});
+
 test("exact Voice clicks follow their own release in either order", async () => {
   const successAt = { x: 260.4, y: 360.4 };
   const cancelledAt = { x: 260, y: 360 };
