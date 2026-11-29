@@ -3380,6 +3380,63 @@ test("a keyboard move within the same tab releases a pinned voice dock before th
   dom.window.close();
 });
 
+test("a keyboard member open during a held Voice press shows system buttons without ResizeObserver", async () => {
+  const dom = installDom();
+  delete dom.window.ResizeObserver;
+  delete globalThis.ResizeObserver;
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: 0, top: 0, left: 0, right: 320, bottom: 240, width: 320, height: 240, toJSON() { return this; },
+  });
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.hasAttribute("data-app-scroll")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: 400, width: 320, height: 400, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  const root = createRoot(document.getElementById("root"));
+  function Harness() {
+    const [page, setPage] = useState("home");
+    return (
+      <>
+        <button type="button" aria-label="Open member" onClick={() => setPage("member")}>Open member</button>
+        <ScrollAndVoice scrollKey="home" screenKey={page} onVoice={() => {}}>
+          {page === "member"
+            ? <BodySystemMap memberId="appa" onSystemClick={() => {}} />
+            : <button type="button">Home</button>}
+        </ScrollAndVoice>
+      </>
+    );
+  }
+  await act(async () => {
+    root.render(<Harness />);
+  });
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  const opener = document.querySelector('button[aria-label="Open member"]');
+  const at = (type) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: 270, clientY: 360, pointerId: 4, isPrimary: true,
+  });
+  await act(async () => {
+    voice.dispatchEvent(at("pointerdown"));
+  });
+  await act(async () => {
+    opener.focus();
+    opener.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    opener.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true, detail: 0 }));
+  });
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  const vision = document.querySelector('button[data-system-key="vision"]');
+  assert.ok(vision, "the member map shows a Vision button");
+  vision.focus();
+  assert.equal(document.activeElement, vision, "the Vision button accepts keyboard focus");
+  assert.equal(document.querySelectorAll("button[data-system-key]").length, SYSTEM_DEFS.length, "every body system has a button");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("an interrupted press on a label's text does not open that system", async () => {
   const dom = installDom();
   dom.window.SVGElement.prototype.getBoundingClientRect = () => ({

@@ -7818,14 +7818,14 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
   const committedDock = useRef(scrollLayout.docked);
   const queuedDock = useRef(null);
   const seenScreen = useRef(screenKey);
+  const releasePressRef = useRef(() => {});
   if (heldDock == null) committedDock.current = scrollLayout.docked;
   useLayoutEffect(() => {
     if (seenScreen.current === screenKey) return;
     seenScreen.current = screenKey;
     queuedDock.current = null;
     pendingLayout.current = null;
-    pointerHeld.current = false;
-    scrollerPresses.clear();
+    releasePressRef.current();
     setHeldDock(null);
     const scroller = scrollRef.current;
     if (!scroller) return;
@@ -8005,6 +8005,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       interruptHeldPresses(scrolledAway);
       afterActivation(() => finishPressLayout(scrolledAway));
     };
+    releasePressRef.current = releaseInterruptedPress;
     const onBlur = () => releaseInterruptedPress();
     const onVisibility = () => {
       if (document.visibilityState === "hidden") releaseInterruptedPress();
@@ -8026,6 +8027,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       pendingReveal.current = false;
       queuedDock.current = null;
       setHeldDock(null);
+      releasePressRef.current = () => {};
       scrollerPresses.clear();
       pointerHeld.current = false;
       window.removeEventListener("blur", onBlur);
