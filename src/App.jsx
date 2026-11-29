@@ -1180,6 +1180,8 @@ function useCompactBodyMap() {
       if (keyboardActivationHeld() || scrollerPressHeld()) return;
       afterActivation(() => {
         if (keyboardActivationHeld() || scrollerPresses.size > 0 || !svg.isConnected) return;
+        if (releaseKeepsOffsetNow(pendingFocusScroll.current)) pendingFocusScroll.current = true;
+        releaseGestureScrollWatch();
         const widthNow = svg.getBoundingClientRect().width;
         const live = widthNow > 0 ? widthNow < 400 : null;
         const queued = pendingCompact.current;
@@ -9290,7 +9292,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       }
       releaseNativeRevealRetry();
       cancelDeferredRevealWatch();
-      releaseGestureScrollWatch();
+      if (!keyboardActivationHeld()) releaseGestureScrollWatch();
       const rect = scroller.getBoundingClientRect();
       const height = availableScrollportHeight(scroller, rect);
       const live = {
