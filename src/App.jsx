@@ -657,12 +657,7 @@ function watchTouchTargets() {
     const contactsRetired = retireDisconnectedContacts();
     const scrollersRetired = retireDisconnectedScrollers();
     if (!contactsRetired && !scrollersRetired) return;
-    if (contactsRetired && nativeTouchContacts.size === 0) {
-      for (const scroller of [...nativeScrollers]) settleNativeScroller(scroller);
-      clearScrollTakeover();
-      nativeScrollGesture = false;
-    }
-    if (scrollersRetired && nativeTouchContacts.size === 0 && nativeScrollers.size === 0) {
+    if ((contactsRetired || scrollersRetired) && nativeTouchContacts.size === 0 && nativeScrollers.size === 0) {
       clearScrollTakeover();
       nativeScrollGesture = false;
     }
