@@ -2005,6 +2005,78 @@ test("a reused pointer suppresses the interrupted connector click and the new pr
   dom.window.close();
 });
 
+test("an interrupted release and click after the old guard window stays closed", async () => {
+  const dom = installDom();
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: 0, top: 0, left: 0, right: 480, bottom: 400, width: 480, height: 400, toJSON() { return this; },
+  });
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.tagName === "BUTTON" && this.getAttribute("data-system-key") === "vision") {
+      return { x: 220, y: 40, top: 40, left: 220, right: 300, bottom: 64, width: 80, height: 24, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="member" onVoice={() => {}}>
+        <BodySystemMap memberId="appa" onSystemClick={(key) => opened.push(key)} />
+      </ScrollAndVoice>,
+    );
+  });
+  const vision = document.querySelector('line[data-connector-key="vision"]');
+  const label = document.querySelector('button[data-system-key="vision"]');
+  useSvgCoordinates(vision.ownerSVGElement);
+  const at = (type, x, y) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: x, clientY: y, pointerId: 1, isPrimary: true,
+  });
+  const clickAt = (x, y) => new dom.window.PointerEvent("click", {
+    bubbles: true, cancelable: true, detail: 1, pointerId: 1, clientX: x, clientY: y,
+  });
+  await act(async () => {
+    vision.dispatchEvent(at("pointerdown", 280, 39));
+    dom.window.dispatchEvent(new dom.window.Event("blur"));
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    dom.window.dispatchEvent(at("pointerup", 280, 39));
+    vision.dispatchEvent(clickAt(280, 39));
+  });
+  assert.deepEqual(opened, [], "a connector release and click after the old guard window stays closed");
+
+  await act(async () => {
+    vision.dispatchEvent(at("pointerdown", 280, 39));
+    dom.window.dispatchEvent(at("pointerup", 280, 39));
+    vision.dispatchEvent(clickAt(280, 39));
+  });
+  assert.deepEqual(opened, ["vision"], "a fresh connector press still opens after that late click");
+
+  opened.length = 0;
+  await act(async () => {
+    label.dispatchEvent(at("pointerdown", 250, 50));
+    dom.window.dispatchEvent(new dom.window.Event("blur"));
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    dom.window.dispatchEvent(at("pointerup", 250, 50));
+    label.dispatchEvent(clickAt(250, 50));
+  });
+  assert.deepEqual(opened, [], "a label release and click after the old guard window stays closed");
+
+  await act(async () => {
+    label.dispatchEvent(at("pointerdown", 250, 50));
+    dom.window.dispatchEvent(at("pointerup", 250, 50));
+    label.dispatchEvent(clickAt(250, 50));
+  });
+  assert.deepEqual(opened, ["vision"], "a fresh label press still opens after that late click");
+
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("a stationary label release covered after a resize does not open it", async () => {
   const dom = installDom();
   let width = 480;
