@@ -172,6 +172,8 @@ const pressInterrupts = new Set();
 const keyboardActivations = new Set();
 const keyboardActivationEnded = new Set();
 let deferredReveal = null;
+let gestureScrollOrigin = null;
+let deferredRevealWatch = null;
 let afterClickTasks = [];
 let afterClickTimer = 0;
 
@@ -288,6 +290,38 @@ function nativeScrollHeld() {
 function releaseNativeScrollHold() {
   if (nativeScrollers.size > 0 || scrollTakeovers > 0 || nativeTouchContacts.size > 0) return;
   nativeScrollEnded.forEach((notify) => notify());
+}
+
+function noteGestureOrigin(scroller) {
+  if (!scroller) return;
+  gestureScrollOrigin = { scroller, top: scroller.scrollTop, left: scroller.scrollLeft };
+}
+
+function gestureScrollMoved() {
+  const origin = gestureScrollOrigin;
+  if (!origin || !origin.scroller || !origin.scroller.isConnected) return false;
+  return origin.scroller.scrollTop !== origin.top || origin.scroller.scrollLeft !== origin.left;
+}
+
+function cancelDeferredRevealWatch() {
+  if (!deferredRevealWatch) return;
+  nativeScrollEnded.delete(deferredRevealWatch);
+  deferredRevealWatch = null;
+}
+
+function holdDeferredReveal(el) {
+  deferredReveal = el;
+  if (!nativeScrollHeld() || deferredRevealWatch) return;
+  deferredRevealWatch = () => {
+    if (nativeScrollHeld()) return;
+    cancelDeferredRevealWatch();
+    if (gestureScrollMoved()) {
+      deferredReveal = null;
+      return;
+    }
+    flushDeferredReveal();
+  };
+  nativeScrollEnded.add(deferredRevealWatch);
 }
 
 function settleNativeScroller(scroller) {
@@ -539,6 +573,7 @@ function clearNativeScrollHold() {
   clearContactFallback();
   scrollTakeovers = 0;
   nativeScrollGesture = false;
+  cancelDeferredRevealWatch();
 }
 
 function timedSheetHeld() {
@@ -2594,8 +2629,10 @@ function eventElement(event) {
 
 function revealControl(el) {
   if (!(el instanceof HTMLElement)) return;
-  if (scrollerPressHeld() && (el.closest("[data-app-scroll]") || el.closest("#nh-modal-root, [role='dialog']"))) {
-    deferredReveal = el;
+  const inScrollSurface = !!(el.closest("[data-app-scroll]") || el.closest("#nh-modal-root, [role='dialog']"));
+  if (inScrollSurface && (scrollerPressHeld() || nativeScrollHeld())) {
+    if (nativeScrollHeld()) holdDeferredReveal(el);
+    else deferredReveal = el;
     return;
   }
   revealControlNow(el);
@@ -2609,7 +2646,7 @@ function deferredRevealStillCurrent(el) {
 }
 
 function flushDeferredReveal() {
-  if (scrollerPressHeld()) return;
+  if (scrollerPressHeld() || nativeScrollHeld()) return;
   const el = deferredReveal;
   deferredReveal = null;
   if (!(el instanceof HTMLElement) || !el.isConnected || !deferredRevealStillCurrent(el)) return;
@@ -9106,6 +9143,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       clearPressScroll();
       pressOriginTop = scroller.scrollTop;
       pressOriginLeft = scroller.scrollLeft;
+      noteGestureOrigin(scroller);
       pressScrolled = false;
       scrollKeep.current = false;
       releasePressScroll = subscribeScrollerScroll(scroller, notePressScroll);
@@ -9158,6 +9196,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
         return;
       }
       releaseNativeRevealRetry();
+      cancelDeferredRevealWatch();
       const rect = scroller.getBoundingClientRect();
       const height = availableScrollportHeight(scroller, rect);
       const live = {
@@ -9297,6 +9336,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
     return () => {
       layoutCurrent = false;
       releaseNativeRevealRetry();
+      cancelDeferredRevealWatch();
       scrollSettling.current = false;
       scrollKeep.current = false;
       pendingLayout.current = null;

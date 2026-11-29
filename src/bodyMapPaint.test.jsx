@@ -1670,54 +1670,48 @@ test("a member page re-render keeps a connector scroll from opening the system",
 test("a pointer cancel keeps a deferred opener reveal until the swipe settles", async () => {
   const dom = installDom();
   const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: 0, top: 0, left: 0, right: 320, bottom: 300, width: 320, height: 300, toJSON() { return this; },
+  });
   dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
     if (this.hasAttribute("data-app-scroll")) {
-      return { x: 0, y: 0, top: 0, left: 0, right: 400, bottom: 400, width: 400, height: 400, toJSON() { return this; } };
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: 300, width: 320, height: 300, toJSON() { return this; } };
     }
-    if (this.hasAttribute("data-opener")) {
-      return { x: 16, y: 520, top: 520, left: 16, right: 120, bottom: 560, width: 104, height: 40, toJSON() { return this; } };
+    if (this.tagName === "BUTTON" && this.getAttribute("data-system-key") && !this.closest("svg")) {
+      return { x: 20, y: 500, top: 500, left: 20, right: 200, bottom: 540, width: 180, height: 40, toJSON() { return this; } };
     }
     return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
   };
   dom.window.ResizeObserver = class {
     constructor(callback) { this.callback = callback; }
-    observe() {}
+    observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
     disconnect() {}
   };
   globalThis.ResizeObserver = dom.window.ResizeObserver;
-  document.body.innerHTML = "<div id=\"root\"></div><div id=\"nh-modal-root\"></div>";
-  function RevealPage() {
-    const [open, setOpen] = useState(false);
-    useEffect(() => {
-      window.__setRevealDialog = setOpen;
-      return () => { delete window.__setRevealDialog; };
-    }, []);
-    return (
-      <ScrollAndVoice scrollKey="reveal" onVoice={() => {}}>
-        <button type="button" data-opener>Opener</button>
-        {open ? (
-          <FrameLayer label="Note" onClose={() => setOpen(false)}>
-            <h2>Note</h2>
-          </FrameLayer>
-        ) : null}
-      </ScrollAndVoice>
-    );
-  }
+  document.body.innerHTML = "<div id=\"root\"></div>";
   const root = createRoot(document.getElementById("root"));
+  const at = (type) => new dom.window.PointerEvent(type, { bubbles: true, button: 0, pointerId: 4, isPrimary: true, pointerType: "touch" });
+  const click = (el) => el.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
   try {
-    await act(async () => { root.render(<RevealPage />); });
+    await act(async () => { root.render(<App />); });
+    const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+    await act(async () => { click(start); });
+    const appa = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Appa"));
+    await act(async () => { click(appa); });
     const scroller = document.querySelector("[data-app-scroll]");
-    const opener = document.querySelector("[data-opener]");
-    const at = (type) => new dom.window.PointerEvent(type, { bubbles: true, button: 0, pointerId: 4, isPrimary: true, pointerType: "touch" });
-    await act(async () => { opener.focus(); });
-    scroller.scrollTop = 0;
-    await act(async () => { window.__setRevealDialog(true); });
-    assert.ok(document.querySelector("[role='dialog'][aria-label='Note']"), "the note dialog is open");
-    await act(async () => { scroller.dispatchEvent(at("pointerdown")); });
+    const vision = [...document.querySelectorAll("button")].find((button) => button.getAttribute("data-system-key") === "vision" && !button.closest("svg"));
+    assert.ok(vision, "Vision is on the member page");
     await act(async () => {
+      vision.focus();
+      click(vision);
+    });
+    assert.ok(document.querySelector("[role='dialog']"), "the system detail opens");
+    scroller.scrollTop = 0;
+    await act(async () => {
+      scroller.dispatchEvent(at("pointerdown"));
       document.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     });
-    assert.equal(document.querySelector("[role='dialog'][aria-label='Note']"), null, "Escape closes the note");
+    assert.equal(document.querySelector("[role='dialog']"), null, "Escape closes the detail while the finger is down");
     assert.equal(scroller.scrollTop, 0, "the opener reveal waits while the finger is down");
     await act(async () => {
       scroller.dispatchEvent(at("pointercancel"));
@@ -1727,13 +1721,40 @@ test("a pointer cancel keeps a deferred opener reveal until the swipe settles", 
     await act(async () => {
       scroller.scrollTop = 80;
       scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+    });
+    assert.equal(scroller.scrollTop, 80, "the page keeps the swipe offset before the hold ends");
+    await act(async () => {
       scroller.dispatchEvent(new dom.window.Event("scrollend", { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 150));
+    });
+    assert.equal(scroller.scrollTop, 80, "the page stays where the swipe left it after the hold ends");
+
+    scroller.scrollTop = 0;
+    await act(async () => {
+      vision.focus();
+      click(vision);
+    });
+    assert.ok(document.querySelector("[role='dialog']"), "the system detail opens again");
+    await act(async () => { scroller.dispatchEvent(at("pointerdown")); });
+    await act(async () => {
+      scroller.dispatchEvent(at("pointercancel"));
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
-    assert.equal(scroller.scrollTop, 80, "the page stays where the swipe left it");
+    assert.equal(scroller.scrollTop, 0, "the page stays put when the swipe starts with the detail still open");
+    await act(async () => {
+      document.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    assert.equal(document.querySelector("[role='dialog']"), null, "Escape closes the detail during the swipe");
+    assert.equal(scroller.scrollTop, 0, "closing the detail during the swipe leaves the page where it is");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 150));
+    });
+    assert.equal(document.activeElement, vision, "the opener keeps focus when the swipe settles");
+    assert.ok(scroller.scrollTop > 0, "the opener reveals after the swipe settles without moving the page");
     await act(async () => { root.unmount(); });
   } finally {
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
+    delete dom.window.SVGElement.prototype.getBoundingClientRect;
     dom.window.close();
   }
 });
