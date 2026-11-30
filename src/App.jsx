@@ -9999,7 +9999,13 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       scrollSettling.current = false;
       scrollKeep.current = false;
     }
-    if (scrollLayout.reveal === false || skipFocusReveal > 0 || keep) return;
+    if (scrollLayout.reveal === false || skipFocusReveal > 0 || keep) {
+      if (scrollLayout.reveal === false && revealReturnDepth === 0 && revealKeepsOffset && revealReturnTarget) {
+        revealReturnAwaitingLayout = false;
+        clearRevealKeepsOffset();
+      }
+      return;
+    }
     if (pointerHeld.current) {
       pendingReveal.current = true;
       return;

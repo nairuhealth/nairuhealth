@@ -2148,11 +2148,13 @@ test("a second clamped wheel during a pointer press keeps the swipe offset when 
       wheel();
       scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
       document.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-      await Promise.resolve();
+    });
+    assert.equal(document.querySelector("[role='dialog']"), null, "Escape closes the detail during the second wheel");
+    assert.equal(document.activeElement, vision, "focus returns to the opener while the wheel is still settling");
+    await act(async () => {
       scroller.dispatchEvent(at("pointerup"));
       advance(120);
     });
-    assert.equal(document.querySelector("[role='dialog']"), null, "Escape closes the detail during the second wheel");
     assert.equal(document.activeElement, vision, "focus returns to the opener");
     assert.equal(scroller.scrollTop, 80, "focus returns at the swipe offset after the clamped second wheel settles");
     await act(async () => { vision.blur(); });
@@ -2166,7 +2168,9 @@ test("a second clamped wheel during a pointer press keeps the swipe offset when 
     await act(async () => { hearing.focus(); });
     assert.equal(document.activeElement, hearing, "a later focus lands on Hearing");
     assert.notEqual(scroller.scrollTop, 80, "a later focus reveals Hearing");
+    advance(0);
     await act(async () => { root.unmount(); });
+    advance(0);
   } finally {
     restoreClock();
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
@@ -2289,7 +2293,9 @@ test("a clamped wheel that ends with no focus return still reveals the next focu
     await act(async () => { hearing.focus(); });
     assert.equal(document.activeElement, hearing, "Hearing takes focus again");
     assert.notEqual(scroller.scrollTop, 80, "focusing Hearing again reveals it");
+    advance(0);
     await act(async () => { root.unmount(); });
+    advance(0);
   } finally {
     restoreClock();
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
