@@ -16482,6 +16482,105 @@ test("closing a report preview keeps the opener that sits in the padded part of 
   dom.window.close();
 });
 
+test("closing a report preview keeps the opener that sits under the floating Voice button", async () => {
+  const dom = installDom();
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) {
+      const box = target.getBoundingClientRect();
+      this.callback([{ target, contentRect: box }]);
+    }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => { root.render(<App />); });
+  const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+  await act(async () => {
+    start.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const reports = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Reports"));
+  await act(async () => {
+    reports.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const scroller = document.querySelector("[data-app-scroll]");
+  const opener = [...scroller.querySelectorAll("button")].find((button) => button.textContent.trim() === "View" && button.parentElement?.textContent.includes("ECG Report"));
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  assert.ok(opener, "ECG Report has a View control");
+  assert.ok(voice, "Voice is on the page");
+  const box = (left, top, width, height) => ({
+    x: left, y: top, left, right: left + width, top, bottom: top + height, width, height, toJSON() { return this; },
+  });
+  const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this === scroller) return box(0, 0, 390, 700);
+    if (this === opener) return box(250, 630, 80, 40);
+    if (this === voice) return box(280, 640, 54, 54);
+    return originalRect.call(this);
+  };
+  await act(async () => {
+    opener.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  assert.equal(!!document.querySelector("[aria-label='ECG Report']"), true, "the report preview opens from the View control under Voice");
+  const close = [...document.querySelectorAll("[role='dialog'] button")].find((button) => button.textContent.trim() === "Close");
+  assert.ok(close, "the preview has a close control");
+  await act(async () => {
+    close.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.equal(!!document.querySelector("[aria-label='ECG Report']"), false, "the report preview closes");
+  assert.equal(document.activeElement === opener, true, "closing the preview keeps the View control under the floating Voice button");
+  dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("closing a body-system sheet keeps the opener when the system button query misses", async () => {
+  const dom = installDom();
+  const width = 320;
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: 0, top: 0, left: 0, right: width, bottom: 300, width, height: 300, toJSON() { return this; },
+  });
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) {
+      const box = target.getBoundingClientRect();
+      this.callback([{ target, contentRect: box }]);
+    }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: 0, top: 0, left: 0, right: 40, bottom: 24, width: 40, height: 24, toJSON() { return this; },
+  });
+  document.body.innerHTML = "<div id=\"root\"></div><div id=\"nh-modal-root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  const member = MEMBERS.find((item) => item.id === "appa");
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="member" onVoice={() => {}}>
+        <MemberDetail member={member} onBack={() => {}} goRecords={() => {}} />
+      </ScrollAndVoice>,
+    );
+  });
+  const cardio = [...document.querySelectorAll("button")].find((button) => button.getAttribute("data-system-key") === "cardio" && !button.closest("svg"));
+  assert.ok(cardio, "Cardio has a list control");
+  await act(async () => {
+    cardio.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  assert.equal(!!document.querySelector("[role='dialog']"), true, "the body-system sheet opens");
+  cardio.removeAttribute("data-system-key");
+  await act(async () => {
+    document.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.equal(!!document.querySelector("[role='dialog']"), false, "Escape closes the body-system sheet");
+  assert.equal(document.activeElement === cardio, true, "closing the sheet keeps the connected Cardio opener");
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("tabbing to a tall Home scroll region leaves the Voice button floating", async () => {
   const dom = installDom();
   const scrollHeight = 480;

@@ -3288,9 +3288,7 @@ function controlInView(el) {
   const box = el.getBoundingClientRect();
   if (box.width <= 0 || box.height <= 0) return false;
   const view = scroller.getBoundingClientRect();
-  const edge = 8;
-  const voiceClearance = voiceBottomObstacle(view, box);
-  const vertically = box.top >= view.top + edge - 1 && box.bottom <= view.bottom - Math.max(edge, voiceClearance) + 1;
+  const vertically = box.bottom > view.top && box.top < view.bottom;
   const horizontally = box.left >= view.left - 1 && box.right <= view.right + 1;
   return vertically && horizontally;
 }
@@ -3375,18 +3373,20 @@ function currentSystemButton(systemKey) {
   ) || null;
 }
 
-function focusReturnTarget(target, systemKey) {
+function focusReturnTarget(target, systemKey, recheckReturn = false) {
   const place = (el) => {
     revealReturnedControl(el);
   };
   const key = systemKey || (target instanceof HTMLElement ? target.getAttribute("data-system-key") : "");
   if (key) {
     const current = currentSystemButton(key);
-    if (current) place(current);
-    return;
+    if (current) {
+      place(current);
+      return;
+    }
   }
   if (target instanceof HTMLElement && target.isConnected) {
-    place(sheetReturnControl(target) || target);
+    place(recheckReturn ? (sheetReturnControl(target) || target) : target);
     return;
   }
   const candidates = [...document.querySelectorAll("[data-app-scroll] button, [data-app-scroll] a, [data-app-scroll] input, [data-app-scroll] h1")];
@@ -3418,7 +3418,7 @@ function sheetFocusable(node) {
   );
 }
 
-export function FrameLayer({ label, onClose, returnFocus, returnSystemKey, restoreFocusRef, children }) {
+export function FrameLayer({ label, onClose, returnFocus, returnSystemKey, restoreFocusRef, recheckReturn = false, children }) {
   const root = typeof document !== "undefined" ? document.getElementById("nh-modal-root") : null;
   const layerRef = useRef(null);
   const onCloseRef = useRef(onClose);
@@ -3429,6 +3429,8 @@ export function FrameLayer({ label, onClose, returnFocus, returnSystemKey, resto
   returnSystemKeyRef.current = returnSystemKey || "";
   const restoreFocusRefRef = useRef(restoreFocusRef);
   restoreFocusRefRef.current = restoreFocusRef;
+  const recheckReturnRef = useRef(recheckReturn);
+  recheckReturnRef.current = !!recheckReturn;
 
   useLayoutEffect(() => {
     const active = document.activeElement instanceof HTMLElement
@@ -3538,7 +3540,7 @@ export function FrameLayer({ label, onClose, returnFocus, returnSystemKey, resto
             return;
           }
           if (openSheetCount > 0) return;
-          focusReturnTarget(triggerSnapshot, systemKey);
+          focusReturnTarget(triggerSnapshot, systemKey, recheckReturnRef.current);
         });
       }
     };
@@ -3626,7 +3628,7 @@ function DailyTipModal({ tip, onClose, returnFocus }) {
     return () => clearTimeout(t);
   }, []);
   return (
-    <FrameLayer label="Today's Health Tip" onClose={onClose} returnFocus={returnFocus}>
+    <FrameLayer label="Today's Health Tip" onClose={onClose} returnFocus={returnFocus} recheckReturn>
     <div
       className="absolute inset-0 z-30 flex items-end overflow-hidden"
       style={{ background: "rgba(6,9,20,0.6)", opacity: entered ? 1 : 0, transition: "opacity 0.4s ease" }}
@@ -3693,7 +3695,7 @@ function HighAlertsModal({ onClose, returnFocus }) {
     return () => clearTimeout(t);
   }, []);
   return (
-    <FrameLayer label="Things that need attention" onClose={onClose} returnFocus={returnFocus}>
+    <FrameLayer label="Things that need attention" onClose={onClose} returnFocus={returnFocus} recheckReturn>
     <div
       className="absolute inset-0 z-30 flex flex-col justify-end overflow-hidden"
       style={{ background: "rgba(6,9,20,0.72)", opacity: entered ? 1 : 0, transition: "opacity 0.4s ease" }}
