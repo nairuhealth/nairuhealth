@@ -523,7 +523,11 @@ function releaseGestureTrackingIfIdle() {
   releaseGestureScrollWatch();
   gestureScrollOrigin = null;
   gestureScrollMovedFlag = false;
-  if (pointerPressKeepsMove) revealKeepsOffset = true;
+  if (pointerPressKeepsMove && revealReturnTarget) revealKeepsOffset = true;
+  else if (!revealReturnTarget) {
+    revealKeepsOffset = false;
+    revealReturnAwaitingLayout = false;
+  }
   pointerPressKeepsMove = false;
   gestureOffsetSealed = false;
 }
@@ -3122,6 +3126,8 @@ function revealControl(el) {
 
 function revealReturnedControl(el) {
   if (!(el instanceof HTMLElement)) return;
+  const heldForThisReturn = revealKeepsOffset && revealReturnTarget === el;
+  if (!heldForThisReturn) revealKeepsOffset = false;
   revealReturnTarget = el;
   revealReturnDepth += 1;
   revealReturnAwaitingLayout = true;
@@ -9799,7 +9805,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
         if (same && !shouldReveal && prev.reveal === false) {
           scrollSettling.current = false;
           scrollKeep.current = false;
-          if (revealReturnDepth === 0 && revealKeepsOffset && revealReturnTarget) {
+          if (revealReturnDepth === 0 && revealKeepsOffset) {
             revealReturnAwaitingLayout = false;
             clearRevealKeepsOffset();
           }
@@ -10004,7 +10010,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       scrollKeep.current = false;
     }
     if (scrollLayout.reveal === false || skipFocusReveal > 0 || keep) {
-      if (scrollLayout.reveal === false && revealReturnDepth === 0 && revealKeepsOffset && revealReturnTarget) {
+      if (scrollLayout.reveal === false && revealReturnDepth === 0 && revealKeepsOffset) {
         revealReturnAwaitingLayout = false;
         clearRevealKeepsOffset();
       }
