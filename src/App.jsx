@@ -385,6 +385,7 @@ let scrollTakeovers = 0;
 let nativeScrollGesture = false;
 let wheelScrollActive = false;
 let wheelScrollPending = false;
+let wheelClaimedScroll = false;
 const wheelOverlapContacts = new Set();
 const wheelSurfaces = new Set();
 const touchScrollers = new Set();
@@ -467,6 +468,16 @@ function rememberScrollOffsets(target) {
       rememberScrollOffset(el);
     }
     el = el.parentElement;
+  }
+}
+
+function adoptProgrammaticOffset(scroller) {
+  if (!scroller) return;
+  const top = scroller.scrollTop || 0;
+  const left = scroller.scrollLeft || 0;
+  scrollerSamples.set(scroller, { top, left });
+  if (gestureScrollOrigin && gestureScrollOrigin.scroller === scroller) {
+    gestureScrollOrigin = { scroller, top, left };
   }
 }
 
@@ -960,7 +971,10 @@ function noteUserWheel(event) {
   nativeScrollers.add(scroller);
   consumeDetachedParent(scroller);
   watchTouchTargets();
-  if (starting) noteGestureOrigin(scroller);
+  if (starting) {
+    wheelClaimedScroll = false;
+    noteGestureOrigin(scroller);
+  }
   if (recordedMove && (followsDescendant || keptParent || ownsWheel || pointerPressKeepsMove)) gestureScrollMovedFlag = true;
   armWheelIdle(scroller);
 }
@@ -1159,9 +1173,16 @@ function noteNativeScroll(target, event) {
   if (wheelScrollActive && nativeTouchContacts.size === 0 && !nativeScrollGesture && scrollTakeovers === 0) {
     const wheelOwnedScroll = wheelScrollPending;
     wheelScrollPending = false;
-    if (!wheelOwnedScroll && event?.isTrusted && !keyboardScrollOwns(scroller) && scroller.hasAttribute("data-app-scroll")) noteScrollbarDrag(scroller, event);
-    noteGestureScroll(scroller);
-    noteScrollerMovement(scroller);
+    if (wheelOwnedScroll) wheelClaimedScroll = true;
+    const programmatic = !wheelOwnedScroll && !wheelClaimedScroll && event?.isTrusted && !keyboardScrollOwns(scroller) && scroller.hasAttribute("data-app-scroll");
+    if (programmatic) {
+      noteScrollbarDrag(scroller, event);
+      adoptProgrammaticOffset(scroller);
+      gestureScrollMovedFlag = false;
+    } else {
+      noteGestureScroll(scroller);
+      noteScrollerMovement(scroller);
+    }
     wheelSurfaces.add(scroller);
     nativeScrollers.add(scroller);
     consumeDetachedParent(scroller);
