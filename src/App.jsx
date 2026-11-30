@@ -386,6 +386,7 @@ let nativeScrollGesture = false;
 let wheelScrollActive = false;
 let wheelScrollPending = false;
 let wheelClaimedScroll = false;
+let programmaticWrite = null;
 const wheelOverlapContacts = new Set();
 const wheelSurfaces = new Set();
 const touchScrollers = new Set();
@@ -699,11 +700,25 @@ function clearRevealKeepsOffset() {
 }
 let gestureScrollUnwatch = null;
 
+function programmaticWriteMatches(scroller) {
+  const write = programmaticWrite;
+  if (!write || write.scroller !== scroller) return false;
+  return (scroller.scrollTop || 0) === write.top && (scroller.scrollLeft || 0) === write.left;
+}
+
 function noteGestureScroll(scroller, fromWrite) {
   const origin = gestureScrollOrigin;
   if (!origin || origin.scroller !== scroller) return;
   if (scroller.scrollTop === origin.top && scroller.scrollLeft === origin.left) return;
-  if (fromWrite && wheelScrollActive && !wheelScrollPending && !wheelClaimedScroll) return;
+  if (fromWrite && wheelScrollActive && !wheelScrollPending && scroller.hasAttribute("data-app-scroll")) {
+    programmaticWrite = { scroller, top: scroller.scrollTop || 0, left: scroller.scrollLeft || 0 };
+    if (wheelClaimedScroll) {
+      adoptProgrammaticOffset(scroller);
+      gestureScrollMovedFlag = false;
+    }
+    return;
+  }
+  programmaticWrite = null;
   gestureScrollMovedFlag = true;
   if (wheelScrollActive) deferredReveal = null;
 }
@@ -801,6 +816,7 @@ function settleNativeScroller(scroller) {
   if (wheelSurfaces.size === 0) {
     wheelScrollActive = false;
     wheelScrollPending = false;
+    programmaticWrite = null;
   }
   if (nativeScrollers.size === 0 && nativeTouchContacts.size === 0) nativeScrollGesture = false;
   if (keyboardScrollEngaged && keyboardScrollOwns(scroller)) retireKeyboardScrollWindow();
@@ -873,6 +889,7 @@ function armScrollFallback(scroller) {
     if (wheelSurfaces.size === 0) {
       wheelScrollActive = false;
       wheelScrollPending = false;
+      programmaticWrite = null;
     }
     releaseCancelledContacts();
     if (cancelledTouchContacts.size > 0 || nativeScrollers.size > 0 || nativeTouchContacts.size > 0) {
@@ -966,6 +983,7 @@ function noteUserWheel(event) {
   if (recordedMove && scrollerPresses.size > 0) pointerPressKeepsMove = true;
   else if (scrollerPresses.size === 0) clearRevealKeepsOffset();
   rememberScrollOffset(scroller);
+  programmaticWrite = null;
   wheelScrollActive = true;
   wheelScrollPending = wheelMovesScroller(scroller, event);
   wheelSurfaces.add(scroller);
@@ -1174,13 +1192,21 @@ function noteNativeScroll(target, event) {
   if (wheelScrollActive && nativeTouchContacts.size === 0 && !nativeScrollGesture && scrollTakeovers === 0) {
     const wheelOwnedScroll = wheelScrollPending;
     wheelScrollPending = false;
-    if (wheelOwnedScroll) wheelClaimedScroll = true;
-    const programmatic = !wheelOwnedScroll && !wheelClaimedScroll && event?.isTrusted && !keyboardScrollOwns(scroller) && scroller.hasAttribute("data-app-scroll");
+    if (wheelOwnedScroll) {
+      wheelClaimedScroll = true;
+      programmaticWrite = null;
+    }
+    const matchingWrite = !wheelOwnedScroll && programmaticWriteMatches(scroller);
+    const programmatic = matchingWrite
+      ? (wheelClaimedScroll || event?.isTrusted) && !keyboardScrollOwns(scroller) && scroller.hasAttribute("data-app-scroll")
+      : !wheelOwnedScroll && !wheelClaimedScroll && event?.isTrusted && !keyboardScrollOwns(scroller) && scroller.hasAttribute("data-app-scroll");
     if (programmatic) {
-      noteScrollbarDrag(scroller, event);
+      programmaticWrite = null;
+      if (!wheelClaimedScroll) noteScrollbarDrag(scroller, event);
       adoptProgrammaticOffset(scroller);
       gestureScrollMovedFlag = false;
     } else {
+      if (matchingWrite) programmaticWrite = null;
       noteGestureScroll(scroller);
       noteScrollerMovement(scroller);
     }
@@ -1454,6 +1480,7 @@ function clearNativeScrollHold() {
   nativeScrollGesture = false;
   wheelScrollActive = false;
   wheelScrollPending = false;
+  programmaticWrite = null;
   cancelDeferredRevealWatch();
   releaseGestureScrollWatch();
   gestureScrollMovedFlag = false;
@@ -1527,6 +1554,11 @@ function subscribeScrollerScroll(scroller, note) {
         enumerable: true,
         get() { return desc.get.call(this); },
         set(value) {
+          if (wheelScrollActive && !wheelScrollPending && scroller.hasAttribute("data-app-scroll")) {
+            const top = key === "scrollTop" ? Number(value) || 0 : scroller.scrollTop || 0;
+            const left = key === "scrollLeft" ? Number(value) || 0 : scroller.scrollLeft || 0;
+            programmaticWrite = { scroller, top, left };
+          }
           desc.set.call(this, value);
           notify();
         },
