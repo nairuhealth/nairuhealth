@@ -470,7 +470,7 @@ function settleNativeScroller(scroller) {
   nativeScrollTimers.delete(scroller);
   const settlingWheel = wheelScrollActive && wheelSurfaces.has(scroller);
   const endingWheel = settlingWheel && nativeScrollers.size === 1 && nativeScrollers.has(scroller);
-  if (settlingWheel && cancelledTouchContacts.size > 0) wheelCancelPending = true;
+  if (settlingWheel && nativeTouchContacts.size > 0) wheelCancelPending = true;
   wheelSurfaces.delete(scroller);
   touchScrollers.delete(scroller);
   nativeScrollers.delete(scroller);
