@@ -699,10 +699,11 @@ function clearRevealKeepsOffset() {
 }
 let gestureScrollUnwatch = null;
 
-function noteGestureScroll(scroller) {
+function noteGestureScroll(scroller, fromWrite) {
   const origin = gestureScrollOrigin;
   if (!origin || origin.scroller !== scroller) return;
   if (scroller.scrollTop === origin.top && scroller.scrollLeft === origin.left) return;
+  if (fromWrite && wheelScrollActive && !wheelScrollPending && !wheelClaimedScroll) return;
   gestureScrollMovedFlag = true;
   if (wheelScrollActive) deferredReveal = null;
 }
@@ -725,7 +726,7 @@ function noteGestureOrigin(scroller) {
   if (scrollerPresses.size === 0) clearRevealKeepsOffset();
   gestureScrollOrigin = { scroller, top: scroller.scrollTop, left: scroller.scrollLeft };
   gestureScrollMovedFlag = false;
-  gestureScrollUnwatch = subscribeScrollerScroll(scroller, () => noteGestureScroll(scroller));
+  gestureScrollUnwatch = subscribeScrollerScroll(scroller, () => noteGestureScroll(scroller, true));
 }
 
 function gestureScrollMoved() {

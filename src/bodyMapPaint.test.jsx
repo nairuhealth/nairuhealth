@@ -12450,12 +12450,12 @@ test("a clamped wheel overlapping a programmatic scrollend still reveals the foc
     await act(async () => {
       scroller.scrollTop = 0;
       scroller.dispatchEvent(new dom.window.WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: -40 }));
+      row.focus({ preventScroll: true });
       scroller.scrollTop = 48;
       scroller.dispatchEvent(new dom.window.CustomEvent("scroll", { bubbles: true, detail: "programmatic" }));
-      row.focus({ preventScroll: true });
     });
     assert.equal(document.activeElement, row, "the overlapping scroll leaves focus on the clipped row");
-    assert.equal(scroller.scrollTop, 48, "the reveal waits at the programmatic offset");
+    assert.equal(scroller.scrollTop, 48, "the queued reveal stays at the programmatic offset");
     await act(async () => {
       scroller.dispatchEvent(new dom.window.Event("scrollend", { bubbles: true }));
       await new Promise((resolve) => setTimeout(resolve, 200));
