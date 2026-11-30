@@ -104,6 +104,7 @@ const C = {
   green: "#1E9E56",
   greenDim: "#DCF5E6",
   text: "#1C2333",
+  onAccent: "#1A140C",
   textMuted: "#6B7280",
   textFaint: "#9B9689",
   bodyFill: "#F3F1EA",
@@ -1355,7 +1356,8 @@ function noteNativeScroll(target, event) {
   if (!scroller) return;
   if (wheelScrollActive && nativeTouchContacts.size === 0 && !nativeScrollGesture && scrollTakeovers === 0) {
     const wheelOwnedScroll = wheelScrollPending;
-    const scrollbarTakeover = !wheelOwnedScroll && !!event?.isTrusted && !keyboardScrollOwns(scroller) && scroller.hasAttribute("data-app-scroll") && !programmaticWriteMatches(scroller) && !scriptedScrollMatches(scroller);
+    const scrollbarEvidence = scrollbarGutterHeld() || (scrollbarMouseDown && scrollbarSurface instanceof HTMLElement);
+    const scrollbarTakeover = !wheelOwnedScroll && !!event?.isTrusted && !keyboardScrollOwns(scroller) && scroller.hasAttribute("data-app-scroll") && !programmaticWriteMatches(scroller) && !scriptedScrollMatches(scroller) && (!wheelClaimedScroll || scrollbarEvidence);
     if (scrollbarTakeover) releaseWheelOwnershipForScrollbar(scroller);
     else {
       wheelScrollPending = false;
@@ -4928,7 +4930,7 @@ function HighAlertsModal({ onClose, returnFocus }) {
             className="w-full rounded-2xl py-2.5"
             style={{ background: C.marigold }}
           >
-            <span style={{ fontFamily: FONT_BODY, color: C.text, fontSize: 14, fontWeight: 600 }}>Got it</span>
+            <span style={{ fontFamily: FONT_BODY, color: C.onAccent, fontSize: 14, fontWeight: 600 }}>Got it</span>
           </button>
         </div>
       </div>
@@ -6580,7 +6582,7 @@ function SummaryModal({ label, summary, onClose, returnFocus }) {
         <button
           onClick={onClose}
           className="w-full shrink-0 py-3"
-          style={{ background: C.marigold, fontFamily: FONT_BODY, color: C.text, fontSize: 13, fontWeight: 600 }}
+          style={{ background: C.marigold, fontFamily: FONT_BODY, color: C.onAccent, fontSize: 13, fontWeight: 600 }}
         >
           Close
         </button>
@@ -10169,7 +10171,7 @@ export function VoiceModal({ onClose, returnFocus }) {
           type="button"
           onClick={onClose}
           className="w-full rounded-xl py-2.5 text-sm font-medium"
-          style={{ background: C.marigold, color: C.text, fontFamily: FONT_BODY }}
+          style={{ background: C.marigold, color: C.onAccent, fontFamily: FONT_BODY }}
         >
           {phase === "listening" ? "Cancel" : "Done"}
         </button>
