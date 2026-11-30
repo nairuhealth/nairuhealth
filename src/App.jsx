@@ -423,6 +423,7 @@ const scrollTakeoverTimers = new Set();
 const nativeTouchContacts = new Set();
 let scrollTakeovers = 0;
 let nativeScrollGesture = false;
+let abandonedTouchScroll = false;
 let wheelScrollActive = false;
 let wheelScrollPending = false;
 let wheelClaimedScroll = false;
@@ -976,6 +977,7 @@ function settleNativeScroller(scroller) {
     scriptedScroll = null;
   }
   if (nativeScrollers.size === 0 && nativeTouchContacts.size === 0) nativeScrollGesture = false;
+  if (nativeScrollers.size === 0 && touchScrollers.size === 0) abandonedTouchScroll = false;
   if (keyboardScrollEngaged && keyboardScrollOwns(scroller)) retireKeyboardScrollWindow();
   retireFinishedScrollForKeyboard();
   releaseNativeScrollHold(moved || gestureMoved);
@@ -1468,7 +1470,7 @@ function noteNativeScroll(target, event) {
   const timer = nativeScrollTimers.get(scroller);
   if (timer) clearTimeout(timer);
   nativeScrollTimers.delete(scroller);
-  if (!scrollEndSupported()) armScrollFallback(scroller);
+  if (abandonedTouchScroll || !scrollEndSupported()) armScrollFallback(scroller);
 }
 
 function noteNativeScrollEnd(target) {
@@ -1491,13 +1493,17 @@ function noteNativeScrollEnd(target) {
 }
 
 function retireAbandonedTouchContacts() {
-  if (nativeTouchContacts.size === 0 && cancelledTouchContacts.size === 0) return;
+  const pendingTouchScroll = touchScrollers.size > 0;
+  if (nativeTouchContacts.size === 0 && cancelledTouchContacts.size === 0 && !pendingTouchScroll) return;
   for (const id of [...nativeTouchContacts]) dropTouchContact(id);
   for (const id of [...cancelledTouchContacts]) dropTouchContact(id);
+  if (pendingTouchScroll) abandonedTouchScroll = true;
   stopTouchTargetWatch();
   finishTouchContacts();
   if (nativeTouchContacts.size > 0) return;
-  for (const scroller of [...nativeScrollers]) armScrollFallback(scroller);
+  if (!abandonedTouchScroll) return;
+  for (const scroller of [...touchScrollers]) armScrollFallback(scroller);
+  if (touchScrollers.size === 0 && nativeScrollers.size === 0) abandonedTouchScroll = false;
 }
 
 function finishTouchContacts() {
@@ -1719,6 +1725,7 @@ function clearNativeScrollHold() {
   clearContactFallback();
   scrollTakeovers = 0;
   nativeScrollGesture = false;
+  abandonedTouchScroll = false;
   wheelScrollActive = false;
   wheelScrollPending = false;
   programmaticWrite = null;

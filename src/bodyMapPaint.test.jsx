@@ -22703,6 +22703,132 @@ test("a blur clears a held mouse button so the next scrollbar drag opens the dai
   }
 });
 
+test("a touchend before blur settles the momentum scroll and the daily tip opens", async () => {
+  const dom = installDom();
+  if (!("onscrollend" in dom.window)) dom.window.onscrollend = null;
+  const { root, scroller } = await openHomeForScrollbarTip(dom);
+  const touch = new dom.window.Event("touchstart", { bubbles: true, cancelable: true });
+  Object.defineProperty(touch, "changedTouches", { value: [{ identifier: 11, target: scroller }] });
+  Object.defineProperty(touch, "touches", { value: [{ identifier: 11, target: scroller }] });
+  const end = new dom.window.Event("touchend", { bubbles: true, cancelable: true });
+  Object.defineProperty(end, "changedTouches", { value: [{ identifier: 11, target: scroller }] });
+  Object.defineProperty(end, "touches", { value: [] });
+  try {
+    scroller.dispatchEvent(touch);
+    scroller.scrollTop = 48;
+    scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+    scroller.dispatchEvent(end);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 700));
+    });
+    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the momentum scroll keeps the daily tip closed after the finger lifts");
+    dom.window.dispatchEvent(new dom.window.Event("blur"));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    });
+    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the daily tip opens after blur settles the momentum scroll");
+  } finally {
+    await act(async () => { root.unmount(); });
+    dom.release();
+  }
+});
+
+test("a scroll after blur keeps the momentum fallback and the daily tip opens", async () => {
+  const dom = installDom();
+  if (!("onscrollend" in dom.window)) dom.window.onscrollend = null;
+  const { root, scroller } = await openHomeForScrollbarTip(dom);
+  const touch = new dom.window.Event("touchstart", { bubbles: true, cancelable: true });
+  Object.defineProperty(touch, "changedTouches", { value: [{ identifier: 13, target: scroller }] });
+  Object.defineProperty(touch, "touches", { value: [{ identifier: 13, target: scroller }] });
+  const end = new dom.window.Event("touchend", { bubbles: true, cancelable: true });
+  Object.defineProperty(end, "changedTouches", { value: [{ identifier: 13, target: scroller }] });
+  Object.defineProperty(end, "touches", { value: [] });
+  try {
+    scroller.dispatchEvent(touch);
+    scroller.scrollTop = 48;
+    scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+    scroller.dispatchEvent(end);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 700));
+    });
+    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the momentum scroll keeps the daily tip closed after the finger lifts");
+    dom.window.dispatchEvent(new dom.window.Event("blur"));
+    scroller.scrollTop = 80;
+    scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    });
+    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the daily tip opens after the scroll following blur settles");
+  } finally {
+    await act(async () => { root.unmount(); });
+    dom.release();
+  }
+});
+
+test("a touchend before hiding the page settles the momentum scroll and the daily tip opens", async () => {
+  const dom = installDom();
+  if (!("onscrollend" in dom.window)) dom.window.onscrollend = null;
+  const { root, scroller } = await openHomeForScrollbarTip(dom);
+  const touch = new dom.window.Event("touchstart", { bubbles: true, cancelable: true });
+  Object.defineProperty(touch, "changedTouches", { value: [{ identifier: 15, target: scroller }] });
+  Object.defineProperty(touch, "touches", { value: [{ identifier: 15, target: scroller }] });
+  const end = new dom.window.Event("touchend", { bubbles: true, cancelable: true });
+  Object.defineProperty(end, "changedTouches", { value: [{ identifier: 15, target: scroller }] });
+  Object.defineProperty(end, "touches", { value: [] });
+  try {
+    scroller.dispatchEvent(touch);
+    scroller.scrollTop = 48;
+    scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+    scroller.dispatchEvent(end);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 700));
+    });
+    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the momentum scroll keeps the daily tip closed after the finger lifts");
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+    document.dispatchEvent(new dom.window.Event("visibilitychange"));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    });
+    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the daily tip opens after the hidden page settles the momentum scroll");
+  } finally {
+    await act(async () => { root.unmount(); });
+    dom.release();
+  }
+});
+
+test("a scroll after hiding the page keeps the momentum fallback and the daily tip opens", async () => {
+  const dom = installDom();
+  if (!("onscrollend" in dom.window)) dom.window.onscrollend = null;
+  const { root, scroller } = await openHomeForScrollbarTip(dom);
+  const touch = new dom.window.Event("touchstart", { bubbles: true, cancelable: true });
+  Object.defineProperty(touch, "changedTouches", { value: [{ identifier: 17, target: scroller }] });
+  Object.defineProperty(touch, "touches", { value: [{ identifier: 17, target: scroller }] });
+  const end = new dom.window.Event("touchend", { bubbles: true, cancelable: true });
+  Object.defineProperty(end, "changedTouches", { value: [{ identifier: 17, target: scroller }] });
+  Object.defineProperty(end, "touches", { value: [] });
+  try {
+    scroller.dispatchEvent(touch);
+    scroller.scrollTop = 48;
+    scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+    scroller.dispatchEvent(end);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 700));
+    });
+    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the momentum scroll keeps the daily tip closed after the finger lifts");
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+    document.dispatchEvent(new dom.window.Event("visibilitychange"));
+    scroller.scrollTop = 80;
+    scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    });
+    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the daily tip opens after the scroll following the hidden page settles");
+  } finally {
+    await act(async () => { root.unmount(); });
+    dom.release();
+  }
+});
+
 test("a blur retires a touch scroll that never reaches scrollend and the daily tip opens", async () => {
   const dom = installDom();
   if (!("onscrollend" in dom.window)) dom.window.onscrollend = null;
