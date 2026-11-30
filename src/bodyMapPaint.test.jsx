@@ -8513,7 +8513,7 @@ test("a motionless Home scrollbar press keeps the daily tip closed until the thu
   dom.window.close();
 });
 
-test("an overlay Home scrollbar press closes the open daily tip and keeps the offset", async () => {
+test("an edge press with no scrollbar gutter leaves the daily tip open", async () => {
   const dom = installDom();
   dom.window.ResizeObserver = class {
     constructor(callback) { this.callback = callback; }
@@ -8545,21 +8545,21 @@ test("an overlay Home scrollbar press closes the open daily tip and keeps the of
   Object.defineProperty(scroller, "scrollHeight", { configurable: true, get: () => 1600 });
   await act(async () => {
     scroller.dispatchEvent(new dom.window.PointerEvent("pointerdown", {
-      bubbles: true, button: 0, buttons: 1, pointerId: 18, pointerType: "mouse", clientX: 392, clientY: 200,
+      bubbles: true, button: 0, buttons: 1, pointerId: 18, pointerType: "mouse", clientX: 392, clientY: 680,
     }));
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
-  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "a press on the overlay scrollbar closes the daily tip");
-  assert.equal(scroller.scrollTop, settled, "closing the tip from the overlay scrollbar keeps the offset");
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "a press on the bottom padding near the edge leaves the daily tip open");
+  assert.equal(scroller.scrollTop, settled, "the edge press keeps the offset");
   const child = scroller.querySelector("button");
   assert.ok(child, "Home has a control inside the scroller");
   await act(async () => {
     scroller.dispatchEvent(new dom.window.PointerEvent("pointerup", {
-      bubbles: true, button: 0, buttons: 0, pointerId: 18, pointerType: "mouse", clientX: 392, clientY: 200,
+      bubbles: true, button: 0, buttons: 0, pointerId: 18, pointerType: "mouse", clientX: 392, clientY: 680,
     }));
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
-  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "releasing the overlay scrollbar lets the daily tip open");
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "releasing that edge press leaves the daily tip open");
   await act(async () => {
     scroller.dispatchEvent(new dom.window.PointerEvent("pointerdown", {
       bubbles: true, button: 0, buttons: 1, pointerId: 21, pointerType: "mouse", clientX: 200, clientY: 240,
@@ -8598,6 +8598,76 @@ test("an overlay Home scrollbar press closes the open daily tip and keeps the of
   dom.window.close();
 });
 
+test("a programmatic scroll keeps a queued focus reveal and runs it once the scroll settles", async () => {
+  const dom = installDom();
+  const scrollHeight = 200;
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe() {}
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.hasAttribute("data-app-scroll")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: scrollHeight, width: 320, height: scrollHeight, toJSON() { return this; } };
+    }
+    if (this.getAttribute("aria-label") === "Voice assistant") {
+      const top = scrollHeight - 70;
+      return { x: 250, y: top, top, left: 250, right: 304, bottom: top + 54, width: 54, height: 54, toJSON() { return this; } };
+    }
+    if (this.getAttribute("aria-label") === "Medical Expenses") {
+      const scroller = this.closest("[data-app-scroll]");
+      const top = 150 - (scroller?.scrollTop || 0);
+      return { x: 220, y: top, top, left: 220, right: 300, bottom: top + 40, width: 80, height: 40, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  const originalAdd = dom.window.document.addEventListener.bind(dom.window.document);
+  dom.window.document.addEventListener = function addEventListener(type, listener, options) {
+    if (type !== "scroll") return originalAdd(type, listener, options);
+    return originalAdd(type, function onScroll(event) {
+      const seen = event?.detail === "programmatic" ? new Proxy(event, {
+        get(target, prop) {
+          if (prop === "isTrusted") return true;
+          const value = Reflect.get(target, prop, target);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      }) : event;
+      return listener.call(this, seen);
+    }, options);
+  };
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="more" onVoice={() => {}}>
+        <button type="button" aria-label="Medical Expenses">Medical Expenses</button>
+      </ScrollAndVoice>,
+    );
+  });
+  const row = document.querySelector('button[aria-label="Medical Expenses"]');
+  const scroller = document.querySelector("[data-app-scroll]");
+  assert.ok(row, "the row is on the page");
+  assert.ok(scroller, "the page has a scroll region");
+  const releaseScrollListeners = bindAppScrollListeners();
+  scroller.dispatchEvent(new dom.window.CustomEvent("scroll", { bubbles: true, detail: "programmatic" }));
+  await act(async () => {
+    row.focus();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.equal(document.activeElement, row, "the programmatic scroll leaves focus on the row");
+  assert.equal(scroller.scrollTop, 0, "the focus reveal waits while the programmatic scroll is held");
+  await act(async () => {
+    scroller.dispatchEvent(new dom.window.Event("scrollend", { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 160));
+  });
+  assert.ok(scroller.scrollTop > 0, "the focus reveal runs after the programmatic scroll settles");
+  assert.equal(overlaps(row.getBoundingClientRect(), document.querySelector('button[aria-label="Voice assistant"]').getBoundingClientRect()), false, "the settled reveal clears the floating Voice button");
+  releaseScrollListeners();
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("a press on the daily tip backdrop dismisses the tip and a press on the scrollbar lets it return", async () => {
   const dom = installDom();
   dom.window.ResizeObserver = class {
@@ -8628,7 +8698,7 @@ test("a press on the daily tip backdrop dismisses the tip and a press on the scr
     return originalRect.call(this);
   };
   Object.defineProperty(scroller, "offsetWidth", { configurable: true, get: () => 400 });
-  Object.defineProperty(scroller, "clientWidth", { configurable: true, get: () => 400 });
+  Object.defineProperty(scroller, "clientWidth", { configurable: true, get: () => 385 });
   Object.defineProperty(scroller, "clientHeight", { configurable: true, get: () => 640 });
   Object.defineProperty(scroller, "scrollHeight", { configurable: true, get: () => 1600 });
   await act(async () => {
