@@ -9294,6 +9294,17 @@ test("a focused Home control stays above a modeless tip at the scroll limit", as
       storedTop = Math.min(span, floor);
     },
   });
+  const padStyle = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(scroller.style), "paddingBottom");
+  Object.defineProperty(scroller.style, "paddingBottom", {
+    configurable: true,
+    enumerable: true,
+    get() { return padStyle.get.call(this); },
+    set(value) {
+      padStyle.set.call(this, value);
+      const span = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+      if (storedTop > span) storedTop = span;
+    },
+  });
   const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
   let cardTop = 400;
   dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
@@ -9332,21 +9343,96 @@ test("a focused Home control stays above a modeless tip at the scroll limit", as
   assert.equal(grownPad + 0.5 >= view.bottom - grownCard.top + 8, true, "Home reserves scroll space when the modeless tip grows");
   assert.equal(document.activeElement === steps, true, "the Home control keeps focus while the taller tip is open");
   assert.equal(grown.height > 0 && grown.bottom <= grownLimit, true, "the focused Home control stays above the taller modeless tip");
+  const limitTop = scroller.scrollTop;
+  scroller.scrollTop = 0;
+  await act(async () => {
+    scroller.dispatchEvent(new dom.window.Event("focusin", { bubbles: true }));
+  });
+  scroller.scrollTop = limitTop;
+  const renderedPad = Number.parseFloat(scroller.style.paddingBottom) || 0;
+  const rendered = steps.getBoundingClientRect();
+  assert.equal(renderedPad + 0.5 >= view.bottom - grownCard.top + 8, true, "Home keeps the modeless tip scroll room after a render");
+  assert.equal(document.activeElement === steps, true, "the Home control keeps focus after Home renders");
+  assert.equal(rendered.height > 0 && rendered.bottom <= grownLimit, true, "the focused Home control stays above the modeless tip after Home renders");
   const parked = scroller.scrollTop;
   const gotIt = [...dialog.querySelectorAll("button")].find((button) => (button.textContent || "").includes("Got it"));
   gotIt.focus();
   await act(async () => {
     gotIt.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
   });
+  const heldPad = Number.parseFloat(scroller.style.paddingBottom);
   assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "Got it dismisses the modeless tip");
   assert.equal(scroller.scrollTop === parked, true, "dismissing the tip keeps the reserved scroll offset");
+  assert.equal(Number.isFinite(heldPad) && heldPad + 0.5 >= 96 + Math.max(0, parked - baseSpan), true, "dismissing the tip keeps the scroll room that holds the page");
+  await act(async () => {
+    scroller.dispatchEvent(new dom.window.Event("focusin", { bubbles: true }));
+  });
+  const heldAfterRender = Number.parseFloat(scroller.style.paddingBottom);
+  assert.equal(Number.isFinite(heldAfterRender) && heldAfterRender + 0.5 >= heldPad, true, "Home keeps that scroll room after the page renders");
+  assert.equal(scroller.scrollTop === parked, true, "rendering after the tip closes leaves the page where the reader left it");
   scroller.scrollTop = Math.min(scroller.scrollTop, 80);
   scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
+  const releasedPad = scroller.style.paddingBottom;
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  const docked = voice.getAttribute("data-voice-docked") === "true";
   assert.equal(scroller.scrollTop === 80, true, "scrolling back within the page keeps that offset");
-  assert.equal((Number.parseFloat(scroller.style.paddingBottom) || 96) <= 96, true, "Home releases the reserved scroll space after the page returns");
+  assert.equal(docked ? releasedPad === "0px" : releasedPad === "" || Number.parseFloat(releasedPad) === 96, true, "Home restores the current scroll room after the page returns");
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("Tab focus scrolling leaves the modeless daily tip open", async () => {
+  const dom = installDom();
+  delete dom.window.onscrollend;
+  const originalAdd = dom.window.document.addEventListener.bind(dom.window.document);
+  dom.window.document.addEventListener = function addEventListener(type, listener, options) {
+    if (type !== "scroll") return originalAdd(type, listener, options);
+    return originalAdd(type, function onScroll(event) {
+      const trusted = event?.detail === "scrollbar" || event?.detail === "focus";
+      const seen = trusted ? new Proxy(event, {
+        get(target, prop) {
+          if (prop === "isTrusted") return true;
+          const value = Reflect.get(target, prop, target);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      }) : event;
+      return listener.call(this, seen);
+    }, options);
+  };
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe() {}
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => { root.render(<App />); });
+  const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+  await act(async () => {
+    start.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const scroller = document.querySelector("[data-app-scroll]");
+  const steps = [...scroller.querySelectorAll("button")].find((button) => (button.textContent || "").includes("steps"));
+  scroller.dispatchEvent(new dom.window.CustomEvent("scroll", { bubbles: true, detail: "scrollbar" }));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 800));
+  });
+  const dialog = document.querySelector("[aria-label=\"Today's Health Tip\"]");
+  assert.equal(!!dialog && dialog.getAttribute("aria-modal") !== "true", true, "the idle scrollbar leaves the daily tip modeless");
+  steps.focus({ preventScroll: true });
+  await act(async () => {
+    steps.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }));
+    delete scroller.scrollTop;
+    scroller.scrollTop = (scroller.scrollTop || 0) + 24;
+    scroller.dispatchEvent(new dom.window.CustomEvent("scroll", { bubbles: true, detail: "focus" }));
+  });
+  const still = document.querySelector("[aria-label=\"Today's Health Tip\"]");
+  assert.equal(!!still && still.getAttribute("aria-modal") !== "true", true, "Tab focus scrolling leaves the modeless daily tip open");
+  assert.equal(document.activeElement === steps, true, "Tab leaves focus on the Home control");
   await act(async () => { root.unmount(); });
   dom.window.close();
 });
