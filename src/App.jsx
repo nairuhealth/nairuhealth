@@ -249,6 +249,7 @@ function keyboardScrollSurface(event) {
 
 let keyboardScrollSurfaceEl = null;
 let keyboardScrollSettleTimer = 0;
+let keyboardScrollEngaged = false;
 
 function keyboardScrollOwns(scroller) {
   return !!(scroller && keyboardScrollSurfaceEl && (scroller === keyboardScrollSurfaceEl || keyboardScrollSurfaceEl.contains(scroller)));
@@ -260,6 +261,7 @@ function clearKeyboardScrollWindow() {
     keyboardScrollSettleTimer = 0;
   }
   keyboardScrollSurfaceEl = null;
+  keyboardScrollEngaged = false;
 }
 
 function finishKeyboardScrollWindow() {
@@ -279,6 +281,7 @@ function armKeyboardScrollSettle() {
 }
 
 function retireKeyboardScrollWindow() {
+  if (!keyboardScrollEngaged) return;
   if (keyboardScrollKeys.size > 0) return;
   if (nativeScrollers.size > 0 || scrollTakeovers > 0 || nativeTouchContacts.size > 0 || detachedParentSurface) return;
   clearKeyboardScrollWindow();
@@ -595,7 +598,7 @@ function settleNativeScroller(scroller) {
   }
   if (wheelSurfaces.size === 0) wheelScrollActive = false;
   if (nativeScrollers.size === 0 && nativeTouchContacts.size === 0) nativeScrollGesture = false;
-  retireKeyboardScrollWindow();
+  if (keyboardScrollEngaged && keyboardScrollOwns(scroller)) retireKeyboardScrollWindow();
   retireFinishedScrollForKeyboard();
   releaseNativeScrollHold(moved || gestureMoved);
   releaseGestureTrackingIfIdle();
@@ -925,6 +928,7 @@ function noteNativeScroll(target) {
   if (keyboardScrollOwns(scroller) && !wheelScrollActive && nativeTouchContacts.size === 0 && scrollTakeovers === 0 && !detachedParentSurface) {
     noteGestureScroll(scroller);
     noteScrollerMovement(scroller);
+    keyboardScrollEngaged = true;
     nativeScrollGesture = true;
     nativeScrollers.add(scroller);
     watchTouchTargets();
@@ -976,6 +980,7 @@ function finishTouchContacts() {
     nativeScrollGesture = false;
     const gestureMoved = gestureScrollMoved();
     retireFinishedScrollForKeyboard();
+    releaseKeyboardScrollAfterNativeHold();
     releaseNativeScrollHold(gestureMoved);
     releaseGestureTrackingIfIdle();
     if (!gestureHoldRemains()) clearReleaseKeepsOffset();
