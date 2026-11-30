@@ -487,6 +487,54 @@ function nativeScrollHeld() {
   return nativeScrollers.size > 0 || scrollTakeovers > 0 || nativeTouchContacts.size > 0 || !!detachedParentSurface;
 }
 
+let scrollbarSurface = null;
+let scrollbarTimer = 0;
+let scrollbarCandidate = null;
+let scrollbarCandidateTimer = 0;
+
+function scrollbarHeld() {
+  return scrollbarSurface instanceof HTMLElement;
+}
+
+function clearScrollbarHold() {
+  if (scrollbarTimer) clearTimeout(scrollbarTimer);
+  if (scrollbarCandidateTimer) clearTimeout(scrollbarCandidateTimer);
+  scrollbarTimer = 0;
+  scrollbarCandidateTimer = 0;
+  scrollbarSurface = null;
+  scrollbarCandidate = null;
+}
+
+function releaseScrollbarHold() {
+  const held = scrollbarSurface instanceof HTMLElement;
+  clearScrollbarHold();
+  if (!held) return;
+  nativeScrollEnded.forEach((notify) => notify(false));
+}
+
+function noteScrollbarDrag(scroller) {
+  if (scrollbarSurface === scroller) {
+    if (scrollbarTimer) clearTimeout(scrollbarTimer);
+    scrollbarTimer = setTimeout(releaseScrollbarHold, 120);
+    return;
+  }
+  if (scrollbarCandidate === scroller) {
+    if (scrollbarCandidateTimer) clearTimeout(scrollbarCandidateTimer);
+    scrollbarCandidateTimer = 0;
+    scrollbarCandidate = null;
+    scrollbarSurface = scroller;
+    if (scrollbarTimer) clearTimeout(scrollbarTimer);
+    scrollbarTimer = setTimeout(releaseScrollbarHold, 120);
+    return;
+  }
+  scrollbarCandidate = scroller;
+  if (scrollbarCandidateTimer) clearTimeout(scrollbarCandidateTimer);
+  scrollbarCandidateTimer = setTimeout(() => {
+    scrollbarCandidateTimer = 0;
+    scrollbarCandidate = null;
+  }, 120);
+}
+
 function releaseKeyboardScrollAfterNativeHold() {
   if (keyboardScrollKeys.size > 0 || keyboardScrollSettleTimer) return;
   if (nativeScrollers.size > 0 || scrollTakeovers > 0 || nativeTouchContacts.size > 0 || detachedParentSurface) return;
@@ -989,7 +1037,10 @@ function noteNativeScroll(target) {
     return;
   }
   const keptParent = !!(detachedParentSurface && detachedParentSurface.isConnected && scroller === detachedParentSurface);
-  if (!nativeScrollGesture && scrollTakeovers === 0 && nativeTouchContacts.size === 0 && !keptParent) return;
+  if (!nativeScrollGesture && scrollTakeovers === 0 && nativeTouchContacts.size === 0 && !keptParent) {
+    if (!wheelScrollActive && !keyboardScrollOwns(scroller) && scroller.hasAttribute("data-app-scroll")) noteScrollbarDrag(scroller);
+    return;
+  }
   noteGestureScroll(scroller);
   noteScrollerMovement(scroller);
   nativeScrollGesture = true;
@@ -1011,6 +1062,7 @@ function noteNativeScroll(target) {
 
 function noteNativeScrollEnd(target) {
   const scroller = scrollingHoldTarget(target);
+  if (scroller && scrollbarSurface === scroller) releaseScrollbarHold();
   if (!scroller || !nativeScrollers.has(scroller)) return;
   if (touchScrollers.has(scroller) && wheelSurfaces.has(scroller)) {
     touchScrollers.delete(scroller);
@@ -1201,6 +1253,7 @@ export function bindAppScrollListeners() {
 
 function clearNativeScrollHold() {
   clearOverlapWheels();
+  clearScrollbarHold();
   nativeScrollers.clear();
   wheelSurfaces.clear();
   touchScrollers.clear();
@@ -1232,7 +1285,7 @@ function clearNativeScrollHold() {
 }
 
 function timedSheetHeld() {
-  return scrollerPressHeld() || keyboardActivationHeld() || keyboardScrollHeld() || homeEditorFocused() || voiceSuccessAwaiting() || nativeScrollHeld() || overlapWheelHeld();
+  return scrollerPressHeld() || keyboardActivationHeld() || keyboardScrollHeld() || homeEditorFocused() || voiceSuccessAwaiting() || nativeScrollHeld() || overlapWheelHeld() || scrollbarHeld();
 }
 
 function subscribeTimedSheetRetry(retry) {
@@ -1274,7 +1327,7 @@ function interruptHeldPresses(scrolled) {
 
 let skipFocusReveal = 0;
 
-function focusWithoutScrolling(el) {
+export function focusWithoutScrolling(el) {
   if (!(el instanceof HTMLElement)) return;
   skipFocusReveal += 1;
   try {

@@ -8298,9 +8298,11 @@ test("opening Review categories focuses the heading and keeps the page at the to
     x: left, y: top, left, right: left + width, top, bottom: top + height, width, height, toJSON() { return this; },
   });
   const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
   dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
-    if (this === scroller) return box(0, 0, 390, 700);
-    if (this.tagName === "H1" && (this.textContent || "").includes("Review categories")) return box(16, 24, 200, 32);
+    if (this === scroller) return box(0, 0, 390, 160);
+    if (this.tagName === "H1" && (this.textContent || "").includes("Review categories")) return box(16, 24, 300, 40);
+    if (voice && this === voice) return box(200, 40, 120, 54);
     return originalRect.call(this);
   };
   const originalFocus = dom.window.HTMLElement.prototype.focus;
@@ -8318,6 +8320,46 @@ test("opening Review categories focuses the heading and keeps the page at the to
   assert.equal(scroller.scrollTop, 0, "opening Review categories leaves the page at the top");
   dom.window.HTMLElement.prototype.focus = originalFocus;
   dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("dragging the Home scrollbar keeps the daily tip closed until the drag settles", async () => {
+  const dom = installDom();
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe() {}
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => { root.render(<App />); });
+  const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+  await act(async () => {
+    start.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const scroller = document.querySelector("[data-app-scroll]");
+  assert.ok(scroller, "Home has a scroll region");
+  let openedDuringDrag = false;
+  const pulse = setInterval(() => {
+    if (document.querySelector("[aria-label=\"Today's Health Tip\"]")) {
+      openedDuringDrag = true;
+      clearInterval(pulse);
+      return;
+    }
+    scroller.scrollTop = (scroller.scrollTop || 0) + 4;
+    scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+  }, 40);
+  await new Promise((resolve) => setTimeout(resolve, 700));
+  clearInterval(pulse);
+  assert.equal(openedDuringDrag, false, "the daily tip stays closed while the Home scrollbar is dragging");
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the daily tip is still closed at the end of the drag");
+  await act(async () => {
+    scroller.dispatchEvent(new dom.window.Event("scrollend", { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the daily tip opens once the scrollbar drag settles");
   await act(async () => { root.unmount(); });
   dom.window.close();
 });

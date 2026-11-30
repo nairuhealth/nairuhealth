@@ -1,5 +1,6 @@
 import React, { useLayoutEffect, useRef } from "react";
 import { ChevronLeft, ShieldCheck } from "lucide-react";
+import { focusWithoutScrolling } from "./App.jsx";
 import { REVIEW_CATEGORIES } from "../demo/owasp/categories.js";
 
 const TEXT = "#1C2333";
@@ -18,7 +19,7 @@ export default function CategoryDemoScreen({ onBack }) {
   useLayoutEffect(() => {
     const scroller = document.querySelector("[data-app-scroll]");
     if (scroller) scroller.scrollTop = 0;
-    headingRef.current?.focus({ preventScroll: true });
+    focusWithoutScrolling(headingRef.current);
   }, []);
 
   return (
