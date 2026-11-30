@@ -1490,6 +1490,14 @@ function noteNativeScrollEnd(target) {
   settleNativeScroller(scroller);
 }
 
+function retireAbandonedTouchContacts() {
+  if (nativeTouchContacts.size === 0 && cancelledTouchContacts.size === 0) return;
+  for (const id of [...nativeTouchContacts]) dropTouchContact(id);
+  for (const id of [...cancelledTouchContacts]) dropTouchContact(id);
+  stopTouchTargetWatch();
+  finishTouchContacts();
+}
+
 function finishTouchContacts() {
   retireDisconnectedScrollers();
   if (nativeTouchContacts.size > 0) return;
@@ -1626,12 +1634,14 @@ export function bindAppScrollListeners() {
     cancelKeyboardScroll();
     cancelKeyboardActivations();
     releaseScrollbarOnFocusLoss();
+    retireAbandonedTouchContacts();
   };
   const onVisibility = () => {
     if (document.visibilityState !== "hidden") return;
     cancelKeyboardScroll();
     cancelKeyboardActivations();
     releaseScrollbarOnFocusLoss();
+    retireAbandonedTouchContacts();
   };
   const onScroll = (event) => noteNativeScroll(event.target, event);
   const onScrollEnd = (event) => noteNativeScrollEnd(event.target);

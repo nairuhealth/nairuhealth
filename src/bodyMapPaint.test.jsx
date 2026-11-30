@@ -182,6 +182,46 @@ test("the following sheet releases the page after a failed mount", async () => {
   assert.equal(page.inert, false);
 });
 
+test("a failed sheet with an explicit finally releases the page before the window closes", async () => {
+  const dom = installDom();
+  const page = document.createElement("main");
+  const modal = document.createElement("div");
+  modal.id = "nh-modal-root";
+  document.body.appendChild(page);
+  document.body.appendChild(modal);
+  const root = createRoot(document.getElementById("root"));
+  let stopped = false;
+  try {
+    await act(async () => {
+      root.render(<FrameLayer label="Tip" onClose={() => {}}><p>Tip</p></FrameLayer>);
+    });
+    assert.equal(page.inert, true);
+    stopped = true;
+    throw new Error("stop");
+  } catch (error) {
+    assert.equal(stopped, true);
+    assert.equal(error instanceof Error && error.message === "stop", true);
+  } finally {
+    dom.release();
+  }
+  assert.equal(page.inert, false);
+});
+
+test("the following sheet releases the page after an explicit finally", async () => {
+  installDom();
+  const page = document.createElement("main");
+  const modal = document.createElement("div");
+  modal.id = "nh-modal-root";
+  document.body.appendChild(page);
+  document.body.appendChild(modal);
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(<FrameLayer label="Tip" onClose={() => {}}><p>Tip</p></FrameLayer>);
+  });
+  await act(async () => { root.unmount(); });
+  assert.equal(page.inert, false);
+});
+
 function coversCrossing(element) {
   const tag = element.tagName.toLowerCase();
   if (tag === "circle") {
@@ -268,7 +308,7 @@ test("the rendered Hearing dot is painted after the Mind line and the crossing o
   await act(async () => {
     root.unmount();
   });
-  dom.window.close();
+  dom.release();
 });
 
 test("a held connector press across a resize opens the system under the pointer", async () => {
@@ -358,7 +398,7 @@ test("a held connector press across a resize opens the system under the pointer"
   assert.deepEqual(opened, [], "a one-pixel release outside the connector does not open it");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a drag that returns to its screen point after a resize does not open the system", async () => {
@@ -434,7 +474,7 @@ test("a drag that returns to its screen point after a resize does not open the s
   assert.deepEqual(opened, ["vision"], "a press that never moves still opens the connector after the map moves");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a drag from Cardio onto the Respiration marker does not open Cardio", async () => {
@@ -499,7 +539,7 @@ test("a drag from Cardio onto the Respiration marker does not open Cardio", asyn
   assert.deepEqual(opened, ["cardio"], "a one-pixel move that stays on Cardio opens it");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("the first diagram pointer's click stays closed after another pointer releases", async () => {
@@ -591,7 +631,7 @@ test("the first diagram pointer's click stays closed after another pointer relea
   assert.deepEqual(opened, ["cardio", "cardio"], "a later press opens Cardio after the anonymous clicks");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("an interrupted diagram press keeps the completed release's click closed", async () => {
@@ -644,7 +684,7 @@ test("an interrupted diagram press keeps the completed release's click closed", 
   assert.deepEqual(opened, ["cardio", "cardio"], "a later press opens Cardio after both follow-up clicks");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("follow-up clicks on two connectors stay with the release they match", async () => {
@@ -688,7 +728,7 @@ test("follow-up clicks on two connectors stay with the release they match", asyn
   assert.deepEqual(opened, ["cardio", "respiration"], "the later connector's click leaves the earlier connector's click closed");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a layout shift under the original press point cancels a drag that returns there", async () => {
@@ -747,7 +787,7 @@ test("a layout shift under the original press point cancels a drag that returns 
   assert.deepEqual(opened, [], "a coalesced return to the shifted press point keeps Cardio closed");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a batched move that returns to its screen point does not open the connector", async () => {
@@ -801,7 +841,7 @@ test("a batched move that returns to its screen point does not open the connecto
   assert.deepEqual(opened, [], "a coalesced away-and-back move misses the connector after the map moves");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a drag off a diagram target that returns stays closed", async () => {
@@ -871,7 +911,7 @@ test("a drag off a diagram target that returns stays closed", async () => {
   assert.deepEqual(opened, ["vision"], "a one-pixel move that stays on the marker opens it");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a drag from a connector onto its label and back stays closed", async () => {
@@ -928,7 +968,7 @@ test("a drag from a connector onto its label and back stays closed", async () =>
   assert.deepEqual(opened, ["vision"], "a one-pixel move that stays on the stroke opens the connector");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a press in the empty corner of a rounded label does not open it after a resize", async () => {
@@ -983,7 +1023,7 @@ test("a press in the empty corner of a rounded label does not open it after a re
   assert.deepEqual(opened, ["vision"], "a press on the label still opens it after the label moves");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("an interrupted press in a label corner still lets the next tap open", async () => {
@@ -1034,7 +1074,7 @@ test("an interrupted press in a label corner still lets the next tap open", asyn
   assert.deepEqual(opened, ["vision"], "a later tap whose click has no pointer id still opens the label");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a normal release in a label corner still lets the next tap open", async () => {
@@ -1079,7 +1119,7 @@ test("a normal release in a label corner still lets the next tap open", async ()
   assert.deepEqual(opened, ["vision"], "a tap with no pointer id opens the label before the corner cleanup");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a connector release in a blank corner still lets the next label tap open", async () => {
@@ -1133,7 +1173,7 @@ test("a connector release in a blank corner still lets the next label tap open",
   assert.deepEqual(opened, ["vision"], "a label tap in the same turn opens after the corner release");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a height-only resize keeps the press on the original label", async () => {
@@ -1182,7 +1222,7 @@ test("a height-only resize keeps the press on the original label", async () => {
   assert.deepEqual(opened, ["vision"], "a taller viewport keeps the press on Vision and ignores the connector that the click reaches");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a batched drag that leaves a label and returns does not open it", async () => {
@@ -1230,7 +1270,7 @@ test("a batched drag that leaves a label and returns does not open it", async ()
   assert.deepEqual(opened, [], "a coalesced drag off the label and back does not open it");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a still press in a moved label's empty corner opens that label", async () => {
@@ -1277,7 +1317,7 @@ test("a still press in a moved label's empty corner opens that label", async () 
   assert.deepEqual(opened, ["vision"], "the press point sits in the moved label's empty corner and still opens Vision");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a half-pixel shift into a label's empty corner still opens it", async () => {
@@ -1338,7 +1378,7 @@ test("a half-pixel shift into a label's empty corner still opens it", async () =
   assert.deepEqual(opened, ["vision"], "a half-pixel move leaves the finger in the empty corner and still opens Vision");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a drag through a rounded label's empty corner does not open it", async () => {
@@ -1400,7 +1440,7 @@ test("a drag through a rounded label's empty corner does not open it", async () 
   assert.deepEqual(opened, [], "a drag through the empty corner and back stays closed");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a subpixel drag through a shifted label's empty corner does not open it", async () => {
@@ -1466,7 +1506,7 @@ test("a subpixel drag through a shifted label's empty corner does not open it", 
   assert.deepEqual(opened, [], "a half-pixel drag through the shifted corner and back stays closed");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a drag that returns to a shifted label's empty corner does not open it", async () => {
@@ -1527,7 +1567,7 @@ test("a drag that returns to a shifted label's empty corner does not open it", a
   assert.deepEqual(opened, [], "moving onto the label and releasing in the empty corner stays closed");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a pointer that follows a resized label does not open it without a click", async () => {
@@ -1572,7 +1612,7 @@ test("a pointer that follows a resized label does not open it without a click", 
   assert.deepEqual(opened, [], "following the moved label without a click stays closed");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a subpixel move past a label edge does not open it", async () => {
@@ -1615,7 +1655,7 @@ test("a subpixel move past a label edge does not open it", async () => {
   assert.deepEqual(opened, [], "a half-pixel step outside the label edge stays closed");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a resized label press ignores a click on a different list row", async () => {
@@ -1667,7 +1707,7 @@ test("a resized label press ignores a click on a different list row", async () =
   assert.deepEqual(opened, ["vision"], "the click on the Hearing row does not replace the pressed Vision label");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a connector scroll that returns, or a release past the map edge, does not open it", async () => {
@@ -1834,7 +1874,7 @@ test("a member page re-render keeps a connector scroll from opening the system",
   assert.equal(document.querySelector("[role='dialog']"), null, "a scroll after the page re-renders does not open the connector");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a pointer cancel keeps a deferred opener reveal until the swipe settles", async () => {
@@ -1949,7 +1989,7 @@ test("a pointer cancel keeps a deferred opener reveal until the swipe settles", 
   } finally {
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
     delete dom.window.SVGElement.prototype.getBoundingClientRect;
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -2081,7 +2121,7 @@ test("a page wheel that settles after pointercancel keeps the swipe offset when 
     restoreClock();
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
     delete dom.window.SVGElement.prototype.getBoundingClientRect;
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -2204,7 +2244,7 @@ test("a page wheel that moves before pointerdown keeps the swipe offset when foc
     restoreClock();
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
     delete dom.window.SVGElement.prototype.getBoundingClientRect;
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -2367,7 +2407,7 @@ test("a second clamped wheel during a pointer press keeps the swipe offset when 
     restoreClock();
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
     delete dom.window.SVGElement.prototype.getBoundingClientRect;
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -2495,7 +2535,7 @@ test("a clamped wheel that settles before the dialog closes still reveals the op
     restoreClock();
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
     delete dom.window.SVGElement.prototype.getBoundingClientRect;
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -2620,7 +2660,7 @@ test("a clamped wheel that ends with no focus return still reveals the next focu
     restoreClock();
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
     delete dom.window.SVGElement.prototype.getBoundingClientRect;
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -2683,7 +2723,7 @@ test("a label press and a connector press share the scroll tracker", async () =>
   assert.deepEqual(opened, [], "ending the connector first still cancels the label after the scroll returns");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a stationary connector release covered after a resize does not open it", async () => {
@@ -2802,7 +2842,7 @@ test("a stationary connector release covered after a resize does not open it", a
   assert.deepEqual(voiceClicks, ["voice", "voice"], "the keyboard activation does not swallow the next click");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("an interrupted press that never lifts drops its active state", async () => {
@@ -2868,7 +2908,7 @@ test("an interrupted press that never lifts drops its active state", async () =>
   assert.deepEqual(opened, ["vision"], "a later press still opens the connector");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a cancelled connector release does not swallow the next activation", async () => {
@@ -2999,7 +3039,7 @@ test("a cancelled connector release does not swallow the next activation", async
   assert.deepEqual(opened, [], "an anonymous click leaves the other pointer's cancelled connector closed");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a cancelled label press does not swallow another pointer", async () => {
@@ -3113,7 +3153,7 @@ test("a cancelled label press does not swallow another pointer", async () => {
   assert.deepEqual(opened, [], "an anonymous click leaves both cancelled label presses closed");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a reused pointer suppresses the interrupted label click and the new press opens once", async () => {
@@ -3166,7 +3206,7 @@ test("a reused pointer suppresses the interrupted label click and the new press 
   assert.deepEqual(opened, ["vision"], "the new press on that pointer opens the label once");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a reused label pointer keeps the interrupted click closed after the timer", async () => {
@@ -3222,7 +3262,7 @@ test("a reused label pointer keeps the interrupted click closed after the timer"
   assert.deepEqual(opened, ["vision"], "the new press opens the label once after it lifts");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a reused pointer on another control keeps the interrupted label click closed", async () => {
@@ -3290,7 +3330,7 @@ test("a reused pointer on another control keeps the interrupted label click clos
   assert.deepEqual(opened, [], "ending the connector press leaves the original label closed");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("releasing a different label keeps the interrupted label click closed", async () => {
@@ -3341,7 +3381,7 @@ test("releasing a different label keeps the interrupted label click closed", asy
   assert.deepEqual(opened, ["hearing"], "the released label opens once and the interrupted label stays closed");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("interrupting a second label keeps both interrupted clicks closed", async () => {
@@ -3392,7 +3432,7 @@ test("interrupting a second label keeps both interrupted clicks closed", async (
   assert.deepEqual(opened, [], "both interrupted clicks stay closed");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a reused pointer's identified click opens the label without waiting", async () => {
@@ -3439,7 +3479,7 @@ test("a reused pointer's identified click opens the label without waiting", asyn
   assert.deepEqual(opened, ["vision"], "the click before the lift stays closed and the new pointer's click opens the label once");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a completed tap with another pointer opens the label from a click without a pointer id", async () => {
@@ -3484,7 +3524,7 @@ test("a completed tap with another pointer opens the label from a click without 
   assert.deepEqual(opened, ["vision"], "the fresh tap opens the label once");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a reused pointer suppresses the interrupted connector click and the new press opens once", async () => {
@@ -3532,7 +3572,7 @@ test("a reused pointer suppresses the interrupted connector click and the new pr
   assert.deepEqual(opened, ["vision"], "the new press on that pointer opens the connector once");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a reused connector pointer keeps the interrupted click closed after the timer", async () => {
@@ -3583,7 +3623,7 @@ test("a reused connector pointer keeps the interrupted click closed after the ti
   assert.deepEqual(opened, ["vision"], "the new press opens the connector once after it lifts");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a completed connector keeps an interrupted connector's click closed after the release timer", async () => {
@@ -3631,7 +3671,7 @@ test("a completed connector keeps an interrupted connector's click closed after 
   assert.deepEqual(opened, ["liver"], "the interrupted connector stays closed after the release timer");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("an interrupted release and click after the old guard window stays closed", async () => {
@@ -3703,7 +3743,7 @@ test("an interrupted release and click after the old guard window stays closed",
   assert.deepEqual(opened, ["vision"], "a fresh label press still opens after that late click");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a stationary label release covered after a resize does not open it", async () => {
@@ -3769,7 +3809,7 @@ test("a stationary label release covered after a resize does not open it", async
   assert.deepEqual(opened, [], "a covered label does not open through the resize fallback");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a label resize under another dialog does not open the system", async () => {
@@ -3844,7 +3884,7 @@ test("a label resize under another dialog does not open the system", async () =>
   assert.deepEqual(opened, [], "releasing the resized label over another dialog does not open the system");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("an interrupted press lets the next keyboard focus reveal the row", async () => {
@@ -3908,7 +3948,7 @@ test("an interrupted press lets the next keyboard focus reveal the row", async (
   assert.deepEqual(clicks, []);
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a blur with no held press still reveals the focused row", async () => {
@@ -3956,7 +3996,7 @@ test("a blur with no held press still reveals the focused row", async () => {
   assert.ok(scroller.scrollTop > 36, "keyboard focus still reveals the row when the window blurs with no press");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a map narrower than 400 pixels keeps diagram hits and the list opens Vision", async () => {
@@ -4058,7 +4098,7 @@ test("a map narrower than 400 pixels keeps diagram hits and the list opens Visio
   await act(async () => {
     root.unmount();
   });
-  dom.window.close();
+  dom.release();
 });
 
 function channels(color) {
@@ -4147,7 +4187,7 @@ test("closing a system after the map layout changes focuses the matching button"
   await act(async () => {
     root.unmount();
   });
-  dom.window.close();
+  dom.release();
 });
 
 function overlaps(first, second) {
@@ -4295,7 +4335,7 @@ test("resizing the map moves focus to the same system without opening it", async
   await act(async () => {
     root.unmount();
   });
-  dom.window.close();
+  dom.release();
 });
 
 test("two resize notifications for the same layout keep focus on that system", async () => {
@@ -4352,7 +4392,7 @@ test("two resize notifications for the same layout keep focus on that system", a
   assert.equal(svg.contains(focused), false, "focus moves to the list button for Vision");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a breakpoint change leaves focus that moved outside the map", async () => {
@@ -4413,7 +4453,7 @@ test("a breakpoint change leaves focus that moved outside the map", async () => 
   assert.equal(scroller.scrollTop, scrollBefore, "the page stays where it was");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a breakpoint change follows focus to the system chosen before commit", async () => {
@@ -4470,7 +4510,7 @@ test("a breakpoint change follows focus to the system chosen before commit", asy
   assert.equal(svg.contains(focused), false, "focus lands on Dental's list button");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a press started after a queued breakpoint change still opens that label", async () => {
@@ -4535,7 +4575,7 @@ test("a press started after a queued breakpoint change still opens that label", 
   assert.deepEqual(opened, ["vision"], "the press opens Vision");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a breakpoint press still opens when the layout can commit between pointerup and click", async () => {
@@ -4603,7 +4643,7 @@ test("a breakpoint press still opens when the layout can commit between pointeru
   assert.ok(document.querySelector("button.body-system-label"), "the compact list appears after the tap");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a breakpoint queued before a status-bar press still shows the compact list", async () => {
@@ -4660,7 +4700,7 @@ test("a breakpoint queued before a status-bar press still shows the compact list
   assert.ok(document.querySelector("button.body-system-label"), "the compact list is available after the status-bar press");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a queued docking change leaves the floating voice button in place until the press ends", async () => {
@@ -4720,7 +4760,7 @@ test("a queued docking change leaves the floating voice button in place until th
   assert.equal(voice.getAttribute("data-voice-docked"), "true", "the queued docking applies after the press");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a keyboard tab switch releases a pinned voice dock before the original pointer lifts", async () => {
@@ -4789,7 +4829,7 @@ test("a keyboard tab switch releases a pinned voice dock before the original poi
   assert.equal(voice.getAttribute("data-voice-docked"), "true", "lifting the original pointer leaves the docked voice button");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a keyboard move within the same tab releases a pinned voice dock before the pointer lifts", async () => {
@@ -4858,7 +4898,7 @@ test("a keyboard move within the same tab releases a pinned voice dock before th
   assert.equal(voice.getAttribute("data-voice-docked"), "true", "lifting the original pointer leaves the docked voice button");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a keyboard member open during a held Voice press shows system buttons without ResizeObserver", async () => {
@@ -4915,7 +4955,7 @@ test("a keyboard member open during a held Voice press shows system buttons with
   assert.equal(document.querySelectorAll("button[data-system-key]").length, SYSTEM_DEFS.length, "every body system has a button");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a Voice press released after a keyboard move stays closed", async () => {
@@ -4970,7 +5010,7 @@ test("a Voice press released after a keyboard move stays closed", async () => {
   assert.deepEqual(opened, ["voice"], "a keyboard activation still opens Voice");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a second Voice press keeps the original pointer closed after a keyboard move", async () => {
@@ -5022,7 +5062,7 @@ test("a second Voice press keeps the original pointer closed after a keyboard mo
   assert.deepEqual(opened, ["voice"], "the second Voice press still opens the assistant");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a completed Voice press opens when its click has no pointer id", async () => {
@@ -5143,7 +5183,7 @@ test("a completed Voice press opens when its click has no pointer id", async () 
   assert.deepEqual(opened, ["voice"], "a keyboard activation still opens after the cancelled pointer");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a reused Voice pointer keeps the interrupted click closed until the new press lifts", async () => {
@@ -5217,7 +5257,7 @@ test("a reused Voice pointer keeps the interrupted click closed until the new pr
   assert.deepEqual(opened, ["voice"], "the replacement press opens Voice from a click without a pointer id after it lifts");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("releasing another control keeps the interrupted Voice click closed", async () => {
@@ -5262,7 +5302,7 @@ test("releasing another control keeps the interrupted Voice click closed", async
   assert.deepEqual(opened, ["voice"], "a fresh Voice press opens the assistant once");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a Voice release that produces no click keeps the interrupted click closed", async () => {
@@ -5322,7 +5362,7 @@ test("a Voice release that produces no click keeps the interrupted click closed"
   assert.deepEqual(opened, ["voice"], "a fresh Voice press opens the assistant once");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a clickless Voice release followed by a second blur keeps the interrupted click closed", async () => {
@@ -5374,7 +5414,7 @@ test("a clickless Voice release followed by a second blur keeps the interrupted 
   assert.deepEqual(opened, ["voice"], "that release's own click still opens the assistant");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a clickless Voice release stays closed after the interrupted press lifts from another row", async () => {
@@ -5422,7 +5462,7 @@ test("a clickless Voice release stays closed after the interrupted press lifts f
   assert.deepEqual(opened, ["voice"], "a later Voice press still opens the assistant");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("repeated clickless Voice releases retire their cancellation records", async () => {
@@ -5480,7 +5520,7 @@ test("repeated clickless Voice releases retire their cancellation records", asyn
   assert.deepEqual(opened, ["voice"], "the fresh pointer's click stays with that tap");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a polite Voice status announces the result and the reminder while focus stays put", async () => {
@@ -5522,7 +5562,7 @@ test("a polite Voice status announces the result and the reminder while focus st
   } finally {
     Math.random = nativeRandom;
   }
-  dom.window.close();
+  dom.release();
 });
 
 function cssColor(value) {
@@ -5648,7 +5688,7 @@ test("marigold actions keep a dark label that clears the gold background", async
   }
   document.dispatchEvent(new dom.window.MouseEvent("mouseup", { bubbles: true, button: 0, buttons: 0 }));
   await act(async () => { reminderRoot.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a zero-size Voice button keeps the fresh anonymous click closed while a cancellation is pending", async () => {
@@ -5692,7 +5732,7 @@ test("a zero-size Voice button keeps the fresh anonymous click closed while a ca
   assert.deepEqual(opened, ["voice"], "the fresh pointer's own click opens the assistant once");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a delayed corner click stays closed and the later tap still opens Voice", async () => {
@@ -5736,7 +5776,7 @@ test("a delayed corner click stays closed and the later tap still opens Voice", 
   assert.deepEqual(opened, ["voice"], "the other pointer's click opens the assistant once");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("an older on-button Voice cancellation stays closed when a newer off-button click arrives first", async () => {
@@ -5789,7 +5829,7 @@ test("an older on-button Voice cancellation stays closed when a newer off-button
   assert.deepEqual(opened, ["voice"], "a later tap opens the assistant once");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("an on-button Voice click keeps the newer off-button cancellation closed", async () => {
@@ -5845,7 +5885,7 @@ test("an on-button Voice click keeps the newer off-button cancellation closed", 
   assert.deepEqual(opened, ["voice"], "a later tap opens the assistant once");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("an older on-button Voice cancellation stays closed beside a newer successful press", async () => {
@@ -5895,7 +5935,7 @@ test("an older on-button Voice cancellation stays closed beside a newer successf
   assert.deepEqual(opened, ["voice"], "the successful press opens from its identified click");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("anonymous Voice clicks follow the nearer on-button release in either order", async () => {
@@ -5948,7 +5988,7 @@ test("anonymous Voice clicks follow the nearer on-button release in either order
       ? "the delayed cancelled click stays closed"
       : "the successful click opens the assistant");
     await act(async () => { root.unmount(); });
-    dom.window.close();
+    dom.release();
   };
   await run(false);
   await run(true);
@@ -6015,7 +6055,7 @@ test("anonymous Voice clicks keep the successful tap when the interrupted releas
       ? "the delayed cancelled click stays closed"
       : "the successful click opens the assistant");
     await act(async () => { root.unmount(); });
-    dom.window.close();
+    dom.release();
   };
   await run(false, false);
   await run(false, true);
@@ -6081,7 +6121,7 @@ test("an unrelated pointerup keeps the successful Voice tap", async () => {
       ? "the delayed cancelled click stays closed"
       : "the successful click opens the assistant");
     await act(async () => { root.unmount(); });
-    dom.window.close();
+    dom.release();
   };
   await run(false);
   await run(true);
@@ -6121,7 +6161,7 @@ test("a delayed Voice click stays open after another pointer presses", async () 
   assert.deepEqual(opened, ["voice"], "the successful pointer's delayed click opens the assistant");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("repeated clickless Voice releases keep a bounded success set", async () => {
@@ -6176,7 +6216,7 @@ test("repeated clickless Voice releases keep a bounded success set", async () =>
   assert.deepEqual(opened, ["voice"], "a fresh Voice press opens the assistant");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("coincident Voice releases stay closed until the successful pointer's click", async () => {
@@ -6248,7 +6288,7 @@ test("coincident Voice releases stay closed until the successful pointer's click
       assert.equal(opened.length, openedBeforeIdentified, "the anonymous click is the single open");
     }
     await act(async () => { root.unmount(); });
-    dom.window.close();
+    dom.release();
   };
   await run(false, false);
   await run(false, true);
@@ -6291,7 +6331,7 @@ test("a Voice click away from its successful release stays closed", async () => 
   assert.deepEqual(opened, ["voice"], "the click at the successful release still opens the assistant");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("an equidistant click between two Voice releases stays closed", async () => {
@@ -6333,7 +6373,7 @@ test("an equidistant click between two Voice releases stays closed", async () =>
   assert.deepEqual(opened, ["voice"], "the successful release still opens from its own click");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("an unrelated lift over Voice keeps the successful tap", async () => {
@@ -6375,7 +6415,7 @@ test("an unrelated lift over Voice keeps the successful tap", async () => {
   assert.deepEqual(opened, ["voice"], "the successful click opens after an unrelated lift over Voice");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("an unrelated lift at the same Voice point keeps the successful tap", async () => {
@@ -6416,7 +6456,7 @@ test("an unrelated lift at the same Voice point keeps the successful tap", async
   assert.deepEqual(opened, ["voice"], "the successful click opens after an unrelated lift at the same point");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a reused pointer that lifts over Voice keeps the other pointer's tap", async () => {
@@ -6459,7 +6499,7 @@ test("a reused pointer that lifts over Voice keeps the other pointer's tap", asy
   assert.deepEqual(opened, ["voice"], "the other pointer's anonymous click opens after the reused pointer lifts over Voice");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("an interrupted Voice press stays closed after four ordinary presses", async () => {
@@ -6509,7 +6549,7 @@ test("an interrupted Voice press stays closed after four ordinary presses", asyn
   assert.deepEqual(opened, ["voice"], "a fresh tap opens the assistant");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a reused pointer after an expired Voice guard keeps the later tap", async () => {
@@ -6549,7 +6589,7 @@ test("a reused pointer after an expired Voice guard keeps the later tap", async 
   assert.deepEqual(opened, ["voice"], "reusing the pointer after the guard expires leaves the later tap open");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a different Voice pointer opens before the cancellation expires", async () => {
@@ -6597,7 +6637,7 @@ test("a different Voice pointer opens before the cancellation expires", async ()
   assert.deepEqual(opened, ["voice"], "the interrupted gesture stays closed");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("two older Voice cancellations leave the fresh anonymous click", async () => {
@@ -6645,7 +6685,7 @@ test("two older Voice cancellations leave the fresh anonymous click", async () =
   assert.deepEqual(opened, ["voice"], "the fresh tap opens from a single anonymous click");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("two older off-button Voice cancellations leave the click after Voice moves", async () => {
@@ -6696,7 +6736,7 @@ test("two older off-button Voice cancellations leave the click after Voice moves
   assert.deepEqual(opened, ["voice"], "the newer press opens from its single click after Voice moves away");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a Voice cancellation that lands after the tap expires and a later tap opens", async () => {
@@ -6739,7 +6779,7 @@ test("a Voice cancellation that lands after the tap expires and a later tap open
   assert.deepEqual(opened, ["voice"], "the cancellation expires and a later tap at that point opens");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a cancelled Voice pointer stays closed after a different pointer starts", async () => {
@@ -6783,7 +6823,7 @@ test("a cancelled Voice pointer stays closed after a different pointer starts", 
   assert.deepEqual(opened, ["voice"], "the other Voice pointer opens the assistant once");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("an interrupted Voice release stays closed on the next turn and outside the button", async () => {
@@ -6852,7 +6892,7 @@ test("an interrupted Voice release stays closed on the next turn and outside the
   assert.deepEqual(opened, ["voice"], "a fresh Voice press opens the assistant once");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("an expired Voice guard stays closed when the captured release lands outside", async () => {
@@ -6919,7 +6959,7 @@ test("an expired Voice guard stays closed when the captured release lands outsid
   assert.deepEqual(opened, ["voice"], "a fresh Voice press opens the assistant once");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a moved Voice button leaves the successful click after an off-button cancellation", async () => {
@@ -6959,7 +6999,7 @@ test("a moved Voice button leaves the successful click after an off-button cance
   assert.deepEqual(opened, ["voice"], "the different pointer's anonymous click opens the assistant");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a stale Voice click stays closed after an off-button cancellation expires", async () => {
@@ -7006,7 +7046,7 @@ test("a stale Voice click stays closed after an off-button cancellation expires"
   assert.deepEqual(opened, ["voice"], "the first fresh click opens the assistant");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a fresh Voice press opens after the same pointer's cancellation expires", async () => {
@@ -7048,7 +7088,7 @@ test("a fresh Voice press opens after the same pointer's cancellation expires", 
   assert.deepEqual(opened, ["voice"], "the first fresh click opens the assistant");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a fresh anonymous Voice retry opens after an off-button cancellation", async () => {
@@ -7094,7 +7134,7 @@ test("a fresh anonymous Voice retry opens after an off-button cancellation", asy
   assert.deepEqual(opened, ["voice"], "the first fresh click opens the assistant");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("an expired on-button Voice cancellation leaves the fresh pointer's click", async () => {
@@ -7142,7 +7182,7 @@ test("an expired on-button Voice cancellation leaves the fresh pointer's click",
   assert.deepEqual(opened, ["voice"], "the first fresh click opens the assistant");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a delayed anonymous click stays closed after an outside Voice release expires", async () => {
@@ -7292,7 +7332,7 @@ test("a delayed anonymous click stays closed after an outside Voice release expi
   assert.deepEqual(opened, ["voice"], "an integer click opens after a fractional Voice release");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("repeated abandoned Voice presses retire their cancellation records", async () => {
@@ -7339,7 +7379,7 @@ test("repeated abandoned Voice presses retire their cancellation records", async
   assert.deepEqual(opened, ["voice"], "a later Voice press opens the assistant once");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("an evicted Voice press past both retention limits leaves the valid tap", async () => {
@@ -7380,7 +7420,7 @@ test("an evicted Voice press past both retention limits leaves the valid tap", a
   assert.deepEqual(opened, ["voice"], "the valid pointer still opens the assistant");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("an evicted Voice epoch retires after blur and the guard timer", async () => {
@@ -7411,7 +7451,7 @@ test("an evicted Voice epoch retires after blur and the guard timer", async () =
   assert.deepEqual(opened, [], "the retired presses stay closed");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("repeated interrupted Voice batches keep a bounded eviction set", async () => {
@@ -7465,7 +7505,7 @@ test("repeated interrupted Voice batches keep a bounded eviction set", async () 
   assert.deepEqual(opened, ["voice"], "a fresh tap opens the assistant after the interrupted batches");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a retired evicted Voice release leaves the fresh pointer's click", async () => {
@@ -7507,7 +7547,7 @@ test("a retired evicted Voice release leaves the fresh pointer's click", async (
   assert.deepEqual(opened, ["voice"], "the fresh pointer's own click opens the assistant");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a fractional retired Voice release leaves the fresh pointer's click", async () => {
@@ -7555,7 +7595,7 @@ test("a fractional retired Voice release leaves the fresh pointer's click", asyn
   assert.deepEqual(opened, ["voice"], "the fractional retired release stays closed");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("an unrelated pointer that starts outside Voice leaves the valid tap", async () => {
@@ -7593,7 +7633,7 @@ test("an unrelated pointer that starts outside Voice leaves the valid tap", asyn
   assert.deepEqual(opened, ["voice"], "the valid tap opens from its single click");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("an exact cancelled Voice click stays closed and leaves the successful click", async () => {
@@ -7636,7 +7676,7 @@ test("an exact cancelled Voice click stays closed and leaves the successful clic
   assert.deepEqual(opened, ["voice"], "the successful click opens the assistant");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a click between a Voice cancellation and a success leaves both exact clicks", async () => {
@@ -7690,7 +7730,7 @@ test("a click between a Voice cancellation and a success leaves both exact click
       ? "the exact cancelled click stays closed after the successful click"
       : "the exact successful click opens after the cancelled click");
     await act(async () => { root.unmount(); });
-    dom.window.close();
+    dom.release();
   };
   await run(true);
   await run(false);
@@ -7749,7 +7789,7 @@ test("an identified in-between Voice success leaves both exact clicks", async ()
       ? "the exact cancelled click stays closed after the successful click"
       : "the exact successful click opens after the cancelled click");
     await act(async () => { root.unmount(); });
-    dom.window.close();
+    dom.release();
   };
   await run(true);
   await run(false);
@@ -7800,7 +7840,7 @@ test("an anonymous Voice click that matches two successes equally leaves both re
     });
     assert.deepEqual(opened, ["voice", "voice"], "the other pointer's own click opens the assistant");
     await act(async () => { root.unmount(); });
-    dom.window.close();
+    dom.release();
   };
   await run(true);
   await run(false);
@@ -7846,7 +7886,7 @@ test("an identified Voice click at its truncated pixel opens beside another poin
   });
   assert.deepEqual(opened, ["voice"], "the cancelled pointer's exact click stays closed");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("an anonymous Voice click equidistant from two fractional successes leaves both releases", async () => {
@@ -7896,7 +7936,7 @@ test("an anonymous Voice click equidistant from two fractional successes leaves 
     });
     assert.deepEqual(opened, ["voice", "voice"], "the other pointer's own click opens the assistant");
     await act(async () => { root.unmount(); });
-    dom.window.close();
+    dom.release();
   };
   await run(true);
   await run(false);
@@ -7955,7 +7995,7 @@ test("an identified in-between Voice click leaves both exact clicks", async () =
       ? "the exact cancelled click stays closed after the successful click"
       : "the exact successful click opens after the cancelled click");
     await act(async () => { root.unmount(); });
-    dom.window.close();
+    dom.release();
   };
   await run(true);
   await run(false);
@@ -8013,7 +8053,7 @@ test("an identified Voice click away from its cancellation leaves both exact cli
       ? "the exact cancelled click stays closed after the successful click"
       : "the exact successful click opens after the cancelled click");
     await act(async () => { root.unmount(); });
-    dom.window.close();
+    dom.release();
   };
   await run(true);
   await run(false);
@@ -8069,7 +8109,7 @@ test("an unmatched Voice click leaves both exact releases in place", async () =>
       ? "the exact cancelled click stays closed after the successful click"
       : "the exact successful click opens after the cancelled click");
     await act(async () => { root.unmount(); });
-    dom.window.close();
+    dom.release();
   };
   await run(true);
   await run(false);
@@ -8133,7 +8173,7 @@ test("exact Voice clicks follow their own release in either order", async () => 
       ? "the exact cancelled click stays closed after the successful click"
       : "the exact successful click opens after the cancelled click");
     await act(async () => { root.unmount(); });
-    dom.window.close();
+    dom.release();
   };
   await run(true, true);
   await run(true, false);
@@ -8188,7 +8228,7 @@ test("an exact Voice success in a shared pixel opens beside the other success an
   });
   assert.deepEqual(opened, ["voice", "voice"], "the other successful click opens the assistant");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a fractional cancelled Voice release leaves the later successful click", async () => {
@@ -8238,7 +8278,7 @@ test("a fractional cancelled Voice release leaves the later successful click", a
   assert.deepEqual(opened, ["voice"], "the cancelled release stays closed");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("an evicted Voice press stays closed when its release arrives", async () => {
@@ -8347,7 +8387,7 @@ test("an evicted Voice press stays closed when its release arrives", async () =>
   assert.deepEqual(opened, ["voice"], "a fresh tap opens the assistant after the outside release");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a Voice press released after its cancellation retires stays closed", async () => {
@@ -8433,7 +8473,7 @@ test("a Voice press released after its cancellation retires stays closed", async
   assert.deepEqual(opened, ["voice"], "a new Voice press opens the assistant once");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a touch that leaves Voice before release keeps the assistant closed", async () => {
@@ -8489,7 +8529,7 @@ test("a touch that leaves Voice before release keeps the assistant closed", asyn
   assert.deepEqual(opened, ["voice"], "a touch that stays on Voice opens the assistant once");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("an interrupted press on a label's text does not open that system", async () => {
@@ -8540,7 +8580,7 @@ test("an interrupted press on a label's text does not open that system", async (
   assert.deepEqual(opened, [], "the interrupted press does not open Vision");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("More lists Review categories", async () => {
@@ -8566,7 +8606,7 @@ test("More lists Review categories", async () => {
   assert.ok(review, "More lists Review categories");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("opening Review categories focuses the heading and keeps the page at the top", async () => {
@@ -8619,7 +8659,7 @@ test("opening Review categories focuses the heading and keeps the page at the to
   dom.window.HTMLElement.prototype.focus = originalFocus;
   dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("opening Review categories from the keyboard leaves the opener reveal free on return", async () => {
@@ -8683,7 +8723,7 @@ test("opening Review categories from the keyboard leaves the opener reveal free 
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
     document.dispatchEvent(new dom.window.MouseEvent("mouseup", { bubbles: true, button: 0, buttons: 0 }));
     await act(async () => { root.unmount(); });
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -8750,7 +8790,7 @@ test("Back during a settling wheel on Review categories reveals the opener", asy
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
     document.dispatchEvent(new dom.window.MouseEvent("mouseup", { bubbles: true, button: 0, buttons: 0 }));
     await act(async () => { root.unmount(); });
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -8830,7 +8870,7 @@ test("a press during a settling wheel on Review categories reveals the opener", 
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
     document.dispatchEvent(new dom.window.MouseEvent("mouseup", { bubbles: true, button: 0, buttons: 0 }));
     await act(async () => { root.unmount(); });
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -8871,7 +8911,7 @@ test("dragging the Home scrollbar keeps the daily tip closed until the drag sett
   });
   assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the daily tip opens once the scrollbar drag settles");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a paused Home scrollbar thumb keeps the daily tip closed until the thumb is released", async () => {
@@ -8908,7 +8948,7 @@ test("a paused Home scrollbar thumb keeps the daily tip closed until the thumb i
   });
   assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the daily tip opens once the scrollbar thumb is released");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a short Home scrollbar drag keeps the daily tip closed after a single scroll", async () => {
@@ -8943,7 +8983,7 @@ test("a short Home scrollbar drag keeps the daily tip closed after a single scro
   });
   assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the daily tip opens once the short scrollbar drag is released");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a programmatic Home scroll leaves the open daily tip in place", async () => {
@@ -8979,7 +9019,7 @@ test("a programmatic Home scroll leaves the open daily tip in place", async () =
   assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "a programmatic scroll and a wheel leave the daily tip open");
   assert.equal(scroller.scrollTop, settled + 80, "the programmatic scroll keeps the offset it applied");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a motionless Home scrollbar press keeps the daily tip closed until the thumb is released", async () => {
@@ -9020,7 +9060,7 @@ test("a motionless Home scrollbar press keeps the daily tip closed until the thu
   });
   assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the daily tip opens once the still thumb is released");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("an edge press with no scrollbar gutter leaves the daily tip open", async () => {
@@ -9105,7 +9145,7 @@ test("an edge press with no scrollbar gutter leaves the daily tip open", async (
     bubbles: true, button: 0, buttons: 0, pointerId: 19, pointerType: "mouse", clientX: 40, clientY: 200,
   }));
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a programmatic scroll keeps a queued focus reveal and runs it once the scroll settles", async () => {
@@ -9164,7 +9204,7 @@ test("a programmatic scroll keeps a queued focus reveal and runs it once the scr
   assert.equal(overlaps(row.getBoundingClientRect(), document.querySelector('button[aria-label="Voice assistant"]').getBoundingClientRect()), false, "the settled reveal clears the floating Voice button");
   releaseScrollListeners();
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a trusted scroll from a scripted offset keeps the queued focus reveal", async () => {
@@ -9232,7 +9272,7 @@ test("a trusted scroll from a scripted offset keeps the queued focus reveal", as
   assert.equal(overlaps(row.getBoundingClientRect(), document.querySelector('button[aria-label="Voice assistant"]').getBoundingClientRect()), false, "the settled reveal clears the floating Voice button");
   releaseScrollListeners();
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("an open daily tip keeps Home inert and a backdrop click dismisses it", async () => {
@@ -9294,7 +9334,7 @@ test("an open daily tip keeps Home inert and a backdrop click dismisses it", asy
   });
   assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the backdrop press keeps the daily tip closed");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a paused browser-owned scrollbar opens the daily tip without covering Home", async () => {
@@ -9396,7 +9436,7 @@ test("a paused browser-owned scrollbar opens the daily tip without covering Home
   assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "Got it dismisses the paused tip");
   assert.equal(homePressed, false, "Got it leaves the Home button alone");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a focus reveal keeps the daily tip modal", async () => {
@@ -9451,7 +9491,7 @@ test("a focus reveal keeps the daily tip modal", async () => {
   assert.equal(!!background && background.inert === true, true, "the focus reveal leaves the daily tip modal");
   assert.equal(dialog.getAttribute("aria-modal") === "true", true, "the focus reveal leaves the daily tip advertised as modal");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a clamped focus reveal keeps the daily tip modal", async () => {
@@ -9511,7 +9551,7 @@ test("a clamped focus reveal keeps the daily tip modal", async () => {
   const background = [...document.getElementById("nh-modal-root").parentElement.children].find((el) => el.id !== "nh-modal-root" && el.contains(scroller));
   assert.equal(!!background && background.inert === true, true, "the clamped reveal leaves the daily tip modal");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("keyboard dismissal of a modeless daily tip returns focus to Home", async () => {
@@ -9568,7 +9608,7 @@ test("keyboard dismissal of a modeless daily tip returns focus to Home", async (
   const again = document.querySelector("[aria-label=\"Today's Health Tip\"]");
   assert.equal(!!again, false, "the dismissed tip stays closed");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("Escape on a modeless daily tip leaves focus on Home", async () => {
@@ -9616,7 +9656,7 @@ test("Escape on a modeless daily tip leaves focus on Home", async () => {
   assert.equal(document.activeElement === homeButton, true, "Escape leaves focus on the Home button");
   assert.equal(scroller.scrollTop === parked, true, "Escape leaves the page still");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a modeless daily tip stays clear of the Voice button", async () => {
@@ -9678,7 +9718,7 @@ test("a modeless daily tip stays clear of the Voice button", async () => {
   const dockedClear = 800 - voiceTop + 16;
   assert.equal(Number.parseFloat(card.style.marginBottom) >= dockedClear, true, "the docked Voice button stays above the modeless tip");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("an idle scrollbar lets a focused Home control clear the modeless tip", async () => {
@@ -9749,7 +9789,7 @@ test("an idle scrollbar lets a focused Home control clear the modeless tip", asy
   await act(async () => { steps.focus(); });
   assert.equal(scroller.scrollTop > parked, true, "a focused Home control clears the modeless tip card");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a focused Home control stays above a modeless tip at the scroll limit", async () => {
@@ -9892,7 +9932,7 @@ test("a focused Home control stays above a modeless tip at the scroll limit", as
   assert.equal(scroller.scrollTop === 80, true, "scrolling back within the page keeps that offset");
   assert.equal(docked ? releasedPad === "0px" : releasedPad === "" || Number.parseFloat(releasedPad) === 96, true, "Home restores the current scroll room after the page returns");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("Tab focus scrolling leaves the modeless daily tip open", async () => {
@@ -9945,7 +9985,7 @@ test("Tab focus scrolling leaves the modeless daily tip open", async () => {
   assert.equal(!!still && still.getAttribute("aria-modal") !== "true", true, "Tab focus scrolling leaves the modeless daily tip open");
   assert.equal(document.activeElement === steps, true, "Tab leaves focus on the Home control");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a fresh focus reserves scroll room for a modeless tip that overlaps Home", async () => {
@@ -10028,7 +10068,7 @@ test("a fresh focus reserves scroll room for a modeless tip that overlaps Home",
   assert.equal(pad + 0.5 >= view.bottom - cardBox.top + 8, true, "a fresh focus reserves scroll room for the modeless tip");
   assert.equal(box.height > 0 && box.bottom <= limit, true, "the focused Home control clears the modeless tip at the maximum scroll");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a dismissed tip keeps its scroll room on Home", async () => {
@@ -10127,7 +10167,7 @@ test("a dismissed tip keeps its scroll room on Home", async () => {
   const afterScroll = Number.parseFloat(next.style.paddingBottom);
   assert.equal(!Number.isFinite(afterScroll) || afterScroll <= 96, true, "scrolling Reports keeps its own scroll room");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a short Home page places a focused control in the open band above a modeless daily tip", async () => {
@@ -10214,7 +10254,7 @@ test("a short Home page places a focused control in the open band above a modele
   assert.equal(box.height > 0 && box.bottom <= cardBox.top - 8, true, "a short Home page places the focused control above the modeless tip");
   assert.equal(box.top + 0.5 >= view.top + 8, true, "a short Home page keeps the focused control inside the open band");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("Home's extra scroll room returns with the page after a same-tab detail", async () => {
@@ -10338,7 +10378,7 @@ test("Home's extra scroll room returns with the page after a same-tab detail", a
   assert.equal(home.scrollTop === 80, true, "scrolling back within Home keeps that offset");
   assert.equal(docked ? releasedPad === "0px" : releasedPad === "" || Number.parseFloat(releasedPad) === 96, true, "scrolling back within Home releases the extra scroll room");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a short Home page keeps a focused control clear of a modeless tip above Voice", async () => {
@@ -10436,7 +10476,7 @@ test("a short Home page keeps a focused control clear of a modeless tip above Vo
   assert.equal(!still || still.hidden === true, true, "a short Home page defers the modeless tip when its dismissal control cannot fit");
   assert.equal(box.height > 0 && box.top + 0.5 >= view.top + 8 && box.bottom <= view.bottom - 8, true, "the focused control stays in the open Home band");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a deferred modeless tip returns when the Home band can hold its reading", async () => {
@@ -10550,7 +10590,7 @@ test("a deferred modeless tip returns when the Home band can hold its reading", 
   });
   assert.equal(!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "Got it dismisses the modeless tip after the Home page grows");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("deferring a modeless tip keeps an offset inside its scroll room", async () => {
@@ -10644,7 +10684,7 @@ test("deferring a modeless tip keeps an offset inside its scroll room", async ()
   scroller.scrollTop = 40;
   assert.equal(scroller.scrollTop === 40 && tipReserve(scroller) <= 96, true, "scrolling back into Home releases the deferred tip's extra room");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a short Home page defers a modeless tip while focus is on Got it", async () => {
@@ -10728,7 +10768,7 @@ test("a short Home page defers a modeless tip while focus is on Got it", async (
   assert.equal(scroller.scrollTop === parked, true, "deferring the tip keeps the Home offset");
   assert.equal(active instanceof dom.window.HTMLElement && scroller.contains(active) && active !== scroller && !active.closest("[role='dialog']"), true, "deferring the tip moves focus to a visible Home control");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a short Home page defers a modeless tip while focus is on Voice", async () => {
@@ -10791,7 +10831,7 @@ test("a short Home page defers a modeless tip while focus is on Voice", async ()
   assert.equal(!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "a short Home page defers the modeless tip while focus is on Voice");
   assert.equal(document.activeElement === voice, true, "Voice keeps focus while the short tip steps aside");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a measured modeless tip steps aside when its card ends within 48 pixels of the top", async () => {
@@ -10843,7 +10883,7 @@ test("a measured modeless tip steps aside when its card ends within 48 pixels of
   });
   assert.equal(!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "a measured card within 48 pixels of the top defers the modeless tip");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a measured modeless tip steps aside when its card is below 44 pixels", async () => {
@@ -10895,7 +10935,7 @@ test("a measured modeless tip steps aside when its card is below 44 pixels", asy
   });
   assert.equal(!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "a measured card below 44 pixels defers the modeless tip");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a focused Home control keeps the modeless tip inside the scrollport below the status band", async () => {
@@ -10964,7 +11004,7 @@ test("a focused Home control keeps the modeless tip inside the scrollport below 
   assert.equal(!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the scrollport below the status band defers the modeless tip");
   assert.equal(box.top + 0.5 >= scrollTopEdge && box.bottom <= scrollBottom + 0.5, true, "the focused Home control stays inside the scrollport");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a deferred modeless tip stays down while the Home frame keeps its size", async () => {
@@ -11054,7 +11094,7 @@ test("a deferred modeless tip stays down while the Home frame keeps its size", a
   assert.equal(!!returnedCard && returnedCard.style.pointerEvents === "auto" && returnedCard.style.clipPath === "inset(0px 15px 0px 0px)", true, "the restored modeless tip leaves the scrollbar gutter");
   watch.disconnect();
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a Home focus reveal keeps a deferred tip down and scrolls the focused control", async () => {
@@ -11141,7 +11181,7 @@ test("a Home focus reveal keeps a deferred tip down and scrolls the focused cont
   assert.equal(!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the deferred tip stays down while Home focus moves");
   assert.equal(scroller.scrollTop > parked, true, "the focused Home control scrolls into the open band");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a wider Home page brings a deferred modeless tip back when the focused control gets shorter", async () => {
@@ -11205,7 +11245,7 @@ test("a wider Home page brings a deferred modeless tip back when the focused con
   const returned = document.querySelector("[aria-label=\"Today's Health Tip\"]");
   assert.equal(!!returned && returned.getAttribute("aria-modal") !== "true", true, "a wider Home page brings the deferred tip back");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a tall modeless tip keeps the Home scrollport inside its frame", async () => {
@@ -11292,7 +11332,7 @@ test("a tall modeless tip keeps the Home scrollport inside its frame", async () 
   assert.equal(tipReserve(scroller) + 0.5 >= frame.bottom - 0 + 8, true, "the extra scroll room stays inside the Home scrollport");
   assert.equal(box.height > 0 && box.bottom <= frame.bottom, true, "the focused control stays inside the Home frame");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("Back returns Home to the offset from before the detail", async () => {
@@ -11407,7 +11447,7 @@ test("Back returns Home to the offset from before the detail", async () => {
   assert.equal(home.scrollTop === 20, true, "Back returns Home to the offset from before the detail");
   assert.equal(!Number.isFinite(restoredPad) || restoredPad <= 96, true, "Back returns Home with the scroll room for that offset");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("closing Voice returns focus while a modeless daily tip is open", async () => {
@@ -11459,7 +11499,7 @@ test("closing Voice returns focus while a modeless daily tip is open", async () 
   assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the modeless tip returns after Voice closes");
   assert.equal(document.activeElement === voice, true, "closing Voice returns focus to the Voice button");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("dismissing a modeless daily tip keeps a scrolled Home page still", async () => {
@@ -11523,7 +11563,7 @@ test("dismissing a modeless daily tip keeps a scrolled Home page still", async (
   assert.equal(scroller.scrollTop === 240, true, "dismissing the modeless tip leaves the scrolled page still");
   assert.equal(document.activeElement === scroller || (!!scroller.contains(document.activeElement) && document.activeElement !== steps), true, "focus lands on the Home scroll region");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a scrollbar scrollend opens the daily tip while the pointer stays down and the next scroll closes it", async () => {
@@ -11592,7 +11632,7 @@ test("a scrollbar scrollend opens the daily tip while the pointer stays down and
   });
   dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("losing the window during a scrollbar drag lets the daily tip open without a pointerup", async () => {
@@ -11621,7 +11661,7 @@ test("losing the window during a scrollbar drag lets the daily tip open without 
   await new Promise((resolve) => setTimeout(resolve, 700));
   assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the daily tip opens after the window loses the scrollbar pointer");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a focused row taller than 48 pixels docks the voice button when it cannot sit above the mic", async () => {
@@ -11718,7 +11758,7 @@ test("a focused row taller than 48 pixels docks the voice button when it cannot 
   await act(async () => {
     root.unmount();
   });
-  dom.window.close();
+  dom.release();
 });
 
 test("a press on a visible row near the floating mic stays on that row until release", async () => {
@@ -11807,7 +11847,7 @@ test("a press on a visible row near the floating mic stays on that row until rel
   await act(async () => {
     root.unmount();
   });
-  dom.window.close();
+  dom.release();
 });
 
 test("pressing a tall row keeps the mic floating until the pointer is released", async () => {
@@ -11874,7 +11914,7 @@ test("pressing a tall row keeps the mic floating until the pointer is released",
   await act(async () => {
     root.unmount();
   });
-  dom.window.close();
+  dom.release();
 });
 
 function pointerEvent(dom, type, pointerId) {
@@ -11946,7 +11986,7 @@ test("lifting a second finger keeps a pressed row still", async () => {
   await act(async () => {
     root.unmount();
   });
-  dom.window.close();
+  dom.release();
 });
 
 test("a second press before the release callback keeps the mic floating and still reveals the row", async () => {
@@ -12003,7 +12043,7 @@ test("a second press before the release callback keeps the mic floating and stil
   assert.equal(voice.getAttribute("data-voice-docked"), "true", "the mic docks when the later press ends");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a same-size resize during a press still lets the next keyboard focus reveal", async () => {
@@ -12068,7 +12108,7 @@ test("a same-size resize during a press still lets the next keyboard focus revea
   await act(async () => {
     root.unmount();
   });
-  dom.window.close();
+  dom.release();
 });
 
 test("a press holds the map layout across the 400 pixel breakpoint", async () => {
@@ -12148,7 +12188,7 @@ test("a press holds the map layout across the 400 pixel breakpoint", async () =>
   await act(async () => {
     root.unmount();
   });
-  dom.window.close();
+  dom.release();
 });
 
 test("a scrolled press across the 400 pixel breakpoint keeps the user's scroll", async () => {
@@ -12210,7 +12250,7 @@ test("a scrolled press across the 400 pixel breakpoint keeps the user's scroll",
   assert.equal(document.querySelector("[role='dialog']"), null);
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a resize after the pointer lifts and before its callback keeps the user's scroll", async () => {
@@ -12272,7 +12312,7 @@ test("a resize after the pointer lifts and before its callback keeps the user's 
   assert.equal(document.querySelector("[role='dialog']"), null);
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a resize of the map and the scrollport after release keeps the user's scroll", async () => {
@@ -12336,7 +12376,7 @@ test("a resize of the map and the scrollport after release keeps the user's scro
   assert.equal(document.querySelector("[role='dialog']"), null);
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a breakpoint reversal before the release commits keeps the user's scroll", async () => {
@@ -12406,7 +12446,7 @@ test("a breakpoint reversal before the release commits keeps the user's scroll",
   assert.equal(document.querySelector("[role='dialog']"), null);
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a stationary press opens a label that moved before the resize notification", async () => {
@@ -12456,7 +12496,7 @@ test("a stationary press opens a label that moved before the resize notification
   assert.deepEqual(opened, ["vision"], "the release compares the live map width when the resize notice has not arrived");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a scrollport with no room stays docked after the floating padding drops away", async () => {
@@ -12510,7 +12550,7 @@ test("a scrollport with no room stays docked after the floating padding drops aw
   assert.equal(scroller.style.paddingBottom, "0px");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a short docked scrollport keeps its offset inside the wrapper", async () => {
@@ -12576,7 +12616,7 @@ test("a short docked scrollport keeps its offset inside the wrapper", async () =
   assert.equal(scroller.getBoundingClientRect().height <= wrapperHeight, true, "the docked scrollport stays inside its wrapper");
   assert.equal(scroller.scrollTop === parked && parked <= scroller.scrollHeight - scroller.clientHeight + 0.5, true, "the docked scrollport keeps the offset from the floating clearance");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a tab press on a short screen keeps the voice button docked without ResizeObserver", async () => {
@@ -12622,7 +12662,7 @@ test("a tab press on a short screen keeps the voice button docked without Resize
   assert.equal(voice.getAttribute("data-voice-docked"), "true", "switching tabs on a short screen keeps the voice button docked");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("two unchanged releases still let the next resize dock the voice button", async () => {
@@ -12677,7 +12717,7 @@ test("two unchanged releases still let the next resize dock the voice button", a
   assert.equal(voice.getAttribute("data-voice-docked"), "true", "a resize after two quiet releases docks the voice button");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a release before the scroll notice keeps the user's scroll", async () => {
@@ -12732,7 +12772,7 @@ test("a release before the scroll notice keeps the user's scroll", async () => {
   assert.equal(scroller.scrollTop, 400, "a release before the scroll notice keeps the page where the user left it");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a breakpoint reversal keeps focus on the same system", async () => {
@@ -12797,7 +12837,7 @@ test("a breakpoint reversal keeps focus on the same system", async () => {
   assert.ok(svg.contains(document.activeElement), "Vision is back on the diagram");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a resize between pointer release and its callback keeps the latest map width", async () => {
@@ -12849,7 +12889,7 @@ test("a resize between pointer release and its callback keeps the latest map wid
   assert.ok(svg.querySelector('button[data-system-key="vision"]'), "the later wide measurement stays on the map");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a resize between pointer release and its callback keeps the latest mic position", async () => {
@@ -12904,7 +12944,7 @@ test("a resize between pointer release and its callback keeps the latest mic pos
   assert.equal(voice.getAttribute("data-voice-docked"), "false", "the later tall screen keeps the mic floating");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a resize during a press reveals the focused row when the pointer lifts", async () => {
@@ -12975,7 +13015,7 @@ test("a resize during a press reveals the focused row when the pointer lifts", a
   await act(async () => {
     root.unmount();
   });
-  dom.window.close();
+  dom.release();
 });
 
 test("a second finger in the page holds the map layout after the map finger lifts", async () => {
@@ -13060,7 +13100,7 @@ test("a second finger in the page holds the map layout after the map finger lift
   await act(async () => {
     root.unmount();
   });
-  dom.window.close();
+  dom.release();
 });
 
 test("Space across the map breakpoint opens the original system once", async () => {
@@ -13114,7 +13154,7 @@ test("Space across the map breakpoint opens the original system once", async () 
   assert.ok(listVision, "the compact list shows Vision after Space is released");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a pointer release while Space is held keeps the original system button", async () => {
@@ -13177,7 +13217,7 @@ test("a pointer release while Space is held keeps the original system button", a
   assert.ok(listVision, "the compact list shows Vision after both inputs settle");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a queued resize stays pinned until Space is released after the pointer", async () => {
@@ -13244,7 +13284,7 @@ test("a queued resize stays pinned until Space is released after the pointer", a
   assert.ok(wideVision, "a later resize clears the pin and shows the wide Vision button");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a keyboard-only Space press keeps the original button across a queued resize", async () => {
@@ -13298,7 +13338,7 @@ test("a keyboard-only Space press keeps the original button across a queued resi
   assert.ok(listVision, "the compact list shows Vision after the keyboard activation");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("Space during an uncommitted resize keeps the mounted system button", async () => {
@@ -13362,7 +13402,7 @@ test("Space during an uncommitted resize keeps the mounted system button", async
   assert.ok(listVision, "the compact list shows Vision after the uncommitted resize settles");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a settled Space press leaves the next breakpoint free to reveal the replacement button", async () => {
@@ -13439,7 +13479,7 @@ test("a settled Space press leaves the next breakpoint free to reveal the replac
   assert.ok(scroller.scrollTop > 0, "the later breakpoint reveals the replacement Vision button");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a queued breakpoint keeps the offset when the page moves after pointerup", async () => {
@@ -13504,7 +13544,7 @@ test("a queued breakpoint keeps the offset when the page moves after pointerup",
   assert.equal(document.activeElement, listVision, "the queued breakpoint moves the keyboard to the replacement Vision button");
   assert.equal(scroller.scrollTop, 80, "the queued breakpoint keeps the offset from after pointerup");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("Space held at pointerup keeps a later offset when the breakpoint settles", async () => {
@@ -13574,7 +13614,7 @@ test("Space held at pointerup keeps a later offset when the breakpoint settles",
   assert.equal(document.activeElement, listVision, "releasing Space moves the keyboard to the replacement Vision button");
   assert.equal(scroller.scrollTop, 80, "releasing Space keeps the offset from after pointerup");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a keyboard-only Space press reveals the replacement button after a scrolled pointer release", async () => {
@@ -13649,7 +13689,7 @@ test("a keyboard-only Space press reveals the replacement button after a scrolle
   assert.equal(document.activeElement, listVision, "releasing Space moves the keyboard to the replacement Vision button");
   assert.ok(scroller.scrollTop > 80, "releasing Space reveals the replacement Vision button");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a swipe whose finger lifts before scrollend lets a later Space release reveal the replacement", async () => {
@@ -13749,7 +13789,7 @@ test("a swipe whose finger lifts before scrollend lets a later Space release rev
   } finally {
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
     delete dom.window.SVGElement.prototype.getBoundingClientRect;
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -13850,7 +13890,7 @@ test("a cancelled touch retired after scrollend lets a later Space release revea
   } finally {
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
     delete dom.window.SVGElement.prototype.getBoundingClientRect;
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -13946,7 +13986,7 @@ test("Space held across a cancelled-touch fallback after scrollend reveals the r
   } finally {
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
     delete dom.window.SVGElement.prototype.getBoundingClientRect;
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -14040,7 +14080,7 @@ test("a Space release after scrollend and before the cancelled-contact fallback 
   } finally {
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
     delete dom.window.SVGElement.prototype.getBoundingClientRect;
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -14134,7 +14174,7 @@ test("a pointer cancel that settles during its takeover lets a later Space hold 
   } finally {
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
     delete dom.window.SVGElement.prototype.getBoundingClientRect;
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -14227,7 +14267,7 @@ test("Space held through the scroll fallback reveals the replacement when scroll
   } finally {
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
     delete dom.window.SVGElement.prototype.getBoundingClientRect;
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -14321,7 +14361,7 @@ test("Space pressed before scrollend reveals the replacement after the cancelled
   } finally {
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
     delete dom.window.SVGElement.prototype.getBoundingClientRect;
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -14404,7 +14444,7 @@ test("a scrolled pointer cancel with no later scroll lets a later Space release 
   } finally {
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
     delete dom.window.SVGElement.prototype.getBoundingClientRect;
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -14487,7 +14527,7 @@ test("Space held across a scrolled pointer cancel lets the later Space release r
   } finally {
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
     delete dom.window.SVGElement.prototype.getBoundingClientRect;
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -14563,7 +14603,7 @@ test("a focus reveal queued before a touch moves stays at the swipe offset when 
   } finally {
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
     delete dom.window.SVGElement.prototype.getBoundingClientRect;
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -14637,7 +14677,7 @@ test("a focus reveal queued before a cancelled touch stays at the swipe offset w
   } finally {
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
     delete dom.window.SVGElement.prototype.getBoundingClientRect;
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -14711,7 +14751,7 @@ test("a focus reveal queued after the pointer-release retry stays at the swipe o
   } finally {
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
     delete dom.window.SVGElement.prototype.getBoundingClientRect;
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -14781,7 +14821,7 @@ test("a focus queued during a press stays at the swipe offset when the pointer i
   } finally {
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
     delete dom.window.SVGElement.prototype.getBoundingClientRect;
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -14855,7 +14895,7 @@ test("a scrollport resize during a press stays at the swipe offset when the poin
   } finally {
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
     delete dom.window.SVGElement.prototype.getBoundingClientRect;
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -14993,7 +15033,7 @@ test("a moving swipe keeps the floating clearance until the touch settles and a 
   } finally {
     releaseListeners();
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -15093,7 +15133,7 @@ test("a tall focused row keeps the voice button docked through a Voice press and
     await act(async () => { root.unmount(); });
   } finally {
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -15165,7 +15205,7 @@ test("a wheel scroll keeps the queued dock while focus moves to a tall row and d
   } finally {
     releaseListeners();
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -15247,7 +15287,7 @@ test("a wheel scroll keeps the voice button floating when focus moves from a tal
   } finally {
     releaseListeners();
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -15307,7 +15347,7 @@ test("a clamped wheel overlapping a programmatic scrollend still reveals the foc
   } finally {
     releaseListeners();
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -15368,7 +15408,7 @@ test("a programmatic scroll after a claimed wheel keeps the queued reveal", asyn
   } finally {
     releaseListeners();
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -15430,7 +15470,7 @@ test("a programmatic scroll after a wheel that already moved keeps the wheel off
   } finally {
     releaseListeners();
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -15541,7 +15581,7 @@ test("a wheel offset restored before the scroll notification keeps the queued re
   } finally {
     releaseListeners();
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -15613,7 +15653,7 @@ test("a clamped wheel reveals the focused row when it settles and a moving wheel
   } finally {
     releaseListeners();
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -15682,7 +15722,7 @@ test("a cancelled touch during a wheel leaves a later programmatic scroll free o
   } finally {
     releaseListeners();
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -15751,7 +15791,7 @@ test("a cancelled touch during a wheel settles with scrollend and leaves a later
   } finally {
     releaseListeners();
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -15820,7 +15860,7 @@ test("a wheel idle keeps a live finger after a cancelled touch on the same wheel
   } finally {
     releaseListeners();
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -15898,7 +15938,7 @@ test("a page wheel that ends before the nested touch scroll lets a later program
   } finally {
     releaseListeners();
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -15976,7 +16016,7 @@ test("a page wheel that goes idle before the touch cancel lets a later programma
   } finally {
     releaseListeners();
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -16045,7 +16085,7 @@ test("a page wheel that goes idle before a touch cancel on that same page lets a
   } finally {
     releaseListeners();
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -16113,7 +16153,7 @@ test("a page wheel that goes idle before a touch cancel keeps the other finger o
   } finally {
     releaseListeners();
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -16184,7 +16224,7 @@ test("a page wheel that goes idle before pointercancel keeps the takeover until 
   } finally {
     releaseListeners();
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -16241,7 +16281,7 @@ test("a wheel scroll that crosses the docking line docks the voice button when t
   } finally {
     releaseListeners();
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -16309,7 +16349,7 @@ test("a child scrollend leaves the outer wheel hold active", async () => {
   } finally {
     releaseListeners();
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -16440,7 +16480,7 @@ test("a family strip keeps its own scroll hold while the page stays still", asyn
   } finally {
     releaseListeners();
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -16531,7 +16571,7 @@ test("removing a nested scroller before scrollend resumes the queued dock", asyn
   } finally {
     releaseListeners();
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -16614,7 +16654,7 @@ test("a pointer cancel without a touch settles the queued dock when the nested s
   } finally {
     releaseListeners();
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -16695,7 +16735,7 @@ test("a pointer cancel on a tracked family strip resumes the queued dock when th
   } finally {
     releaseListeners();
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -16796,7 +16836,7 @@ test("a removed family strip settles a cancelled contact and keeps a finger that
   } finally {
     releaseListeners();
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -16884,7 +16924,7 @@ test("removing a touched child keeps the parent scroll hold until that scroll en
   } finally {
     releaseListeners();
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -16977,7 +17017,7 @@ test("removing a touched child before the first scroll keeps the parent takeover
   } finally {
     releaseListeners();
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -17089,7 +17129,7 @@ test("a parent scroll after the pointer-cancel cutoff keeps the detached takeove
   } finally {
     releaseListeners();
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -17194,7 +17234,7 @@ test("a descendant scrollend leaves the detached parent takeover until the paren
   } finally {
     releaseListeners();
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -17289,7 +17329,7 @@ test("a parent wheel after a descendant scrollend docks when that wheel settles"
   } finally {
     releaseListeners();
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -17385,7 +17425,7 @@ test("a clamped parent wheel keeps the dock after both touch scrollends", async 
   } finally {
     releaseListeners();
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -17466,7 +17506,7 @@ test("a clamped parent wheel keeps a queued focus reveal at the descendant scrol
   } finally {
     releaseListeners();
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -17553,7 +17593,7 @@ test("repeated clamped parent wheels keep the dock through the descendant scroll
   } finally {
     releaseListeners();
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -17644,7 +17684,7 @@ test("a mounted descendant scrollend leaves the parent wheel hold until that whe
   } finally {
     releaseListeners();
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -17740,7 +17780,7 @@ test("a parent wheel before the descendant scrollend docks after both settle", a
   } finally {
     releaseListeners();
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -17839,7 +17879,7 @@ test("removing a touched child with its scroller keeps the parent takeover", asy
   } finally {
     releaseListeners();
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -17934,7 +17974,7 @@ test("a touch that finishes while Space is held lets the later Space release rev
   } finally {
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
     delete dom.window.SVGElement.prototype.getBoundingClientRect;
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -18010,7 +18050,7 @@ test("a wheel that finishes while Space is held lets the later Space release rev
   } finally {
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
     delete dom.window.SVGElement.prototype.getBoundingClientRect;
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -18091,7 +18131,7 @@ test("a wheel that moves after Space releases keeps the final offset", async () 
   } finally {
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
     delete dom.window.SVGElement.prototype.getBoundingClientRect;
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -18167,7 +18207,7 @@ test("Space after pointerup keeps the scrolled page when the breakpoint settles"
   assert.equal(scroller.scrollTop, 80, "releasing Space keeps the page where the scrolled pointer left it");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("Space that starts and ends before a scrolled release settles keeps the page", async () => {
@@ -18237,7 +18277,7 @@ test("Space that starts and ends before a scrolled release settles keeps the pag
   assert.equal(scroller.scrollTop, 80, "the deferred release keeps the page where the scrolled pointer left it");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("closing a system detail leaves the page still while another finger is down", async () => {
@@ -18297,7 +18337,7 @@ test("closing a system detail leaves the page still while another finger is down
   await act(async () => {
     root.unmount();
   });
-  dom.window.close();
+  dom.release();
 });
 
 test("closing a system detail leaves the page still while a finger is on the sheet", async () => {
@@ -18399,7 +18439,7 @@ test("closing a system detail leaves the page still while a finger is on the she
   await act(async () => {
     root.unmount();
   });
-  dom.window.close();
+  dom.release();
 });
 
 test("a right click or a drag off a label does not open that system", async () => {
@@ -18442,7 +18482,7 @@ test("a right click or a drag off a label does not open that system", async () =
   assert.deepEqual(opened, [], "dragging off the label cancels the press");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("opening a system detail under StrictMode leaves the page still", async () => {
@@ -18489,7 +18529,7 @@ test("opening a system detail under StrictMode leaves the page still", async () 
   assert.equal(scroller.scrollTop, 0, "opening the detail leaves the member page still");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("closing a report from the body-system sheet returns the keyboard to its button", async () => {
@@ -18553,7 +18593,7 @@ test("closing a report from the body-system sheet returns the keyboard to its bu
   assert.equal(document.activeElement, summary, "Escape returns to Read Summary");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("closing a report reveals its button when the visit log was shortened", async () => {
@@ -18657,7 +18697,7 @@ test("closing a report reveals its button when the visit log was shortened", asy
   assert.equal(document.activeElement, summary);
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("scrolling under a held label does not open it", async () => {
@@ -18707,7 +18747,7 @@ test("scrolling under a held label does not open it", async () => {
   assert.deepEqual(opened, [], "a scroll under the held pointer does not open the label");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a small scroll under a held pointer does not open the label when the click stays inside it", async () => {
@@ -18755,7 +18795,7 @@ test("a small scroll under a held pointer does not open the label when the click
   assert.deepEqual(opened, ["vision"], "the pointer click is swallowed and a keyboard click still opens the label");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("scrolling away and back under a held pointer does not open the label", async () => {
@@ -18805,7 +18845,7 @@ test("scrolling away and back under a held pointer does not open the label", asy
   assert.deepEqual(opened, [], "a scroll that returns to the start does not open the label");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a coalesced scroll notification still cancels a held label", async () => {
@@ -18889,7 +18929,7 @@ test("a coalesced scroll notification still cancels a held label", async () => {
   assert.deepEqual(opened, ["vision"], "a scroll notice that does not move the page still opens the label");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a touch press that moves its label opens the system once", async () => {
@@ -18942,7 +18982,7 @@ test("a touch press that moves its label opens the system once", async () => {
   assert.deepEqual(opened, ["vision"], "the captured touch click and the resize fallback count as one press");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a scroll that returns during a resize does not open the label", async () => {
@@ -19000,7 +19040,7 @@ test("a scroll that returns during a resize does not open the label", async () =
   assert.deepEqual(opened, [], "a scroll that returns while the map resizes does not open the label");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a scroll notice after a resize does not open the label", async () => {
@@ -19062,7 +19102,7 @@ test("a scroll notice after a resize does not open the label", async () => {
   assert.deepEqual(opened, ["vision"], "a keyboard click still opens the label");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a coalesced scroll before a resize does not open the label", async () => {
@@ -19119,7 +19159,7 @@ test("a coalesced scroll before a resize does not open the label", async () => {
   assert.deepEqual(opened, [], "a coalesced scroll that arrives before the resize does not open the label");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a resized press that scrolls away keeps the user's scroll", async () => {
@@ -19177,7 +19217,7 @@ test("a resized press that scrolls away keeps the user's scroll", async () => {
   assert.equal(scroller.scrollTop, 400, "a resize during the press does not pull the scrolled row back");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("the map crosses 400 pixels without ResizeObserver", async () => {
@@ -19212,7 +19252,7 @@ test("the map crosses 400 pixels without ResizeObserver", async () => {
   assert.ok(svg.querySelector('button[data-system-key="vision"]'), "growing past 400 restores the diagram label");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("scrolling during a press does not pull the newly focused row back", async () => {
@@ -19247,7 +19287,7 @@ test("scrolling during a press does not pull the newly focused row back", async 
   assert.equal(document.querySelector("[role='dialog']"), null);
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("keyboard focus docks the voice button without ResizeObserver", async () => {
@@ -19290,7 +19330,7 @@ test("keyboard focus docks the voice button without ResizeObserver", async () =>
   assert.equal(overlaps(row.getBoundingClientRect(), voice.getBoundingClientRect()), false, "the focused row is not hidden behind the mic");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a Voice press that leaves the button and returns stays closed", async () => {
@@ -19348,7 +19388,7 @@ test("a Voice press that leaves the button and returns stays closed", async () =
   });
   assert.deepEqual(opened, ["voice"], "a later tap that stays on Voice opens the assistant");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a daily tip waits until a home press finishes", async () => {
@@ -19389,7 +19429,7 @@ test("a daily tip waits until a home press finishes", async () => {
   assert.equal(document.querySelector("[aria-label=\"Today's Health Tip\"]"), null, "the tip does not replace the member the press opened");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a daily tip waits through a native swipe after the browser cancels the pointer", async () => {
@@ -19432,7 +19472,7 @@ test("a daily tip waits through a native swipe after the browser cancels the poi
   });
   assert.ok(document.querySelector("[aria-label=\"Today's Health Tip\"]"), "the tip opens once the swipe settles");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a daily tip stays closed during a wheel scroll and opens once scrolling settles", async () => {
@@ -19472,7 +19512,7 @@ test("a daily tip stays closed during a wheel scroll and opens once scrolling se
   });
   assert.ok(document.querySelector("[aria-label=\"Today's Health Tip\"]"), "the tip opens once the wheel scroll settles");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a daily tip stays closed while PageDown scrolls Home and opens after the key and the scroll settle", async () => {
@@ -19523,7 +19563,7 @@ test("a daily tip stays closed while PageDown scrolls Home and opens after the k
   });
   assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the tip opens once PageDown is released and the scroll settles");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a PageDown whose scroll starts after the key lifts keeps the daily tip closed until that scroll settles", async () => {
@@ -19571,7 +19611,7 @@ test("a PageDown whose scroll starts after the key lifts keeps the daily tip clo
   });
   assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the tip opens once the scroll that started after PageDown lifts has settled");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("dismissing the daily tip leaves Home at the settled offset when the opener is off screen", async () => {
@@ -19623,7 +19663,7 @@ test("dismissing the daily tip leaves Home at the settled offset when the opener
   assert.equal(document.activeElement === homeControl, false, "dismissing the tip leaves the off-screen Home control unfocused");
   dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a touch that outlasts a PageDown settle opens the daily tip when the finger lifts without scrolling", async () => {
@@ -19677,7 +19717,7 @@ test("a touch that outlasts a PageDown settle opens the daily tip when the finge
   });
   assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the tip opens once that settle ends after the finger lifts");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a touch that lifts during a PageDown settle keeps the daily tip closed until that settle ends", async () => {
@@ -19725,7 +19765,7 @@ test("a touch that lifts during a PageDown settle keeps the daily tip closed unt
   });
   assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the tip opens once the PageDown settle ends");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a wheel that settles between PageDown keyup and the first scroll keeps the daily tip closed", async () => {
@@ -19777,7 +19817,7 @@ test("a wheel that settles between PageDown keyup and the first scroll keeps the
   });
   assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the tip opens once the PageDown scroll that follows the wheel has settled");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a wheel still settling at the PageDown deadline keeps the daily tip closed until the next scroll starts", async () => {
@@ -19837,7 +19877,7 @@ test("a wheel still settling at the PageDown deadline keeps the daily tip closed
   });
   assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the tip opens once the scroll that follows the wheel has settled");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a clamped wheel during PageDown keeps the daily tip closed until that wheel settles after the keyboard scrollend", async () => {
@@ -19887,7 +19927,7 @@ test("a clamped wheel during PageDown keeps the daily tip closed until that whee
   assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the tip opens once the clamped wheel settles");
   assert.equal(scroller.scrollTop, settled + 40, "the settled wheel leaves Home at the PageDown offset");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("Shift+Space on the Home scroll region keeps the daily tip closed until the key and the scroll settle", async () => {
@@ -19938,7 +19978,7 @@ test("Shift+Space on the Home scroll region keeps the daily tip closed until the
   });
   assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the tip opens once Shift+Space is released and the scroll settles");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("dismissing the daily tip returns focus to the Home scroll region and keeps its offset", async () => {
@@ -19987,7 +20027,7 @@ test("dismissing the daily tip returns focus to the Home scroll region and keeps
   assert.equal(scroller.scrollTop, settled, "dismissing the tip leaves the Home scroll region at its offset");
   dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("dismissing the daily tip returns focus to the Home scroll region when the page body had focus", async () => {
@@ -20027,7 +20067,7 @@ test("dismissing the daily tip returns focus to the Home scroll region when the 
   assert.equal(document.activeElement === scroller, true, "dismissing the tip returns focus to the Home scroll region");
   assert.equal(scroller.scrollTop, settled, "dismissing the tip leaves the Home scroll region at its offset");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("dismissing the daily tip moves focus off a horizontally clipped family control and keeps the settled scroll", async () => {
@@ -20082,7 +20122,7 @@ test("dismissing the daily tip moves focus off a horizontally clipped family con
   assert.equal(scroller.scrollLeft, settledLeft, "dismissing the tip leaves the horizontal offset");
   dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("dismissing the daily tip rechecks a family control that becomes clipped while the tip is open", async () => {
@@ -20141,7 +20181,7 @@ test("dismissing the daily tip rechecks a family control that becomes clipped wh
   assert.equal(scroller.scrollLeft, settledLeft, "dismissing the tip leaves the horizontal offset");
   dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("dismissing the daily tip keeps a vertically clipped Home control from moving the scroll", async () => {
@@ -20194,7 +20234,7 @@ test("dismissing the daily tip keeps a vertically clipped Home control from movi
   assert.equal(scroller.scrollTop, settled, "dismissing the tip leaves the Home offset");
   dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("dismissing the daily tip keeps a Home control on the clearance boundary from nudging the scroll", async () => {
@@ -20247,7 +20287,7 @@ test("dismissing the daily tip keeps a Home control on the clearance boundary fr
   assert.equal(scroller.scrollTop, settled, "dismissing the tip leaves the Home offset");
   dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("closing a report preview keeps the opener that sits in the padded part of the scrollport", async () => {
@@ -20307,7 +20347,7 @@ test("closing a report preview keeps the opener that sits in the padded part of 
   assert.equal(scroller.scrollTop >= settled, true, "closing the preview keeps the settled offset or reveals that same View control");
   dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("closing a report preview keeps the opener that sits under the floating Voice button", async () => {
@@ -20361,7 +20401,7 @@ test("closing a report preview keeps the opener that sits under the floating Voi
   assert.equal(document.activeElement === opener, true, "closing the preview keeps the View control under the floating Voice button");
   dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("closing a body-system sheet keeps the opener when the system button query misses", async () => {
@@ -20406,7 +20446,7 @@ test("closing a body-system sheet keeps the opener when the system button query 
   assert.equal(!!document.querySelector("[role='dialog']"), false, "Escape closes the body-system sheet");
   assert.equal(document.activeElement === cardio, true, "closing the sheet keeps the connected Cardio opener");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("tabbing to a tall Home scroll region leaves the Voice button floating", async () => {
@@ -20446,7 +20486,7 @@ test("tabbing to a tall Home scroll region leaves the Voice button floating", as
   assert.equal(document.activeElement === scroller, true, "the tall scroll region has focus");
   assert.equal(voice.getAttribute("data-voice-docked"), "false", "Voice stays floating when the scroll region has focus");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a wheel that ends during a touch leaves a later programmatic scroll free of a wheel hold", async () => {
@@ -20496,7 +20536,7 @@ test("a wheel that ends during a touch leaves a later programmatic scroll free o
   });
   assert.ok(document.querySelector("[aria-label=\"Today's Health Tip\"]"), "a programmatic scroll after the finger lifts stays free of a wheel hold");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a moving wheel drops a deferred opener reveal and a clamped wheel keeps it", async () => {
@@ -20614,7 +20654,7 @@ test("a moving wheel drops a deferred opener reveal and a clamped wheel keeps it
   } finally {
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
     delete dom.window.SVGElement.prototype.getBoundingClientRect;
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -20692,7 +20732,7 @@ test("a clamped wheel that times out during a touch keeps the following swipe of
   } finally {
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
     delete dom.window.SVGElement.prototype.getBoundingClientRect;
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -20747,7 +20787,7 @@ test("a daily tip stays closed through a paused native swipe and opens once the 
   });
   assert.ok(document.querySelector("[aria-label=\"Today's Health Tip\"]"), "the tip opens once the finger lifts and the swipe settles");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a daily tip stays closed when a second finger lifts during a swipe whose touch id differs from the pointer id", async () => {
@@ -20801,7 +20841,7 @@ test("a daily tip stays closed when a second finger lifts during a swipe whose t
   });
   assert.ok(document.querySelector("[aria-label=\"Today's Health Tip\"]"), "the tip opens once the swipe finger lifts");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a daily tip stays closed when touchcancel follows pointercancel during a native swipe", async () => {
@@ -20849,7 +20889,7 @@ test("a daily tip stays closed when touchcancel follows pointercancel during a n
   });
   assert.ok(document.querySelector("[aria-label=\"Today's Health Tip\"]"), "the tip opens once the finger is up");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a daily tip opens after a cancelled touch that never scrolls", async () => {
@@ -20890,7 +20930,7 @@ test("a daily tip opens after a cancelled touch that never scrolls", async () =>
   });
   assert.ok(document.querySelector("[aria-label=\"Today's Health Tip\"]"), "the tip opens after a cancelled touch that produces no scroll");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a daily tip stays closed when a cancelled finger times out and another finger is still down", async () => {
@@ -20937,7 +20977,7 @@ test("a daily tip stays closed when a cancelled finger times out and another fin
   });
   assert.ok(document.querySelector("[aria-label=\"Today's Health Tip\"]"), "the tip opens once the remaining finger lifts");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a daily tip opens after a cancelled swipe when scrollend is unavailable", async () => {
@@ -20980,7 +21020,7 @@ test("a daily tip opens after a cancelled swipe when scrollend is unavailable", 
   });
   assert.ok(document.querySelector("[aria-label=\"Today's Health Tip\"]"), "the tip opens after the scroll fallback retires the cancelled touch");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a daily tip stays closed when a second finger remains after a cancelled swipe and scrollend is unavailable", async () => {
@@ -21029,7 +21069,7 @@ test("a daily tip stays closed when a second finger remains after a cancelled sw
   });
   assert.ok(document.querySelector("[aria-label=\"Today's Health Tip\"]"), "the tip opens once the remaining finger lifts");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a daily tip stays closed past the contact fallback while a second finger is still down", async () => {
@@ -21082,7 +21122,7 @@ test("a daily tip stays closed past the contact fallback while a second finger i
   });
   assert.ok(document.querySelector("[aria-label=\"Today's Health Tip\"]"), "the tip opens once the remaining finger lifts");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a daily tip opens after a cancelled swipe reaches scrollend", async () => {
@@ -21129,7 +21169,7 @@ test("a daily tip opens after a cancelled swipe reaches scrollend", async () => 
   });
   assert.ok(document.querySelector("[aria-label=\"Today's Health Tip\"]"), "the tip opens once the contact fallback retires the cancelled touch");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a daily tip stays closed when scrollend retires a cancelled finger and another finger is still down", async () => {
@@ -21178,7 +21218,7 @@ test("a daily tip stays closed when scrollend retires a cancelled finger and ano
   });
   assert.ok(document.querySelector("[aria-label=\"Today's Health Tip\"]"), "the tip opens once the remaining finger lifts");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a daily tip opens after Voice closes while a touch is still down", async () => {
@@ -21221,7 +21261,7 @@ test("a daily tip opens after Voice closes while a touch is still down", async (
   });
   assert.ok(document.querySelector("[aria-label=\"Today's Health Tip\"]"), "the tip opens after the dialog touch is retired");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a daily tip stays closed when a dialog closes while a finger remains on the page", async () => {
@@ -21277,7 +21317,7 @@ test("a daily tip stays closed when a dialog closes while a finger remains on th
   });
   assert.ok(document.querySelector("[aria-label=\"Today's Health Tip\"]"), "the tip opens once the page finger lifts");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a daily tip opens when a cancelled touch moves onto a dialog that then closes", async () => {
@@ -21331,7 +21371,7 @@ test("a daily tip opens when a cancelled touch moves onto a dialog that then clo
   });
   assert.ok(document.querySelector("[aria-label=\"Today's Health Tip\"]"), "the tip opens once the dialog that received the reused touch closes");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a daily tip opens after a cancelled swipe settles and the touch watch stops", async () => {
@@ -21396,7 +21436,7 @@ test("a daily tip opens after a cancelled swipe settles and the touch watch stop
   });
   assert.equal(observations, seen, "a later page change leaves the retired touch watch idle");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a daily tip stays closed when a new touch reuses a cancelled id before the fallback", async () => {
@@ -21446,7 +21486,7 @@ test("a daily tip stays closed when a new touch reuses a cancelled id before the
   });
   assert.ok(document.querySelector("[aria-label=\"Today's Health Tip\"]"), "the tip opens once the reused touch lifts");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a daily tip opens after a touchend whose remaining touch list is empty", async () => {
@@ -21492,7 +21532,7 @@ test("a daily tip opens after a touchend whose remaining touch list is empty", a
   });
   assert.ok(document.querySelector("[aria-label=\"Today's Health Tip\"]"), "the tip opens when the remaining touch list is empty");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a daily tip opens after a touch pointercancel and scrollend when the browser has no touch events", async () => {
@@ -21527,7 +21567,7 @@ test("a daily tip opens after a touch pointercancel and scrollend when the brows
   });
   assert.ok(document.querySelector("[aria-label=\"Today's Health Tip\"]"), "the tip opens once the pointer-only swipe settles");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a daily tip waits until a More or Voice press finishes", async () => {
@@ -21565,7 +21605,7 @@ test("a daily tip waits until a More or Voice press finishes", async () => {
   assert.equal(document.querySelector("[aria-label=\"Today's Health Tip\"]"), null, "the tip does not replace More");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 
   const voiceDom = installDom();
   voiceDom.window.ResizeObserver = class {
@@ -21660,7 +21700,7 @@ test("a daily tip waits while a Voice release awaits its click", async () => {
   assert.ok(document.querySelector("[role='dialog'][aria-label='Voice assistant']"), "the delayed Voice click opens the assistant");
   assert.equal(document.querySelector("[aria-label=\"Today's Health Tip\"]"), null, "the tip stays closed after the Voice click");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a daily tip waits for a footer press when ResizeObserver is missing", async () => {
@@ -21691,7 +21731,7 @@ test("a daily tip waits for a footer press when ResizeObserver is missing", asyn
   assert.ok(moreHeading, "the More press opens More without ResizeObserver");
   assert.equal(document.querySelector("[aria-label=\"Today's Health Tip\"]"), null, "the tip does not replace More");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a daily tip waits while Space is held on a footer button", async () => {
@@ -21730,7 +21770,7 @@ test("a daily tip waits while Space is held on a footer button", async () => {
   assert.equal(document.querySelector("[aria-label=\"Today's Health Tip\"]"), null, "the tip does not replace More");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a daily tip waits while a task name or date is being entered", async () => {
@@ -21786,7 +21826,7 @@ test("a daily tip waits while a task name or date is being entered", async () =>
   assert.ok(document.querySelector("[aria-label=\"Today's Health Tip\"]"), "the tip opens after focus leaves the task fields");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("the body map stays operable without ResizeObserver", async () => {
@@ -21807,7 +21847,7 @@ test("the body map stays operable without ResizeObserver", async () => {
   assert.deepEqual(opened, ["vision"]);
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a Space press on Got it stays open until the key releases on the button", async () => {
@@ -21845,7 +21885,7 @@ test("a Space press on Got it stays open until the key releases on the button", 
   assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "activating Got it dismisses the tip");
   assert.equal(!!scroller.contains(document.activeElement) || document.activeElement === scroller, true, "activating Got it returns focus to Home");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("ending a gesture keeps a scrollport's own scroll offset", async () => {
@@ -21878,7 +21918,7 @@ test("ending a gesture keeps a scrollport's own scroll offset", async () => {
   await act(async () => { root.unmount(); });
   const restored = Object.getOwnPropertyDescriptor(scroller, "scrollTop");
   assert.equal(!!restored && restored.get === own.get && scroller.scrollTop === 175, true, "ending the gesture keeps the saved scroll offset");
-  dom.window.close();
+  dom.release();
 });
 
 test("a wheel inside the modeless tip reveals the focused Home control", async () => {
@@ -21965,7 +22005,7 @@ test("a wheel inside the modeless tip reveals the focused Home control", async (
   assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the modeless tip stays open");
   await act(async () => { root.unmount(); });
   dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
-  dom.window.close();
+  dom.release();
 });
 
 test("a resumed scrollbar returns tip focus to Home and leaves the page still", async () => {
@@ -22020,7 +22060,7 @@ test("a resumed scrollbar returns tip focus to Home and leaves the page still", 
   assert.equal(document.activeElement === scroller || scroller.contains(document.activeElement), true, "the resumed scrollbar returns focus to Home");
   assert.equal(storedTop === 180, true, "the resumed scrollbar leaves the page still");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a modeless tip card stays out of the Home scrollbar gutter", async () => {
@@ -22062,7 +22102,7 @@ test("a modeless tip card stays out of the Home scrollbar gutter", async () => {
   const card = document.querySelector("[aria-label=\"Today's Health Tip\"] .nh-modal-card");
   assert.equal(!!card && card.style.pointerEvents === "auto" && card.style.clipPath === "inset(0px 15px 0px 0px)", true, "the modeless tip card leaves the scrollbar gutter");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a still press on the Home scrollbar keeps the modeless tip closed", async () => {
@@ -22121,7 +22161,7 @@ test("a still press on the Home scrollbar keeps the modeless tip closed", async 
   });
   assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "releasing the gutter lets the modeless tip open");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a held mouse leaves the modeless tip closed until the thumb is released", async () => {
@@ -22167,7 +22207,7 @@ test("a held mouse leaves the modeless tip closed until the thumb is released", 
   const dialog = document.querySelector("[aria-label=\"Today's Health Tip\"]");
   assert.equal(!!dialog && dialog.getAttribute("aria-modal") !== "true", true, "releasing the thumb opens the modeless tip");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 test("a gutter press keeps the daily tip closed through scrollend until the pointer releases", async () => {
@@ -22232,7 +22272,7 @@ test("a gutter press keeps the daily tip closed through scrollend until the poin
   });
   assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "cancelling the gutter pointer lets the daily tip open");
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  dom.release();
 });
 
 function listenForTrustedScrollbarScroll(dom) {
@@ -22307,7 +22347,7 @@ test("a mouse button held through scrollend keeps the daily tip closed until the
     assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "releasing the mouse button after the scroll settles lets the daily tip open");
   } finally {
     await act(async () => { root.unmount(); });
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -22331,7 +22371,7 @@ test("a mouse button released before scrollend keeps the daily tip closed until 
     assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "scrollend after the mouse button releases lets the daily tip open");
   } finally {
     await act(async () => { root.unmount(); });
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -22358,7 +22398,7 @@ test("a resumed scrollbar drag keeps the daily tip closed until the latest movem
     assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "scrollend for the resumed movement lets the daily tip open");
   } finally {
     await act(async () => { root.unmount(); });
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -22386,7 +22426,7 @@ test("a still gutter mousedown keeps the daily tip closed until the thumb is rel
     assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "releasing the still thumb lets the daily tip open");
   } finally {
     await act(async () => { root.unmount(); });
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -22411,7 +22451,7 @@ test("a trusted scrollbar scroll after scrollend closes the open daily tip until
     assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "scrollend after the renewed thumb movement lets the daily tip open");
   } finally {
     await act(async () => { root.unmount(); });
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -22436,7 +22476,7 @@ test("a multi-update wheel gesture keeps the modeless daily tip open", async () 
     assert.equal(!!during && during.getAttribute("aria-modal") !== "true", true, "later updates from the same wheel leave the modeless daily tip open");
   } finally {
     await act(async () => { root.unmount(); });
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -22464,7 +22504,7 @@ test("a fresh wheel on the final pixel of Home leaves the modeless daily tip ope
     assert.equal(!!during && during.getAttribute("aria-modal") !== "true", true, "the final-pixel wheel leaves the modeless daily tip open");
   } finally {
     await act(async () => { root.unmount(); });
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -22499,7 +22539,7 @@ test("a fresh wheel from a fractional offset to the bottom leaves the modeless d
     assert.equal(!!during && during.getAttribute("aria-modal") !== "true", true, "the fractional wheel leaves the modeless daily tip open");
   } finally {
     await act(async () => { root.unmount(); });
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -22533,7 +22573,7 @@ test("a fresh wheel down a one-pixel range leaves the modeless daily tip open", 
     assert.equal(!!during && during.getAttribute("aria-modal") !== "true", true, "a downward wheel on a one-pixel range leaves the modeless daily tip open");
   } finally {
     await act(async () => { root.unmount(); });
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -22567,7 +22607,7 @@ test("a fresh wheel up a one-pixel range leaves the modeless daily tip open", as
     assert.equal(!!during && during.getAttribute("aria-modal") !== "true", true, "an upward wheel on a one-pixel range leaves the modeless daily tip open");
   } finally {
     await act(async () => { root.unmount(); });
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -22603,7 +22643,7 @@ test("a thumb scroll after a claimed wheel scroll closes the modeless daily tip"
     assert.equal(!!returned && returned.getAttribute("aria-modal") !== "true", true, "the gutter press after the claimed wheel scroll returns the modeless daily tip when the thumb releases");
   } finally {
     await act(async () => { root.unmount(); });
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -22639,7 +22679,7 @@ test("a thumb returning to a revealed offset keeps the daily tip closed", async 
     assert.equal(scroller.scrollTop === 180, true, "the thumb returns Home to the revealed offset");
   } finally {
     await act(async () => { root.unmount(); });
-    dom.window.close();
+    dom.release();
   }
 });
 
@@ -22659,7 +22699,64 @@ test("a blur clears a held mouse button so the next scrollbar drag opens the dai
     assert.equal(!!dialog && dialog.getAttribute("aria-modal") !== "true", true, "the next scrollbar drag opens the modeless tip with the abandoned button cleared");
   } finally {
     await act(async () => { root.unmount(); });
-    dom.window.close();
+    dom.release();
+  }
+});
+
+test("a blur retires a touch that never ends and the next wheel opens the daily tip", async () => {
+  const dom = installDom();
+  const { root, scroller } = await openHomeForScrollbarTip(dom);
+  const touch = new dom.window.Event("touchstart", { bubbles: true, cancelable: true });
+  Object.defineProperty(touch, "changedTouches", { value: [{ identifier: 3, target: scroller }] });
+  Object.defineProperty(touch, "touches", { value: [{ identifier: 3, target: scroller }] });
+  try {
+    scroller.dispatchEvent(touch);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 700));
+    });
+    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the abandoned touch keeps the daily tip closed");
+    await act(async () => {
+      dom.window.dispatchEvent(new dom.window.Event("blur"));
+      scroller.dispatchEvent(new dom.window.WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 40 }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the wheel after that touch keeps the daily tip closed");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    });
+    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the daily tip opens once that wheel settles");
+  } finally {
+    await act(async () => { root.unmount(); });
+    dom.release();
+  }
+});
+
+test("hiding the page retires a touch that never ends and the next wheel opens the daily tip", async () => {
+  const dom = installDom();
+  const { root, scroller } = await openHomeForScrollbarTip(dom);
+  const touch = new dom.window.Event("touchstart", { bubbles: true, cancelable: true });
+  Object.defineProperty(touch, "changedTouches", { value: [{ identifier: 5, target: scroller }] });
+  Object.defineProperty(touch, "touches", { value: [{ identifier: 5, target: scroller }] });
+  try {
+    scroller.dispatchEvent(touch);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 700));
+    });
+    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the abandoned touch keeps the daily tip closed");
+    await act(async () => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+      document.dispatchEvent(new dom.window.Event("visibilitychange"));
+      scroller.dispatchEvent(new dom.window.WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 40 }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the wheel after the hidden page keeps the daily tip closed");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    });
+    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the daily tip opens once that wheel settles");
+  } finally {
+    await act(async () => { root.unmount(); });
+    dom.release();
   }
 });
 
@@ -22680,6 +22777,6 @@ test("hiding the page clears a held mouse button so the next scrollbar drag open
     assert.equal(!!dialog && dialog.getAttribute("aria-modal") !== "true", true, "the next scrollbar drag opens the modeless tip after the hidden page clears the abandoned button");
   } finally {
     await act(async () => { root.unmount(); });
-    dom.window.close();
+    dom.release();
   }
 });
