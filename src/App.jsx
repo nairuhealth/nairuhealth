@@ -518,12 +518,18 @@ function scrollbarBand(scroller, event) {
   const x = event.clientX;
   const y = event.clientY;
   if (y < box.top - 1 || y > box.bottom + 1) return false;
-  if (gutter < 1) {
-    if (scroller.scrollHeight <= scroller.clientHeight + 1) return false;
-    const band = 16;
-    return (x >= box.right - band - 1 && x <= box.right + 1) || (x >= box.left - 1 && x <= box.left + band + 1);
-  }
-  return (x >= box.right - gutter - 1 && x <= box.right + 1) || (x >= box.left - 1 && x <= box.left + gutter + 1);
+  const rtl = getComputedStyle(scroller).direction === "rtl";
+  const band = gutter < 1 ? 16 : gutter;
+  if (gutter < 1 && scroller.scrollHeight <= scroller.clientHeight + 1) return false;
+  return rtl
+    ? x >= box.left - 1 && x <= box.left + band + 1
+    : x >= box.right - band - 1 && x <= box.right + 1;
+}
+
+function dailyTipBackdrop(element) {
+  if (!(element instanceof HTMLElement)) return false;
+  const dialog = element.closest("[aria-label=\"Today's Health Tip\"]");
+  return dialog instanceof HTMLElement && element === dialog.firstElementChild;
 }
 
 function scrollbarScrollerAt(event) {
@@ -534,7 +540,7 @@ function scrollbarScrollerAt(event) {
     const gutter = direct.offsetWidth - direct.clientWidth;
     if (gutter >= 1 || event.pointerType === "mouse" || event.pointerType === "pen") return direct;
   }
-  if (!element.closest("#nh-modal-root, [role='dialog']")) return null;
+  if (!dailyTipBackdrop(element)) return null;
   if (event.pointerType && event.pointerType !== "mouse" && event.pointerType !== "pen") return null;
   const scrollers = document.querySelectorAll("[data-app-scroll]");
   for (const scroller of scrollers) {
@@ -588,8 +594,7 @@ function armScrollbarIdle() {
   if (scrollbarTimer) clearTimeout(scrollbarTimer);
   scrollbarTimer = 0;
   if (scrollbarPointerHeld()) return;
-  if (scrollbarBrowserOwned) return;
-  if (scrollbarAwaitingScrollEnd && scrollEndSupported()) return;
+  if (scrollEndSupported() && (scrollbarBrowserOwned || scrollbarAwaitingScrollEnd)) return;
   scrollbarTimer = setTimeout(releaseScrollbarHold, 120);
 }
 
@@ -602,7 +607,7 @@ function noteScrollbarPointerDown(event) {
   if (scroller instanceof HTMLElement) {
     scrollbarGutterPointers.add(event.pointerId);
     holdScrollbarSurface(scroller, true);
-    if (eventElement(event)?.closest("#nh-modal-root, [role='dialog']")) {
+    if (dailyTipBackdrop(eventElement(event))) {
       event.preventDefault();
       event.stopPropagation();
     }
@@ -616,7 +621,7 @@ function noteScrollbarPointerDown(event) {
 function noteScrollbarClick(event) {
   if (!scrollbarGutterHeld()) return;
   const element = eventElement(event);
-  if (!element?.closest("#nh-modal-root, [role='dialog']")) return;
+  if (!dailyTipBackdrop(element)) return;
   const scrollers = document.querySelectorAll("[data-app-scroll]");
   for (const scroller of scrollers) {
     if (!scrollbarBand(scroller, event)) continue;

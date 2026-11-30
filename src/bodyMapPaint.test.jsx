@@ -8651,13 +8651,35 @@ test("a press on the overlay thumb through the daily tip closes it and lets it r
   assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the daily tip returns after the covered thumb is released");
   const returned = document.querySelector("[aria-label=\"Today's Health Tip\"]");
   const returnedBackdrop = returned.firstElementChild;
+  const card = returnedBackdrop.firstElementChild;
+  assert.ok(card, "the daily tip has a card");
   await act(async () => {
-    returnedBackdrop.dispatchEvent(new dom.window.MouseEvent("click", {
-      bubbles: true, cancelable: true, clientX: 200, clientY: 400,
+    card.dispatchEvent(new dom.window.PointerEvent("pointerdown", {
+      bubbles: true, button: 0, buttons: 1, pointerId: 24, pointerType: "mouse", clientX: 392, clientY: 200,
     }));
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
-  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "a press on the tip backdrop closes the daily tip");
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "a press on the tip card stays on the card");
+  document.dispatchEvent(new dom.window.PointerEvent("pointerup", {
+    bubbles: true, button: 0, buttons: 0, pointerId: 24, pointerType: "mouse", clientX: 392, clientY: 200,
+  }));
+  await act(async () => {
+    returnedBackdrop.dispatchEvent(new dom.window.PointerEvent("pointerdown", {
+      bubbles: true, button: 0, buttons: 1, pointerId: 25, pointerType: "mouse", clientX: 8, clientY: 200,
+    }));
+    returnedBackdrop.dispatchEvent(new dom.window.MouseEvent("click", {
+      bubbles: true, cancelable: true, clientX: 8, clientY: 200,
+    }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "a press on the left edge of the tip backdrop closes the daily tip");
+  await act(async () => {
+    document.dispatchEvent(new dom.window.PointerEvent("pointerup", {
+      bubbles: true, button: 0, buttons: 0, pointerId: 25, pointerType: "mouse", clientX: 8, clientY: 200,
+    }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the left-edge backdrop press keeps the daily tip closed");
   await act(async () => { root.unmount(); });
   dom.window.close();
 });

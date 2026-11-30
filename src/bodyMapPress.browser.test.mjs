@@ -1158,7 +1158,7 @@ try {
   }
 });
 
-test("a browser-owned Home scrollbar drag keeps the daily tip closed without a page pointer or a wheel", { skip: chromeBin ? false : "optional real-browser check; set CHROME_PATH or install Chrome and run npm run test:browser" }, async () => {
+test("a browser-owned Home scrollbar drag keeps the daily tip closed while it moves and opens it when scrolling stops", { skip: chromeBin ? false : "optional real-browser check; set CHROME_PATH or install Chrome and run npm run test:browser" }, async () => {
   const dir = mkdtempSync(join(tmpdir(), "scrollbar-owned-"));
   let server = null;
   let chrome = null;
@@ -1335,14 +1335,11 @@ try {
     assert.equal(dragged.pointers, 0, "the scrollbar press stays with the browser");
     assert.equal(dragged.wheels, 0, "the drag arrives with no wheel");
     assert.ok(dragged.top > before, "the browser-owned thumb moves Home");
-    await new Promise((resolve) => setTimeout(resolve, 700));
-    const duringHold = await evaluate(`({ open: !!document.querySelector("[aria-label=\\"Today's Health Tip\\"]"), wheels: window.__wheels, pointers: window.__documentPointers })`);
-    assert.equal(duringHold.wheels, 0, "the pause stays free of wheel input");
-    assert.equal(duringHold.pointers, 0, "the pause stays free of a page pointer");
-    assert.equal(duringHold.open, false, "the daily tip stays closed while the browser-owned thumb is held");
-    await c("Input.dispatchMouseEvent", { type: "mouseReleased", x: thumb.x, y: releaseY, button: "left", buttons: 0, clickCount: 1 });
-    const opened = await waitFor(async () => evaluate(`document.querySelector("[aria-label=\\"Today's Health Tip\\"]") ? "open" : null`), "daily tip after the browser-owned thumb is released");
+    const whileMoving = await evaluate(`!!document.querySelector("[aria-label=\\"Today's Health Tip\\"]")`);
+    assert.equal(whileMoving, false, "the daily tip stays closed while the browser-owned thumb is moving");
+    const opened = await waitFor(async () => evaluate(`document.querySelector("[aria-label=\\"Today's Health Tip\\"]") ? "open" : null`), "daily tip after the browser-owned scroll settles");
     assert.equal(opened, "open");
+    await c("Input.dispatchMouseEvent", { type: "mouseReleased", x: thumb.x, y: releaseY, button: "left", buttons: 0, clickCount: 1 });
   } finally {
     if (ws && ws.readyState !== WebSocket.CLOSED) ws.close();
     await stopChrome(chrome);
