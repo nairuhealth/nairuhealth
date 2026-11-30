@@ -1783,6 +1783,80 @@ test("a pointer cancel keeps a deferred opener reveal until the swipe settles", 
   }
 });
 
+test("a page wheel that settles after pointercancel keeps the swipe offset when focus returns", async () => {
+  const dom = installDom();
+  const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: 0, top: 0, left: 0, right: 320, bottom: 300, width: 320, height: 300, toJSON() { return this; },
+  });
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.hasAttribute("data-app-scroll")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: 300, width: 320, height: 300, toJSON() { return this; } };
+    }
+    if (this.tagName === "BUTTON" && this.getAttribute("data-system-key") && !this.closest("svg")) {
+      return { x: 20, y: 500, top: 500, left: 20, right: 200, bottom: 540, width: 180, height: 40, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  const at = (type) => new dom.window.PointerEvent(type, { bubbles: true, button: 0, pointerId: 4, isPrimary: true, pointerType: "touch" });
+  const click = (el) => el.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  const touch = (type, touches, changed = touches) => {
+    const event = new dom.window.Event(type, { bubbles: true });
+    Object.defineProperty(event, "touches", { value: touches });
+    Object.defineProperty(event, "changedTouches", { value: changed });
+    return event;
+  };
+  try {
+    await act(async () => { root.render(<App />); });
+    const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+    await act(async () => { click(start); });
+    const appa = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Appa"));
+    await act(async () => { click(appa); });
+    const scroller = document.querySelector("[data-app-scroll]");
+    const vision = [...document.querySelectorAll("button")].find((button) => button.getAttribute("data-system-key") === "vision" && !button.closest("svg"));
+    assert.ok(vision, "Vision is on the member page");
+    await act(async () => {
+      vision.focus();
+      click(vision);
+    });
+    assert.ok(document.querySelector("[role='dialog']"), "the system detail opens");
+    scroller.scrollTop = 0;
+    await act(async () => {
+      scroller.dispatchEvent(at("pointerdown"));
+      scroller.dispatchEvent(new dom.window.WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 40 }));
+      scroller.scrollTop = 80;
+      scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+      scroller.dispatchEvent(touch("touchstart", [{ identifier: 4 }]));
+      await new Promise((resolve) => setTimeout(resolve, 70));
+      scroller.dispatchEvent(at("pointercancel"));
+      scroller.dispatchEvent(touch("touchcancel", [], [{ identifier: 4 }]));
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      document.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    assert.equal(document.querySelector("[role='dialog']"), null, "Escape closes the detail after the wheel settles");
+    assert.equal(scroller.scrollTop, 80, "the swipe offset stays while the pointercancel takeover is still pending");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 150));
+    });
+    assert.equal(document.activeElement, vision, "focus returns to the opener");
+    assert.equal(scroller.scrollTop, 80, "focus returns at the swipe offset");
+    await act(async () => { root.unmount(); });
+  } finally {
+    dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
+    delete dom.window.SVGElement.prototype.getBoundingClientRect;
+    dom.window.close();
+  }
+});
+
 test("a label press and a connector press share the scroll tracker", async () => {
   const dom = installDom();
   dom.window.SVGElement.prototype.getBoundingClientRect = () => ({

@@ -516,7 +516,7 @@ function releaseGestureTrackingIfIdle() {
 
 function sealOffsetFromCancelledContacts() {
   if (cancelledTouchContacts.size === 0) return;
-  if (keyboardActivationHeld() || scrollerPresses.size > 0 || wheelScrollActive || nativeScrollers.size > 0) return;
+  if (keyboardActivationHeld() || scrollerPresses.size > 0 || wheelScrollActive || nativeScrollers.size > 0 || scrollTakeovers > 0) return;
   for (const id of nativeTouchContacts) {
     if (!cancelledTouchContacts.has(id)) return;
   }
