@@ -491,6 +491,7 @@ let scrollbarSurface = null;
 let scrollbarTimer = 0;
 let scrollbarCandidate = null;
 let scrollbarCandidateTimer = 0;
+let scrollbarAwaitingScrollEnd = false;
 const scrollbarPointers = new Set();
 
 function scrollbarHeld() {
@@ -508,6 +509,7 @@ function clearScrollbarHold() {
   scrollbarCandidateTimer = 0;
   scrollbarSurface = null;
   scrollbarCandidate = null;
+  scrollbarAwaitingScrollEnd = false;
 }
 
 function releaseScrollbarHold() {
@@ -521,6 +523,7 @@ function armScrollbarIdle() {
   if (scrollbarTimer) clearTimeout(scrollbarTimer);
   scrollbarTimer = 0;
   if (scrollbarPointerHeld()) return;
+  if (scrollbarAwaitingScrollEnd && scrollEndSupported()) return;
   scrollbarTimer = setTimeout(releaseScrollbarHold, 120);
 }
 
@@ -552,12 +555,13 @@ function releaseScrollbarOnFocusLoss() {
   scrollbarCandidate = null;
 }
 
-function noteScrollbarDrag(scroller) {
-  if (scrollbarPointerHeld()) {
+function noteScrollbarDrag(scroller, event) {
+  if (scrollbarPointerHeld() || event?.isTrusted) {
     if (scrollbarCandidateTimer) clearTimeout(scrollbarCandidateTimer);
     scrollbarCandidateTimer = 0;
     scrollbarCandidate = null;
     scrollbarSurface = scroller;
+    if (event?.isTrusted && scrollEndSupported()) scrollbarAwaitingScrollEnd = true;
     armScrollbarIdle();
     return;
   }
@@ -1058,7 +1062,7 @@ function noteTouchStart(event) {
   rememberScrollOffsets(event?.target);
 }
 
-function noteNativeScroll(target) {
+function noteNativeScroll(target, event) {
   const scroller = scrollingHoldTarget(target);
   if (!scroller) return;
   if (wheelScrollActive && nativeTouchContacts.size === 0 && !nativeScrollGesture && scrollTakeovers === 0) {
@@ -1084,7 +1088,7 @@ function noteNativeScroll(target) {
   }
   const keptParent = !!(detachedParentSurface && detachedParentSurface.isConnected && scroller === detachedParentSurface);
   if (!nativeScrollGesture && scrollTakeovers === 0 && nativeTouchContacts.size === 0 && !keptParent) {
-    if (!wheelScrollActive && !keyboardScrollOwns(scroller) && scroller.hasAttribute("data-app-scroll")) noteScrollbarDrag(scroller);
+    if (!wheelScrollActive && !keyboardScrollOwns(scroller) && scroller.hasAttribute("data-app-scroll")) noteScrollbarDrag(scroller, event);
     return;
   }
   noteGestureScroll(scroller);
@@ -1264,7 +1268,7 @@ export function bindAppScrollListeners() {
     cancelKeyboardActivations();
     releaseScrollbarOnFocusLoss();
   };
-  const onScroll = (event) => noteNativeScroll(event.target);
+  const onScroll = (event) => noteNativeScroll(event.target, event);
   const onScrollEnd = (event) => noteNativeScrollEnd(event.target);
   const onScrollbarPointerDown = (event) => noteScrollbarPointerDown(event);
   const onScrollbarPointerUp = (event) => noteScrollbarPointerUp(event);

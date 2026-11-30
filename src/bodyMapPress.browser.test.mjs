@@ -1097,17 +1097,35 @@ try {
       return { x, y, top: scroller.scrollTop, gutter };
     })()`), "scrollbar thumb");
     assert.equal(!!thumb.y, true, JSON.stringify(thumb));
+    await evaluate(`(() => {
+      window.__scrollbarScrolls = 0;
+      window.__documentPointers = 0;
+      const scroller = document.querySelector("[data-app-scroll]");
+      scroller.addEventListener("scroll", () => { window.__scrollbarScrolls += 1; });
+      const swallow = (event) => event.stopImmediatePropagation();
+      window.addEventListener("pointerdown", swallow, true);
+      window.addEventListener("pointerup", swallow, true);
+      window.addEventListener("pointercancel", swallow, true);
+      document.addEventListener("pointerdown", () => { window.__documentPointers += 1; }, true);
+      return true;
+    })()`);
     const before = thumb.top;
     await c("Input.dispatchMouseEvent", { type: "mousePressed", x: thumb.x, y: thumb.y, button: "left", buttons: 1, clickCount: 1 });
+    let dragged = null;
+    let releaseY = thumb.y;
     for (let step = 1; step <= 8; step += 1) {
-      await c("Input.dispatchMouseEvent", { type: "mouseMoved", x: thumb.x, y: thumb.y + step * 18, button: "left", buttons: 1 });
+      releaseY = thumb.y + step * 18;
+      await c("Input.dispatchMouseEvent", { type: "mouseMoved", x: thumb.x, y: releaseY, button: "left", buttons: 1 });
+      dragged = await evaluate(`({ top: document.querySelector("[data-app-scroll]").scrollTop, scrolls: window.__scrollbarScrolls, pointers: window.__documentPointers })`);
+      if (dragged.top > before) break;
     }
-    const moved = await evaluate(`document.querySelector("[data-app-scroll]").scrollTop`);
-    assert.ok(moved > before, "dragging the scrollbar thumb moves Home");
+    assert.equal(dragged.pointers, 0, "the scrollbar press stays with the browser");
+    assert.equal(dragged.scrolls, 1, "the thumb produces a single scroll");
+    assert.ok(dragged.top > before, "one movement of the scrollbar thumb moves Home");
     await new Promise((resolve) => setTimeout(resolve, 700));
     const duringHold = await evaluate(`!!document.querySelector("[aria-label=\\"Today's Health Tip\\"]")`);
     assert.equal(duringHold, false, "the daily tip stays closed while the scrollbar thumb is held still");
-    await c("Input.dispatchMouseEvent", { type: "mouseReleased", x: thumb.x, y: thumb.y + 144, button: "left", buttons: 0, clickCount: 1 });
+    await c("Input.dispatchMouseEvent", { type: "mouseReleased", x: thumb.x, y: releaseY, button: "left", buttons: 0, clickCount: 1 });
     const opened = await waitFor(async () => evaluate(`document.querySelector("[aria-label=\\"Today's Health Tip\\"]") ? "open" : null`), "daily tip after the thumb is released");
     assert.equal(opened, "open");
   } finally {
