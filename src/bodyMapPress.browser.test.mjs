@@ -1422,25 +1422,45 @@ try {
       const cardBox = card.getBoundingClientRect();
       const gutter = scroller.offsetWidth - scroller.clientWidth;
       if (gutter < 8 || cardBox.height < 40) return null;
+      const track = scroller.clientHeight;
+      const maxScroll = scroller.scrollHeight - scroller.clientHeight;
+      if (!(maxScroll > 40)) return null;
+      const thumb = Math.max(Math.round(track * track / scroller.scrollHeight), 16);
+      const travel = Math.max(track - thumb, 1);
+      const overlapTop = Math.max(box.top + 8, cardBox.top + 8);
+      const overlapBottom = Math.min(box.bottom - 8, cardBox.bottom - 8);
+      if (!(overlapBottom > overlapTop + 4)) return null;
+      const thumbTop = box.top + (scroller.scrollTop / maxScroll) * travel;
+      const thumbBottom = thumbTop + thumb;
+      const sharedTop = Math.max(thumbTop, overlapTop);
+      const sharedBottom = Math.min(thumbBottom, overlapBottom);
+      if (!(sharedBottom > sharedTop) && !window.__thumbPlaced) {
+        const target = (overlapTop + overlapBottom) / 2 - box.top - thumb / 2;
+        scroller.scrollTop = Math.max(0, Math.min(maxScroll, (target / travel) * maxScroll));
+        window.__thumbPlaced = true;
+        return null;
+      }
+      if (!(sharedBottom > sharedTop)) return null;
       const x = Math.round(box.right - gutter / 2);
-      const bandTop = Math.max(box.top + 8, cardBox.top + 8);
-      const bandBottom = Math.min(box.bottom - 8, cardBox.bottom - 8);
-      if (!(bandBottom > bandTop)) return null;
-      const y = Math.round((bandTop + bandBottom) / 2);
+      const y = Math.round((sharedTop + sharedBottom) / 2);
       if (document.elementFromPoint(x, y) !== scroller) return null;
-      return { x, y, top: scroller.scrollTop };
-    })()`), "scrollbar beside the settled modeless tip");
-    assert.equal(!!aligned && aligned.y > 0, true, "the modeless tip leaves the scrollbar beside the card pressable");
-    const beforeFresh = aligned.top;
+      return { x, y, top: scroller.scrollTop, thumbTop: Math.round(thumbTop), thumbBottom: Math.round(thumbBottom) };
+    })()`), "scrollbar thumb beside the settled modeless tip");
+    assert.equal(!!aligned && aligned.y >= aligned.thumbTop && aligned.y <= aligned.thumbBottom, true, "the press sits on the thumb beside the tip");
     await c("Input.dispatchMouseEvent", { type: "mousePressed", x: aligned.x, y: aligned.y, button: "left", buttons: 1, clickCount: 1 });
+    await new Promise((resolve) => setTimeout(resolve, 180));
+    const still = await evaluate(`document.querySelector("[data-app-scroll]").scrollTop`);
+    assert.equal(still === aligned.top, true, "a still press on the thumb beside the tip leaves Home still");
+    const beforeFresh = still;
     let fresh = null;
     for (let step = 1; step <= 8; step += 1) {
-      releaseY = aligned.y + step * 24;
+      releaseY = aligned.y - step * 24;
       await c("Input.dispatchMouseEvent", { type: "mouseMoved", x: aligned.x, y: releaseY, button: "left", buttons: 1 });
       fresh = await evaluate(`({ top: document.querySelector("[data-app-scroll]").scrollTop })`);
-      if (fresh.top !== beforeFresh) break;
+      if (fresh.top < beforeFresh) break;
     }
-    assert.equal(fresh.top !== beforeFresh, true, "a fresh press on the thumb beside the tip starts another drag");
+    assert.equal(fresh.top < beforeFresh, true, "dragging the thumb beside the tip moves Home upward");
+    releaseY = aligned.y;
     const resumedTop = await evaluate(`document.querySelector("[data-app-scroll]").scrollTop`);
     let resumed = null;
     for (let step = 1; step <= 8; step += 1) {

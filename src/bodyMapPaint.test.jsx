@@ -10505,9 +10505,11 @@ test("a deferred modeless tip stays down while the Home frame keeps its size", a
   let cardBottom = 300;
   let viewHeight = 360;
   Object.defineProperty(scroller, "clientHeight", { configurable: true, get() { return viewHeight; } });
+  Object.defineProperty(scroller, "offsetWidth", { configurable: true, get: () => 390 });
+  Object.defineProperty(scroller, "clientWidth", { configurable: true, get: () => 375 });
   const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
   dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
-    if (this === scroller || this === scroller.parentElement) return { x: 0, y: 0, top: 0, left: 0, right: 390, bottom: viewHeight, width: 390, height: viewHeight, toJSON() { return this; } };
+    if (this === scroller || this === scroller.parentElement || this.id === "nh-modal-root") return { x: 0, y: 0, top: 0, left: 0, right: 390, bottom: viewHeight, width: 390, height: viewHeight, toJSON() { return this; } };
     if (this.classList && this.classList.contains("nh-modal-card")) {
       const height = 220;
       const top = cardBottom - height;
@@ -10545,6 +10547,8 @@ test("a deferred modeless tip stays down while the Home frame keeps its size", a
   });
   const returned = document.querySelector("[aria-label=\"Today's Health Tip\"]");
   assert.equal(!!returned && returned.getAttribute("aria-modal") !== "true", true, "a taller Home frame brings the deferred tip back");
+  const returnedCard = returned.querySelector(".nh-modal-card");
+  assert.equal(!!returnedCard && returnedCard.style.pointerEvents === "auto" && returnedCard.style.clipPath === "inset(0px 15px 0px 0px)", true, "the restored modeless tip leaves the scrollbar gutter");
   watch.disconnect();
   await act(async () => { root.unmount(); });
   dom.window.close();
@@ -21545,6 +21549,65 @@ test("a modeless tip card stays out of the Home scrollbar gutter", async () => {
   });
   const card = document.querySelector("[aria-label=\"Today's Health Tip\"] .nh-modal-card");
   assert.equal(!!card && card.style.pointerEvents === "auto" && card.style.clipPath === "inset(0px 15px 0px 0px)", true, "the modeless tip card leaves the scrollbar gutter");
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("a still press on the Home scrollbar keeps the modeless tip closed", async () => {
+  const dom = installDom();
+  delete dom.window.onscrollend;
+  const originalAdd = dom.window.document.addEventListener.bind(dom.window.document);
+  dom.window.document.addEventListener = function addEventListener(type, listener, options) {
+    if (type !== "scroll") return originalAdd(type, listener, options);
+    return originalAdd(type, function onScroll(event) {
+      const seen = event?.detail === "scrollbar" ? new Proxy(event, {
+        get(target, prop) {
+          if (prop === "isTrusted") return true;
+          const value = Reflect.get(target, prop, target);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      }) : event;
+      return listener.call(this, seen);
+    }, options);
+  };
+  dom.window.ResizeObserver = class {
+    observe() {}
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => { root.render(<App />); });
+  const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+  await act(async () => {
+    start.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const scroller = document.querySelector("[data-app-scroll]");
+  Object.defineProperty(scroller, "offsetWidth", { configurable: true, get: () => 390 });
+  Object.defineProperty(scroller, "clientWidth", { configurable: true, get: () => 375 });
+  scroller.getBoundingClientRect = () => ({ x: 0, y: 0, top: 0, left: 0, right: 390, bottom: 640, width: 390, height: 640, toJSON() { return this; } });
+  scroller.dispatchEvent(new dom.window.CustomEvent("scroll", { bubbles: true, detail: "scrollbar" }));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 800));
+  });
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the modeless tip is open before the gutter press");
+  await act(async () => {
+    scroller.dispatchEvent(new dom.window.PointerEvent("pointerdown", {
+      bubbles: true, cancelable: true, button: 0, buttons: 1, pointerId: 7, pointerType: "mouse", clientX: 383, clientY: 120,
+    }));
+  });
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "a still gutter press keeps the modeless tip closed");
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  });
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "a held gutter press leaves the modeless tip closed");
+  await act(async () => {
+    document.dispatchEvent(new dom.window.PointerEvent("pointerup", {
+      bubbles: true, button: 0, buttons: 0, pointerId: 7, pointerType: "mouse", clientX: 383, clientY: 120,
+    }));
+    await new Promise((resolve) => setTimeout(resolve, 800));
+  });
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "releasing the gutter lets the modeless tip open");
   await act(async () => { root.unmount(); });
   dom.window.close();
 });

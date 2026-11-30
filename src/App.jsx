@@ -622,7 +622,10 @@ function dropDeferredRevealForScrollbar() {
 function holdScrollbarSurface(scroller, dismissTip) {
   const starting = !(scrollbarSurface instanceof HTMLElement);
   scrollbarSurface = scroller;
-  if (dismissTip) scrollbarConfirmed = true;
+  if (dismissTip) {
+    scrollbarIdleNonModal = false;
+    scrollbarConfirmed = true;
+  }
   if (!dismissTip) return;
   dropDeferredRevealForScrollbar();
   if (starting) notifyScrollbarHoldStarted();
@@ -4640,29 +4643,18 @@ function DailyTipModal({ tip, onClose, returnFocus, modal = true }) {
     return () => clearTimeout(t);
   }, []);
   useLayoutEffect(() => {
-    if (presentedModal) return undefined;
-    if (typeof requestAnimationFrame !== "function") {
-      publishModelessGutter(true);
-      return undefined;
-    }
-    let ready = false;
-    const clip = () => {
-      if (ready) publishModelessGutter(true);
-    };
-    const timer = setTimeout(() => {
-      ready = true;
-      publishModelessGutter(true);
-    }, 400);
+    if (presentedModal || tipDeferredNow) return undefined;
+    const clip = () => publishModelessGutter(true);
+    clip();
     const scroller = document.querySelector("[data-app-scroll]");
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(clip);
     if (scroller instanceof HTMLElement && observer) observer.observe(scroller);
     window.addEventListener("resize", clip);
     return () => {
-      clearTimeout(timer);
       observer?.disconnect();
       window.removeEventListener("resize", clip);
     };
-  }, [presentedModal]);
+  }, [presentedModal, tipDeferredNow]);
   useLayoutEffect(() => {
     if (presentedModal) return undefined;
     const apply = () => {
