@@ -1319,6 +1319,9 @@ try {
     })()`), "scrollbar thumb");
     const beforeThumb = thumb.top;
     await c("Input.dispatchMouseEvent", { type: "mousePressed", x: thumb.x, y: thumb.y, button: "left", buttons: 1, clickCount: 1 });
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    const heldStill = await evaluate(`!!document.querySelector("[aria-label=\\"Today's Health Tip\\"]")`);
+    assert.equal(heldStill, false, "the daily tip stays closed while the thumb is held still past the tip deadline");
     let releaseY = thumb.y;
     let dragged = null;
     for (let step = 1; step <= 20; step += 1) {

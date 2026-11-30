@@ -8472,6 +8472,100 @@ test("a programmatic Home scroll leaves the open daily tip in place", async () =
   dom.window.close();
 });
 
+test("a motionless Home scrollbar press keeps the daily tip closed until the thumb is released", async () => {
+  const dom = installDom();
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe() {}
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => { root.render(<App />); });
+  const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+  await act(async () => {
+    start.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const scroller = document.querySelector("[data-app-scroll]");
+  assert.ok(scroller, "Home has a scroll region");
+  const gutterBox = { x: 0, y: 80, left: 0, right: 400, top: 80, bottom: 720, width: 400, height: 640, toJSON() { return this; } };
+  const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this === scroller) return gutterBox;
+    return originalRect.call(this);
+  };
+  Object.defineProperty(scroller, "offsetWidth", { configurable: true, get: () => 400 });
+  Object.defineProperty(scroller, "clientWidth", { configurable: true, get: () => 385 });
+  scroller.dispatchEvent(new dom.window.PointerEvent("pointerdown", {
+    bubbles: true, button: 0, buttons: 1, pointerId: 17, pointerType: "mouse", clientX: 392, clientY: 200,
+  }));
+  await new Promise((resolve) => setTimeout(resolve, 700));
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the daily tip stays closed while the thumb is held still");
+  await act(async () => {
+    scroller.dispatchEvent(new dom.window.PointerEvent("pointerup", {
+      bubbles: true, button: 0, buttons: 0, pointerId: 17, pointerType: "mouse", clientX: 392, clientY: 200,
+    }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the daily tip opens once the still thumb is released");
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("an overlay Home scrollbar press closes the open daily tip and keeps the offset", async () => {
+  const dom = installDom();
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe() {}
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => { root.render(<App />); });
+  const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+  await act(async () => {
+    start.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const scroller = document.querySelector("[data-app-scroll]");
+  assert.ok(scroller, "Home has a scroll region");
+  await new Promise((resolve) => setTimeout(resolve, 700));
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the daily tip opens before the overlay press");
+  const settled = scroller.scrollTop;
+  Object.defineProperty(scroller, "offsetWidth", { configurable: true, get: () => 400 });
+  Object.defineProperty(scroller, "clientWidth", { configurable: true, get: () => 400 });
+  await act(async () => {
+    scroller.dispatchEvent(new dom.window.PointerEvent("pointerdown", {
+      bubbles: true, button: 0, buttons: 1, pointerId: 18, pointerType: "mouse", clientX: 40, clientY: 200,
+    }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "a press on the overlay scrollbar closes the daily tip");
+  assert.equal(scroller.scrollTop, settled, "closing the tip from the overlay scrollbar keeps the offset");
+  const child = scroller.querySelector("button");
+  assert.ok(child, "Home has a control inside the scroller");
+  await act(async () => {
+    scroller.dispatchEvent(new dom.window.PointerEvent("pointerup", {
+      bubbles: true, button: 0, buttons: 0, pointerId: 18, pointerType: "mouse", clientX: 40, clientY: 200,
+    }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "releasing the overlay scrollbar lets the daily tip open");
+  await act(async () => {
+    child.dispatchEvent(new dom.window.PointerEvent("pointerdown", {
+      bubbles: true, button: 0, buttons: 1, pointerId: 19, pointerType: "mouse", clientX: 40, clientY: 200,
+    }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "a press on Home content leaves the open daily tip in place");
+  child.dispatchEvent(new dom.window.PointerEvent("pointerup", {
+    bubbles: true, button: 0, buttons: 0, pointerId: 19, pointerType: "mouse", clientX: 40, clientY: 200,
+  }));
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("a scrollbar scrollend opens the daily tip while the pointer stays down and the next scroll closes it", async () => {
   const dom = installDom();
   dom.window.ResizeObserver = class {

@@ -1,6 +1,6 @@
 import React, { useLayoutEffect, useRef } from "react";
 import { ChevronLeft, ShieldCheck } from "lucide-react";
-import { focusWithoutScrolling } from "./App.jsx";
+import { focusWithoutScrolling } from "./focusWithoutScrolling.js";
 import { REVIEW_CATEGORIES } from "../demo/owasp/categories.js";
 
 const TEXT = "#1C2333";

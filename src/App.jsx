@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import CategoryDemoScreen from "./CategoryDemoScreen.jsx";
+import { focusRevealSuppressed, focusWithoutScrolling } from "./focusWithoutScrolling.js";
 import { BODY_MAP_LAYOUT, CONNECTOR_HIT_RADIUS, MARKER_HIT_RADIUS, STROKE_DASH, SYSTEM_DEFS, VISIBLE_MARKER_RADIUS, VISIBLE_STROKE_WIDTH, bodyMapHit, connectorSegment, selectionContainsPoint } from "./bodyMapHit.js";
 import {
   Home as HomeIcon,
@@ -383,6 +384,7 @@ const nativeTouchContacts = new Set();
 let scrollTakeovers = 0;
 let nativeScrollGesture = false;
 let wheelScrollActive = false;
+let wheelScrollPending = false;
 const wheelOverlapContacts = new Set();
 const wheelSurfaces = new Set();
 const touchScrollers = new Set();
@@ -515,7 +517,7 @@ function pointerOnScrollbar(event) {
   const scroller = element.closest("[data-app-scroll]");
   if (!(scroller instanceof HTMLElement) || element !== scroller) return false;
   const gutter = scroller.offsetWidth - scroller.clientWidth;
-  if (gutter < 1) return false;
+  if (gutter < 1) return event.pointerType === "mouse" || event.pointerType === "pen";
   const box = scroller.getBoundingClientRect();
   const x = event.clientX;
   const y = event.clientY;
@@ -536,11 +538,12 @@ function dropDeferredRevealForScrollbar() {
   cancelDeferredRevealWatch();
 }
 
-function holdScrollbarSurface(scroller) {
+function holdScrollbarSurface(scroller, dismissTip) {
   const starting = !(scrollbarSurface instanceof HTMLElement);
   scrollbarSurface = scroller;
-  if (scrollbarGutterHeld()) dropDeferredRevealForScrollbar();
-  if (starting && scrollbarGutterHeld()) notifyScrollbarHoldStarted();
+  if (!dismissTip) return;
+  dropDeferredRevealForScrollbar();
+  if (starting) notifyScrollbarHoldStarted();
 }
 
 function clearScrollbarHold() {
@@ -573,7 +576,11 @@ function noteScrollbarPointerDown(event) {
   if (event.button != null && event.button !== 0) return;
   if (event.pointerId == null) return;
   scrollbarPointers.add(event.pointerId);
-  if (pointerOnScrollbar(event)) scrollbarGutterPointers.add(event.pointerId);
+  if (pointerOnScrollbar(event)) {
+    scrollbarGutterPointers.add(event.pointerId);
+    const scroller = event.target?.closest?.("[data-app-scroll]");
+    if (scroller instanceof HTMLElement) holdScrollbarSurface(scroller, true);
+  }
   if (scrollbarSurface && scrollbarTimer) {
     clearTimeout(scrollbarTimer);
     scrollbarTimer = 0;
@@ -606,7 +613,7 @@ function noteScrollbarDrag(scroller, event) {
     if (scrollbarCandidateTimer) clearTimeout(scrollbarCandidateTimer);
     scrollbarCandidateTimer = 0;
     scrollbarCandidate = null;
-    holdScrollbarSurface(scroller);
+    holdScrollbarSurface(scroller, scrollbarGutterHeld());
     if (event?.isTrusted && scrollEndSupported()) scrollbarAwaitingScrollEnd = true;
     armScrollbarIdle();
     return;
@@ -619,7 +626,7 @@ function noteScrollbarDrag(scroller, event) {
     if (scrollbarCandidateTimer) clearTimeout(scrollbarCandidateTimer);
     scrollbarCandidateTimer = 0;
     scrollbarCandidate = null;
-    holdScrollbarSurface(scroller);
+    holdScrollbarSurface(scroller, false);
     armScrollbarIdle();
     return;
   }
@@ -757,7 +764,10 @@ function settleNativeScroller(scroller) {
     deferredReveal = null;
     cancelDeferredRevealWatch();
   }
-  if (wheelSurfaces.size === 0) wheelScrollActive = false;
+  if (wheelSurfaces.size === 0) {
+    wheelScrollActive = false;
+    wheelScrollPending = false;
+  }
   if (nativeScrollers.size === 0 && nativeTouchContacts.size === 0) nativeScrollGesture = false;
   if (keyboardScrollEngaged && keyboardScrollOwns(scroller)) retireKeyboardScrollWindow();
   retireFinishedScrollForKeyboard();
@@ -826,7 +836,10 @@ function armScrollFallback(scroller) {
     wheelSurfaces.delete(scroller);
     touchScrollers.delete(scroller);
     nativeScrollers.delete(scroller);
-    if (wheelSurfaces.size === 0) wheelScrollActive = false;
+    if (wheelSurfaces.size === 0) {
+      wheelScrollActive = false;
+      wheelScrollPending = false;
+    }
     releaseCancelledContacts();
     if (cancelledTouchContacts.size > 0 || nativeScrollers.size > 0 || nativeTouchContacts.size > 0) {
       retireCancelledContacts();
@@ -889,6 +902,15 @@ function armOverlapWheelIdle(scroller) {
   overlapWheelTimers.set(scroller, idle);
 }
 
+function wheelMovesScroller(scroller, event) {
+  if (!(scroller instanceof HTMLElement)) return false;
+  const deltaY = event?.deltaY || 0;
+  const deltaX = event?.deltaX || 0;
+  const vertical = deltaY < 0 ? scroller.scrollTop > 0 : deltaY > 0 && scroller.scrollTop + scroller.clientHeight < scroller.scrollHeight - 1;
+  const horizontal = deltaX < 0 ? scroller.scrollLeft > 0 : deltaX > 0 && scroller.scrollLeft + scroller.clientWidth < scroller.scrollWidth - 1;
+  return vertical || horizontal;
+}
+
 function noteUserWheel(event) {
   if (!event || event.ctrlKey) return;
   if (!event.deltaX && !event.deltaY) return;
@@ -911,6 +933,7 @@ function noteUserWheel(event) {
   else if (scrollerPresses.size === 0) clearRevealKeepsOffset();
   rememberScrollOffset(scroller);
   wheelScrollActive = true;
+  wheelScrollPending = wheelMovesScroller(scroller, event);
   wheelSurfaces.add(scroller);
   nativeScrollers.add(scroller);
   consumeDetachedParent(scroller);
@@ -1112,7 +1135,9 @@ function noteNativeScroll(target, event) {
   const scroller = scrollingHoldTarget(target);
   if (!scroller) return;
   if (wheelScrollActive && nativeTouchContacts.size === 0 && !nativeScrollGesture && scrollTakeovers === 0) {
-    if (event?.isTrusted && !keyboardScrollOwns(scroller) && scroller.hasAttribute("data-app-scroll")) noteScrollbarDrag(scroller, event);
+    const wheelOwnedScroll = wheelScrollPending;
+    wheelScrollPending = false;
+    if (!wheelOwnedScroll && event?.isTrusted && !keyboardScrollOwns(scroller) && scroller.hasAttribute("data-app-scroll")) noteScrollbarDrag(scroller, event);
     noteGestureScroll(scroller);
     noteScrollerMovement(scroller);
     wheelSurfaces.add(scroller);
@@ -1135,7 +1160,7 @@ function noteNativeScroll(target, event) {
   }
   const keptParent = !!(detachedParentSurface && detachedParentSurface.isConnected && scroller === detachedParentSurface);
   if (!nativeScrollGesture && scrollTakeovers === 0 && nativeTouchContacts.size === 0 && !keptParent) {
-    if (!wheelScrollActive && !keyboardScrollOwns(scroller) && scroller.hasAttribute("data-app-scroll")) noteScrollbarDrag(scroller, event);
+    if (!wheelScrollActive && !keyboardScrollOwns(scroller) && scroller.hasAttribute("data-app-scroll") && (scrollbarGutterHeld() || !event?.isTrusted)) noteScrollbarDrag(scroller, event);
     return;
   }
   noteGestureScroll(scroller);
@@ -1384,6 +1409,7 @@ function clearNativeScrollHold() {
   scrollTakeovers = 0;
   nativeScrollGesture = false;
   wheelScrollActive = false;
+  wheelScrollPending = false;
   cancelDeferredRevealWatch();
   releaseGestureScrollWatch();
   gestureScrollMovedFlag = false;
@@ -1434,19 +1460,6 @@ function interruptHeldPresses(scrolled) {
   scrollerPressEnded.forEach((notify) => notify(!!scrolled));
 }
 
-let skipFocusReveal = 0;
-
-export function focusWithoutScrolling(el) {
-  if (!(el instanceof HTMLElement)) return;
-  skipFocusReveal += 1;
-  try {
-    el.focus({ preventScroll: true });
-  } finally {
-    const release = () => { skipFocusReveal = Math.max(0, skipFocusReveal - 1); };
-    if (typeof queueMicrotask === "function") queueMicrotask(release);
-    else setTimeout(release, 0);
-  }
-}
 
 const scrollerScrollWatches = new Map();
 
@@ -10221,7 +10234,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       const retainClearance = (docked) => {
         setKeptClearance(docked ? clearanceThatKeepsOffset(scroller) : 0);
       };
-      if (focusChanged && skipFocusReveal > 0) {
+      if (focusChanged && focusRevealSuppressed()) {
         if (!inside) return;
         if (pointerHeld.current || scrollSettling.current || nativeScrollHeld()) {
           pendingLayout.current = next;
@@ -10393,7 +10406,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       scrollSettling.current = false;
       scrollKeep.current = false;
     }
-    if (scrollLayout.reveal === false || skipFocusReveal > 0 || keep) {
+    if (scrollLayout.reveal === false || focusRevealSuppressed() || keep) {
       if (scrollLayout.reveal === false && revealReturnDepth === 0 && revealKeepsOffset) {
         revealReturnAwaitingLayout = false;
         clearRevealKeepsOffset();
