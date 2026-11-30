@@ -236,7 +236,21 @@ function keyboardScrollKey(event) {
   const key = event.key;
   if (key === "PageDown" || key === "PageUp" || key === "Home" || key === "End") return key;
   if (key === "ArrowDown" || key === "ArrowUp" || key === "ArrowLeft" || key === "ArrowRight") return key;
+  if (key === " " || key === "Spacebar") return " ";
   return "";
+}
+
+function spaceScrollSurface(event) {
+  const surface = keyboardScrollSurface(event);
+  if (!surface) return null;
+  const node = event.target;
+  const el = node && node.nodeType === 1 ? node : node?.parentElement;
+  if (!el || typeof el.closest !== "function") return null;
+  if (el.closest("button, [role='button']")) return null;
+  if (el.isContentEditable) return null;
+  const tag = el.tagName;
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return null;
+  return surface;
 }
 
 function keyboardScrollSurface(event) {
@@ -293,7 +307,7 @@ function retireKeyboardScrollWindow() {
 function noteKeyboardScroll(event) {
   if (event.repeat || event.altKey || event.ctrlKey || event.metaKey) return;
   const key = keyboardScrollKey(event);
-  const surface = keyboardScrollSurface(event);
+  const surface = key === " " ? spaceScrollSurface(event) : keyboardScrollSurface(event);
   if (!key || !surface) return;
   keyboardScrollKeys.add(key);
   keyboardScrollSurfaceEl = surface;

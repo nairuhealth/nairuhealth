@@ -16168,6 +16168,50 @@ test("a clamped wheel during PageDown keeps the daily tip closed until that whee
   dom.window.close();
 });
 
+test("Shift+Space on the Home scroll region keeps the daily tip closed until the key and the scroll settle", async () => {
+  const dom = installDom();
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) {
+      const box = target.getBoundingClientRect();
+      this.callback([{ target, contentRect: box }]);
+    }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => { root.render(<App />); });
+  const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+  await act(async () => {
+    start.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const scroller = document.querySelector("[data-app-scroll]");
+  scroller.tabIndex = 0;
+  scroller.focus();
+  assert.equal(document.activeElement === scroller, true, "the Home scroll region can take focus");
+  await act(async () => {
+    scroller.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: " ", shiftKey: true, bubbles: true, cancelable: true }));
+  });
+  await new Promise((resolve) => setTimeout(resolve, 560));
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the tip stays closed while Shift+Space is held on the scroll region");
+  assert.equal(!!document.querySelector("[role='dialog']"), false, "Home keeps the foreground while Shift+Space is held");
+  assert.equal(document.activeElement === scroller, true, "focus stays on the Home scroll region while Shift+Space is held");
+  await act(async () => {
+    scroller.scrollTop += 40;
+    scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+    scroller.dispatchEvent(new dom.window.KeyboardEvent("keyup", { key: " ", shiftKey: true, bubbles: true }));
+  });
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the tip stays closed after Shift+Space lifts until the scroll settles");
+  await act(async () => {
+    scroller.dispatchEvent(new dom.window.Event("scrollend", { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the tip opens once Shift+Space is released and the scroll settles");
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("a wheel that ends during a touch leaves a later programmatic scroll free of a wheel hold", async () => {
   const dom = installDom();
   dom.window.ResizeObserver = class {
