@@ -2155,6 +2155,11 @@ test("a second clamped wheel during a pointer press keeps the swipe offset when 
     assert.equal(document.querySelector("[role='dialog']"), null, "Escape closes the detail during the second wheel");
     assert.equal(document.activeElement, vision, "focus returns to the opener");
     assert.equal(scroller.scrollTop, 80, "focus returns at the swipe offset after the clamped second wheel settles");
+    const hearing = [...document.querySelectorAll("button")].find((button) => button.getAttribute("data-system-key") === "hearing" && !button.closest("svg"));
+    assert.ok(hearing, "Hearing is on the member page");
+    await act(async () => { hearing.focus(); });
+    assert.equal(document.activeElement, hearing, "a later focus lands on Hearing");
+    assert.notEqual(scroller.scrollTop, 80, "a later focus reveals Hearing");
     await act(async () => { root.unmount(); });
   } finally {
     restoreClock();

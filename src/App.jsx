@@ -385,6 +385,12 @@ function releaseNativeScrollHold(moved) {
 let gestureScrollMovedFlag = false;
 let pointerPressKeepsMove = false;
 let revealKeepsOffset = false;
+let revealKeptTarget = null;
+
+function clearRevealKeepsOffset() {
+  revealKeepsOffset = false;
+  revealKeptTarget = null;
+}
 let gestureScrollUnwatch = null;
 
 function noteGestureScroll(scroller) {
@@ -410,7 +416,7 @@ function noteGestureOrigin(scroller) {
   releaseGestureScrollWatch();
   gestureOffsetSealed = false;
   deferredRevealSealedSwipe = false;
-  if (scrollerPresses.size === 0) revealKeepsOffset = false;
+  if (scrollerPresses.size === 0) clearRevealKeepsOffset();
   gestureScrollOrigin = { scroller, top: scroller.scrollTop, left: scroller.scrollLeft };
   gestureScrollMovedFlag = false;
   gestureScrollUnwatch = subscribeScrollerScroll(scroller, () => noteGestureScroll(scroller));
@@ -514,7 +520,10 @@ function releaseGestureTrackingIfIdle() {
   releaseGestureScrollWatch();
   gestureScrollOrigin = null;
   gestureScrollMovedFlag = false;
-  if (pointerPressKeepsMove) revealKeepsOffset = true;
+  if (pointerPressKeepsMove) {
+    revealKeepsOffset = true;
+    revealKeptTarget = null;
+  }
   pointerPressKeepsMove = false;
   gestureOffsetSealed = false;
 }
@@ -596,7 +605,7 @@ function noteUserWheel(event) {
   const heldOrigin = gestureScrollOrigin && nativeScrollers.has(gestureScrollOrigin.scroller);
   const starting = !wheelScrollActive || !gestureScrollOrigin || (!heldOrigin && gestureScrollOrigin.scroller !== scroller);
   if (recordedMove && scrollerPresses.size > 0) pointerPressKeepsMove = true;
-  else if (scrollerPresses.size === 0) revealKeepsOffset = false;
+  else if (scrollerPresses.size === 0) clearRevealKeepsOffset();
   rememberScrollOffset(scroller);
   wheelScrollActive = true;
   wheelSurfaces.add(scroller);
@@ -629,7 +638,7 @@ function retireCompletedSwipeOffset() {
   gestureScrollOrigin = null;
   gestureScrollMovedFlag = false;
   pointerPressKeepsMove = false;
-  revealKeepsOffset = false;
+  clearRevealKeepsOffset();
   gestureOffsetSealed = true;
   clearReleaseKeepsOffset();
 }
@@ -1031,7 +1040,7 @@ function clearNativeScrollHold() {
   releaseGestureScrollWatch();
   gestureScrollMovedFlag = false;
   pointerPressKeepsMove = false;
-  revealKeepsOffset = false;
+  clearRevealKeepsOffset();
   gestureScrollOrigin = null;
   gestureOffsetSealed = false;
 }
@@ -3106,7 +3115,13 @@ function revealControl(el) {
     else deferredReveal = el;
     return;
   }
-  if (revealKeepsOffset) return;
+  if (revealKeepsOffset) {
+    if (revealKeptTarget == null || revealKeptTarget === el) {
+      revealKeptTarget = el;
+      return;
+    }
+    clearRevealKeepsOffset();
+  }
   revealControlNow(el);
 }
 
@@ -9636,7 +9651,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       pressOriginLeft = scroller.scrollLeft;
       const preservedWheelMove = wheelScrollActive && gestureScrollMoved();
       const preservedWheelOrigin = gestureScrollOrigin;
-      if (!preservedWheelMove) revealKeepsOffset = false;
+      if (!preservedWheelMove) clearRevealKeepsOffset();
       noteGestureOrigin(scroller);
       if (preservedWheelMove) {
         pointerPressKeepsMove = true;
