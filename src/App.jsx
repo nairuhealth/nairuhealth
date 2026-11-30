@@ -711,10 +711,13 @@ function noteGestureScroll(scroller, fromWrite) {
   if (!origin || origin.scroller !== scroller) return;
   if (scroller.scrollTop === origin.top && scroller.scrollLeft === origin.left) return;
   if (fromWrite && wheelScrollActive && !wheelScrollPending && scroller.hasAttribute("data-app-scroll")) {
-    programmaticWrite = { scroller, top: scroller.scrollTop || 0, left: scroller.scrollLeft || 0 };
+    const top = scroller.scrollTop || 0;
+    const left = scroller.scrollLeft || 0;
+    const userWheeled = programmaticWriteMatches(scroller) && !!programmaticWrite.userWheeled;
+    programmaticWrite = { scroller, top, left, userWheeled };
     if (wheelClaimedScroll) {
+      if (userWheeled) gestureScrollMovedFlag = true;
       adoptProgrammaticOffset(scroller);
-      gestureScrollMovedFlag = false;
     }
     return;
   }
@@ -1197,6 +1200,7 @@ function noteNativeScroll(target, event) {
       programmaticWrite = null;
     }
     const matchingWrite = !wheelOwnedScroll && programmaticWriteMatches(scroller);
+    const userWheeled = matchingWrite && !!programmaticWrite.userWheeled;
     const programmatic = matchingWrite
       ? (wheelClaimedScroll || event?.isTrusted) && !keyboardScrollOwns(scroller) && scroller.hasAttribute("data-app-scroll")
       : !wheelOwnedScroll && !wheelClaimedScroll && event?.isTrusted && !keyboardScrollOwns(scroller) && scroller.hasAttribute("data-app-scroll");
@@ -1204,7 +1208,8 @@ function noteNativeScroll(target, event) {
       programmaticWrite = null;
       if (!wheelClaimedScroll) noteScrollbarDrag(scroller, event);
       adoptProgrammaticOffset(scroller);
-      gestureScrollMovedFlag = false;
+      if (userWheeled) gestureScrollMovedFlag = true;
+      else if (!wheelClaimedScroll) gestureScrollMovedFlag = false;
     } else {
       if (matchingWrite) programmaticWrite = null;
       noteGestureScroll(scroller);
@@ -1557,7 +1562,7 @@ function subscribeScrollerScroll(scroller, note) {
           if (wheelScrollActive && !wheelScrollPending && scroller.hasAttribute("data-app-scroll")) {
             const top = key === "scrollTop" ? Number(value) || 0 : scroller.scrollTop || 0;
             const left = key === "scrollLeft" ? Number(value) || 0 : scroller.scrollLeft || 0;
-            programmaticWrite = { scroller, top, left };
+            programmaticWrite = { scroller, top, left, userWheeled: wheelClaimedScroll && gestureScrollMoved() };
           }
           desc.set.call(this, value);
           notify();
