@@ -4485,9 +4485,9 @@ export function FrameLayer({ label, onClose, returnFocus, returnSystemKey, resto
         });
       }
       const tipLayer = layerRef.current?.getAttribute("aria-label") === "Today's Health Tip";
-      const skipForScrollbar = scrollbarSkipsFocusRestore && tipLayer;
-      if (skipForScrollbar) scrollbarSkipsFocusRestore = false;
       const focusedInLayer = layerRef.current instanceof HTMLElement && layerRef.current.contains(document.activeElement);
+      const skipForScrollbar = scrollbarSkipsFocusRestore && tipLayer && !focusedInLayer;
+      if (scrollbarSkipsFocusRestore && tipLayer) scrollbarSkipsFocusRestore = false;
       const restoreModeless = !modal && (modelessContainedFocus || focusedInLayer);
       const shouldRestore = (modal || restoreModeless) && !skipForScrollbar && (restoreFocusRefRef.current ? restoreFocusRefRef.current.current : true);
       const triggerSnapshot = trigger;
