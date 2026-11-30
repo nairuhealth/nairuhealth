@@ -621,6 +621,10 @@ function dropDeferredRevealForScrollbar() {
   cancelDeferredRevealWatch();
 }
 
+function dailyTipOpen() {
+  return typeof document !== "undefined" && !!document.querySelector("[aria-label=\"Today's Health Tip\"]");
+}
+
 function holdScrollbarSurface(scroller, dismissTip) {
   const starting = !(scrollbarSurface instanceof HTMLElement);
   scrollbarSurface = scroller;
@@ -630,7 +634,7 @@ function holdScrollbarSurface(scroller, dismissTip) {
   }
   if (!dismissTip) return;
   dropDeferredRevealForScrollbar();
-  if (starting) notifyScrollbarHoldStarted();
+  if (starting || dailyTipOpen()) notifyScrollbarHoldStarted();
 }
 
 function clearScrollbarHold() {
@@ -709,7 +713,7 @@ function noteScrollbarMouseUp(event) {
 }
 
 function armScrollbarIdle() {
-  const tipOpen = typeof document !== "undefined" && !!document.querySelector("[aria-label=\"Today's Health Tip\"]");
+  const tipOpen = dailyTipOpen();
   if (scrollbarBrowserOwned && (scrollbarIdleNonModal || tipOpen)) {
     scrollbarIdleNonModal = false;
     notifyScrollbarHoldStarted();
@@ -781,7 +785,8 @@ function noteScrollbarDrag(scroller, event, browserOwned) {
     if (scrollbarCandidateTimer) clearTimeout(scrollbarCandidateTimer);
     scrollbarCandidateTimer = 0;
     scrollbarCandidate = null;
-    holdScrollbarSurface(scroller, scrollbarGutterHeld());
+    const browserOwnedHold = browserOwned && !scrollbarPointerHeld() && scrollEndSupported();
+    holdScrollbarSurface(scroller, scrollbarGutterHeld() || (browserOwnedHold && dailyTipOpen()));
     if (browserOwned && !scrollbarPointerHeld()) scrollbarBrowserOwned = true;
     if (browserOwned && scrollEndSupported()) scrollbarAwaitingScrollEnd = true;
     armScrollbarIdle();
@@ -1348,6 +1353,7 @@ function noteNativeScroll(target, event) {
     const matchingWrite = !wheelOwnedScroll && programmaticWriteMatches(scroller);
     const scripted = !wheelOwnedScroll && scriptedScrollMatches(scroller);
     if (!wheelOwnedScroll) scriptedScroll = null;
+    appScrollTops.delete(scroller);
     const userWheeled = matchingWrite && !!programmaticWrite.userWheeled;
     const scriptedTrusted = (matchingWrite || scripted) && !!event?.isTrusted;
     const programmatic = matchingWrite
@@ -1388,7 +1394,8 @@ function noteNativeScroll(target, event) {
       const scripted = scriptedScrollMatches(scroller);
       scriptedScroll = null;
       const reserved = reservedScrollScroller === scroller;
-      const appOwned = scripted || reserved || takeAppScroll(scroller);
+      const markedAppScroll = takeAppScroll(scroller);
+      const appOwned = scripted || reserved || markedAppScroll;
       if (appOwned && event?.isTrusted) retryScriptedReveal(scroller);
       else if (!takeFocusScroll(scroller)) noteScrollbarDrag(scroller, event, !!event?.isTrusted && !appOwned);
     }

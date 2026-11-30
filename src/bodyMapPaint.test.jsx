@@ -21749,6 +21749,25 @@ function listenForTrustedScrollbarScroll(dom) {
   };
 }
 
+function assignNativeScrollTop(scroller, top, muteScroll) {
+  let host = scroller;
+  let desc;
+  while (host) {
+    desc = Object.getOwnPropertyDescriptor(host, "scrollTop");
+    if (desc?.set && host !== scroller) break;
+    host = Object.getPrototypeOf(host);
+  }
+  const dispatch = scroller.dispatchEvent;
+  if (muteScroll) {
+    scroller.dispatchEvent = (event) => (event?.type === "scroll" ? true : dispatch.call(scroller, event));
+  }
+  try {
+    desc.set.call(scroller, top);
+  } finally {
+    if (muteScroll) scroller.dispatchEvent = dispatch;
+  }
+}
+
 async function openHomeForScrollbarTip(dom) {
   dom.window.ResizeObserver = class {
     observe() {}
@@ -21887,6 +21906,42 @@ test("a trusted scrollbar scroll after scrollend closes the open daily tip until
       await new Promise((resolve) => setTimeout(resolve, 800));
     });
     assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "scrollend after the renewed thumb movement lets the daily tip open");
+  } finally {
+    await act(async () => { root.unmount(); });
+    dom.window.close();
+  }
+});
+
+test("a thumb returning to a revealed offset keeps the daily tip closed", async () => {
+  const dom = installDom();
+  if (!("onscrollend" in dom.window)) dom.window.onscrollend = null;
+  listenForTrustedScrollbarScroll(dom);
+  const { root, scroller } = await openHomeForScrollbarTip(dom);
+  try {
+    Object.defineProperty(scroller, "scrollHeight", { configurable: true, get: () => 2400 });
+    Object.defineProperty(scroller, "clientHeight", { configurable: true, get: () => 640 });
+    const homeControl = scroller.querySelector("button, a, [tabindex]");
+    const press = (type) => homeControl.dispatchEvent(new dom.window.PointerEvent(type, {
+      bubbles: true, button: 0, buttons: type === "pointerdown" ? 1 : 0, pointerId: 3, pointerType: "mouse", clientX: 24, clientY: 200,
+    }));
+    press("pointerdown");
+    scroller.scrollTop = 180;
+    assert.equal(scroller.scrollTop === 180, true, "the reveal write lands on Home");
+    press("pointerup");
+    scroller.dispatchEvent(new dom.window.WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 80 }));
+    assignNativeScrollTop(scroller, 420);
+    scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+    await act(async () => {
+      scroller.dispatchEvent(new dom.window.Event("scrollend", { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 700));
+    });
+    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the daily tip is open after the wheel settles");
+    assignNativeScrollTop(scroller, 180);
+    await act(async () => {
+      scroller.dispatchEvent(new dom.window.CustomEvent("scroll", { bubbles: true, detail: "scrollbar" }));
+    });
+    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the thumb returning to the revealed offset closes the daily tip");
+    assert.equal(scroller.scrollTop === 180, true, "the thumb returns Home to the revealed offset");
   } finally {
     await act(async () => { root.unmount(); });
     dom.window.close();
