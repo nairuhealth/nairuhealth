@@ -491,9 +491,14 @@ let scrollbarSurface = null;
 let scrollbarTimer = 0;
 let scrollbarCandidate = null;
 let scrollbarCandidateTimer = 0;
+const scrollbarPointers = new Set();
 
 function scrollbarHeld() {
   return scrollbarSurface instanceof HTMLElement;
+}
+
+function scrollbarPointerHeld() {
+  return scrollbarPointers.size > 0;
 }
 
 function clearScrollbarHold() {
@@ -512,10 +517,33 @@ function releaseScrollbarHold() {
   nativeScrollEnded.forEach((notify) => notify(false));
 }
 
+function armScrollbarIdle() {
+  if (scrollbarTimer) clearTimeout(scrollbarTimer);
+  scrollbarTimer = 0;
+  if (scrollbarPointerHeld()) return;
+  scrollbarTimer = setTimeout(releaseScrollbarHold, 120);
+}
+
+function noteScrollbarPointerDown(event) {
+  if (!event || event.pointerType === "touch") return;
+  if (event.button != null && event.button !== 0) return;
+  if (event.pointerId == null) return;
+  scrollbarPointers.add(event.pointerId);
+  if (scrollbarSurface && scrollbarTimer) {
+    clearTimeout(scrollbarTimer);
+    scrollbarTimer = 0;
+  }
+}
+
+function noteScrollbarPointerUp(event) {
+  if (event?.pointerId != null) scrollbarPointers.delete(event.pointerId);
+  if (scrollbarPointerHeld()) return;
+  if (scrollbarSurface) releaseScrollbarHold();
+}
+
 function noteScrollbarDrag(scroller) {
   if (scrollbarSurface === scroller) {
-    if (scrollbarTimer) clearTimeout(scrollbarTimer);
-    scrollbarTimer = setTimeout(releaseScrollbarHold, 120);
+    armScrollbarIdle();
     return;
   }
   if (scrollbarCandidate === scroller) {
@@ -523,8 +551,7 @@ function noteScrollbarDrag(scroller) {
     scrollbarCandidateTimer = 0;
     scrollbarCandidate = null;
     scrollbarSurface = scroller;
-    if (scrollbarTimer) clearTimeout(scrollbarTimer);
-    scrollbarTimer = setTimeout(releaseScrollbarHold, 120);
+    armScrollbarIdle();
     return;
   }
   scrollbarCandidate = scroller;
@@ -1062,7 +1089,7 @@ function noteNativeScroll(target) {
 
 function noteNativeScrollEnd(target) {
   const scroller = scrollingHoldTarget(target);
-  if (scroller && scrollbarSurface === scroller) releaseScrollbarHold();
+  if (scroller && scrollbarSurface === scroller && !scrollbarPointerHeld()) releaseScrollbarHold();
   if (!scroller || !nativeScrollers.has(scroller)) return;
   if (touchScrollers.has(scroller) && wheelSurfaces.has(scroller)) {
     touchScrollers.delete(scroller);
@@ -1218,6 +1245,8 @@ export function bindAppScrollListeners() {
   };
   const onScroll = (event) => noteNativeScroll(event.target);
   const onScrollEnd = (event) => noteNativeScrollEnd(event.target);
+  const onScrollbarPointerDown = (event) => noteScrollbarPointerDown(event);
+  const onScrollbarPointerUp = (event) => noteScrollbarPointerUp(event);
   const onWheel = (event) => noteUserWheel(event);
   const onTouchStart = (event) => noteTouchStart(event);
   const onTouchEnd = (event) => noteTouchContactEnd(event);
@@ -1228,6 +1257,9 @@ export function bindAppScrollListeners() {
   document.addEventListener("visibilitychange", onVisibility);
   document.addEventListener("scroll", onScroll, true);
   document.addEventListener("scrollend", onScrollEnd, true);
+  document.addEventListener("pointerdown", onScrollbarPointerDown, true);
+  document.addEventListener("pointerup", onScrollbarPointerUp, true);
+  document.addEventListener("pointercancel", onScrollbarPointerUp, true);
   document.addEventListener("wheel", onWheel, { capture: true, passive: true });
   document.addEventListener("touchstart", onTouchStart, true);
   document.addEventListener("touchend", onTouchEnd, true);
@@ -1239,6 +1271,10 @@ export function bindAppScrollListeners() {
     document.removeEventListener("visibilitychange", onVisibility);
     document.removeEventListener("scroll", onScroll, true);
     document.removeEventListener("scrollend", onScrollEnd, true);
+    document.removeEventListener("pointerdown", onScrollbarPointerDown, true);
+    document.removeEventListener("pointerup", onScrollbarPointerUp, true);
+    document.removeEventListener("pointercancel", onScrollbarPointerUp, true);
+    scrollbarPointers.clear();
     document.removeEventListener("wheel", onWheel, true);
     document.removeEventListener("touchstart", onTouchStart, true);
     document.removeEventListener("touchend", onTouchEnd, true);

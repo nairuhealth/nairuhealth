@@ -8364,6 +8364,43 @@ test("dragging the Home scrollbar keeps the daily tip closed until the drag sett
   dom.window.close();
 });
 
+test("a paused Home scrollbar thumb keeps the daily tip closed until the thumb is released", async () => {
+  const dom = installDom();
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe() {}
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => { root.render(<App />); });
+  const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+  await act(async () => {
+    start.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const scroller = document.querySelector("[data-app-scroll]");
+  assert.ok(scroller, "Home has a scroll region");
+  document.body.dispatchEvent(new dom.window.PointerEvent("pointerdown", {
+    bubbles: true, button: 0, buttons: 1, pointerId: 4, pointerType: "mouse",
+  }));
+  scroller.scrollTop = (scroller.scrollTop || 0) + 12;
+  scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+  scroller.scrollTop = (scroller.scrollTop || 0) + 12;
+  scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+  await new Promise((resolve) => setTimeout(resolve, 700));
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the daily tip stays closed while the scrollbar thumb is held still");
+  await act(async () => {
+    document.body.dispatchEvent(new dom.window.PointerEvent("pointerup", {
+      bubbles: true, button: 0, buttons: 0, pointerId: 4, pointerType: "mouse",
+    }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the daily tip opens once the scrollbar thumb is released");
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("a focused row taller than 48 pixels docks the voice button when it cannot sit above the mic", async () => {
   const dom = installDom();
   let scrollHeight = 200;
