@@ -1158,7 +1158,7 @@ try {
   }
 });
 
-test("a scrollbar scrollend before the pointer release lets the daily tip open", { skip: chromeBin ? false : "optional real-browser check; set CHROME_PATH or install Chrome and run npm run test:browser" }, async () => {
+test("a native Home scrollbar scrollend opens the daily tip and other scrolls leave it open", { skip: chromeBin ? false : "optional real-browser check; set CHROME_PATH or install Chrome and run npm run test:browser" }, async () => {
   const dir = mkdtempSync(join(tmpdir(), "scrollbar-scrollend-"));
   let server = null;
   let chrome = null;
@@ -1287,41 +1287,83 @@ try {
       return "clicked";
     })()`), "welcome");
     assert.equal(started, "clicked");
-    await evaluate(`document.addEventListener("pointerdown", () => { window.__scrollbarDowns = (window.__scrollbarDowns || 0) + 1; }, true)`);
-    const outside = await waitFor(async () => evaluate(`(() => {
+    await waitFor(async () => evaluate(`(() => {
       const scroller = document.querySelector("[data-app-scroll]");
       if (!scroller) return null;
       scroller.style.height = "640px";
       scroller.style.overflowY = "scroll";
-      const box = scroller.getBoundingClientRect();
       if (scroller.clientHeight < 200 || scroller.scrollHeight <= scroller.clientHeight + 40) return null;
-      const x = Math.round(box.left + box.width / 2);
-      const y = Math.max(2, Math.round(box.top - 12));
-      const hit = document.elementFromPoint(x, y);
-      if (hit && scroller.contains(hit)) return null;
+      return "ready";
+    })()`), "Home scrollport");
+    await evaluate(`(() => {
+      window.__seq = [];
+      const scroller = document.querySelector("[data-app-scroll]");
+      document.addEventListener("pointerdown", () => window.__seq.push("pointerdown"), true);
+      scroller.addEventListener("scroll", () => window.__seq.push("scroll"));
+      scroller.addEventListener("scrollend", () => window.__seq.push("scrollend"));
+      return true;
+    })()`);
+    const thumb = await waitFor(async () => evaluate(`(() => {
+      const scroller = document.querySelector("[data-app-scroll]");
+      if (!scroller) return null;
+      const box = scroller.getBoundingClientRect();
+      const gutter = scroller.offsetWidth - scroller.clientWidth;
+      if (gutter < 8 || scroller.clientHeight < 200) return null;
+      const x = Math.round(box.right - gutter / 2);
+      let y = 0;
+      for (let sample = Math.round(box.top + 28); sample < box.bottom - 28; sample += 12) {
+        if (document.elementFromPoint(x, sample) === scroller) { y = sample; break; }
+      }
+      if (!y) return null;
       return { x, y, top: scroller.scrollTop };
-    })()`), "press outside Home");
-    await c("Input.dispatchMouseEvent", { type: "mousePressed", x: outside.x, y: outside.y, button: "left", buttons: 1, clickCount: 1 });
-    const moved = await evaluate(`(() => {
+    })()`), "scrollbar thumb");
+    const beforeThumb = thumb.top;
+    await c("Input.dispatchMouseEvent", { type: "mousePressed", x: thumb.x, y: thumb.y, button: "left", buttons: 1, clickCount: 1 });
+    let releaseY = thumb.y;
+    let dragged = null;
+    for (let step = 1; step <= 20; step += 1) {
+      releaseY = thumb.y + step * 24;
+      await c("Input.dispatchMouseEvent", { type: "mouseMoved", x: thumb.x, y: releaseY, button: "left", buttons: 1 });
+      dragged = await evaluate(`({ top: document.querySelector("[data-app-scroll]").scrollTop, seq: window.__seq.join(",") })`);
+      if (dragged.top > beforeThumb && dragged.seq.includes("scroll")) break;
+    }
+    assert.equal(dragged.seq.startsWith("pointerdown"), true, `the thumb press reaches the page before it scrolls (${dragged.seq})`);
+    assert.equal(dragged.seq.includes("scroll"), true, `the browser scrolls from the thumb (${dragged.seq})`);
+    assert.ok(dragged.top > beforeThumb, `the thumb moves Home (${dragged.seq})`);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    const paused = await evaluate(`({ seq: window.__seq.join(","), open: !!document.querySelector("[aria-label=\\"Today's Health Tip\\"]"), top: document.querySelector("[data-app-scroll]").scrollTop })`);
+    assert.equal(paused.open, false, `the daily tip stays closed while the thumb is held (${paused.seq})`);
+    assert.equal(paused.seq.includes("scrollend"), false, `the browser keeps the thumb drag open (${paused.seq})`);
+    await c("Input.dispatchMouseEvent", { type: "mouseReleased", x: thumb.x, y: releaseY, button: "left", buttons: 0, clickCount: 1 });
+    const ended = await waitFor(async () => evaluate(`window.__seq.includes("scrollend") ? window.__seq.join(",") : null`), "browser scrollend after the thumb is released");
+    assert.equal(ended.indexOf("scroll") < ended.indexOf("scrollend"), true, `scroll arrives before scrollend (${ended})`);
+    const opened = await waitFor(async () => evaluate(`document.querySelector("[aria-label=\\"Today's Health Tip\\"]") ? "open" : null`), "daily tip after the browser scrollend");
+    assert.equal(opened, "open");
+    const openedAt = await evaluate(`document.querySelector("[data-app-scroll]").scrollTop`);
+    assert.ok(Math.abs(openedAt - paused.top) < 2, `opening the tip keeps the scrollbar offset (${openedAt} from ${paused.top})`);
+    const programmed = await evaluate(`(() => {
       const scroller = document.querySelector("[data-app-scroll]");
       const before = scroller.scrollTop;
+      document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, buttons: 1, pointerId: 4, pointerType: "mouse", clientX: 24, clientY: 24 }));
       scroller.scrollTop = before + 80;
+      document.body.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, button: 0, buttons: 0, pointerId: 4, pointerType: "mouse", clientX: 24, clientY: 24 }));
       return scroller.scrollTop > before;
     })()`);
-    const downs = await evaluate(`window.__scrollbarDowns || 0`);
-    assert.equal(downs > 0, true, "the held pointer reaches the page");
-    assert.equal(moved, true, "Home moves while that pointer is down");
-    await evaluate(`document.querySelector("[data-app-scroll]").dispatchEvent(new Event("scrollend", { bubbles: true }))`);
-    const opened = await waitFor(async () => evaluate(`document.querySelector("[aria-label=\\"Today's Health Tip\\"]") ? "open" : null`), "daily tip after scrollend while the pointer stays down");
-    assert.equal(opened, "open");
-    await evaluate(`(() => {
-      window.addEventListener("scrollend", (event) => event.stopPropagation(), true);
+    assert.equal(programmed, true, "a scripted scroll moves Home");
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    const afterProgram = await evaluate(`!!document.querySelector("[aria-label=\\"Today's Health Tip\\"]")`);
+    assert.equal(afterProgram, true, "an outside pointer and a programmatic scroll leave the daily tip open");
+    const wheeled = await evaluate(`(() => {
       const scroller = document.querySelector("[data-app-scroll]");
-      scroller.scrollTop += 80;
+      const before = scroller.scrollTop;
+      scroller.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 80, clientX: 40, clientY: 120 }));
+      scroller.scrollTop = before + 40;
+      return scroller.scrollTop > before;
     })()`);
-    const closed = await waitFor(async () => evaluate(`document.querySelector("[aria-label=\\"Today's Health Tip\\"]") ? null : "closed"`), "daily tip after the next scrollbar movement");
-    assert.equal(closed, "closed");
-    await c("Input.dispatchMouseEvent", { type: "mouseReleased", x: outside.x, y: outside.y, button: "left", buttons: 0, clickCount: 1 });
+    assert.equal(wheeled, true, "a wheel moves Home");
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    const afterWheel = await evaluate(`!!document.querySelector("[aria-label=\\"Today's Health Tip\\"]")`);
+    assert.equal(afterWheel, true, "a wheel leaves the daily tip open");
   } finally {
     if (ws && ws.readyState !== WebSocket.CLOSED) ws.close();
     await stopChrome(chrome);

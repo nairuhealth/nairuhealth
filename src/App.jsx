@@ -493,6 +493,8 @@ let scrollbarCandidate = null;
 let scrollbarCandidateTimer = 0;
 let scrollbarAwaitingScrollEnd = false;
 const scrollbarPointers = new Set();
+const scrollbarGutterPointers = new Set();
+let scrollbarSkipsFocusRestore = false;
 
 function scrollbarHeld() {
   return scrollbarSurface instanceof HTMLElement;
@@ -502,16 +504,43 @@ function scrollbarPointerHeld() {
   return scrollbarPointers.size > 0;
 }
 
+function scrollbarGutterHeld() {
+  return scrollbarGutterPointers.size > 0;
+}
+
+function pointerOnScrollbar(event) {
+  const node = event?.target;
+  const element = node && node.nodeType === 1 ? node : node?.parentElement;
+  if (!element || typeof element.closest !== "function") return false;
+  const scroller = element.closest("[data-app-scroll]");
+  if (!(scroller instanceof HTMLElement) || element !== scroller) return false;
+  const gutter = scroller.offsetWidth - scroller.clientWidth;
+  if (gutter < 1) return false;
+  const box = scroller.getBoundingClientRect();
+  const x = event.clientX;
+  const y = event.clientY;
+  if (y < box.top - 1 || y > box.bottom + 1) return false;
+  const onRight = x >= box.right - gutter - 1 && x <= box.right + 1;
+  const onLeft = x >= box.left - 1 && x <= box.left + gutter + 1;
+  return onRight || onLeft;
+}
+
 const scrollbarHoldStarted = new Set();
 
 function notifyScrollbarHoldStarted() {
   scrollbarHoldStarted.forEach((notify) => notify());
 }
 
+function dropDeferredRevealForScrollbar() {
+  deferredReveal = null;
+  cancelDeferredRevealWatch();
+}
+
 function holdScrollbarSurface(scroller) {
   const starting = !(scrollbarSurface instanceof HTMLElement);
   scrollbarSurface = scroller;
-  if (starting) notifyScrollbarHoldStarted();
+  if (scrollbarGutterHeld()) dropDeferredRevealForScrollbar();
+  if (starting && scrollbarGutterHeld()) notifyScrollbarHoldStarted();
 }
 
 function clearScrollbarHold() {
@@ -544,6 +573,7 @@ function noteScrollbarPointerDown(event) {
   if (event.button != null && event.button !== 0) return;
   if (event.pointerId == null) return;
   scrollbarPointers.add(event.pointerId);
+  if (pointerOnScrollbar(event)) scrollbarGutterPointers.add(event.pointerId);
   if (scrollbarSurface && scrollbarTimer) {
     clearTimeout(scrollbarTimer);
     scrollbarTimer = 0;
@@ -553,6 +583,7 @@ function noteScrollbarPointerDown(event) {
 function noteScrollbarPointerUp(event) {
   if (event?.pointerId == null || !scrollbarPointers.has(event.pointerId)) return;
   scrollbarPointers.delete(event.pointerId);
+  scrollbarGutterPointers.delete(event.pointerId);
   if (scrollbarPointerHeld()) return;
   if (scrollbarAwaitingScrollEnd && scrollEndSupported()) return;
   if (scrollbarSurface) releaseScrollbarHold();
@@ -560,6 +591,7 @@ function noteScrollbarPointerUp(event) {
 
 function releaseScrollbarOnFocusLoss() {
   scrollbarPointers.clear();
+  scrollbarGutterPointers.clear();
   if (scrollbarSurface) {
     releaseScrollbarHold();
     return;
@@ -1315,6 +1347,7 @@ export function bindAppScrollListeners() {
     document.removeEventListener("pointerup", onScrollbarPointerUp, true);
     document.removeEventListener("pointercancel", onScrollbarPointerUp, true);
     scrollbarPointers.clear();
+    scrollbarGutterPointers.clear();
     document.removeEventListener("wheel", onWheel, true);
     document.removeEventListener("touchstart", onTouchStart, true);
     document.removeEventListener("touchend", onTouchEnd, true);
@@ -3453,6 +3486,10 @@ function eventElement(event) {
 function revealControl(el) {
   if (!(el instanceof HTMLElement)) return;
   const inScrollSurface = !!(el.closest("[data-app-scroll]") || el.closest("#nh-modal-root, [role='dialog']"));
+  if (inScrollSurface && scrollbarHeld()) {
+    dropDeferredRevealForScrollbar();
+    return;
+  }
   if (inScrollSurface && (scrollerPressHeld() || nativeScrollHeld())) {
     if (nativeScrollHeld()) holdDeferredReveal(el);
     else deferredReveal = el;
@@ -3488,7 +3525,7 @@ function deferredRevealStillCurrent(el) {
 }
 
 function flushDeferredReveal() {
-  if (scrollerPressHeld() || nativeScrollHeld()) return;
+  if (scrollerPressHeld() || nativeScrollHeld() || scrollbarHeld()) return;
   const el = deferredReveal;
   deferredReveal = null;
   if (!(el instanceof HTMLElement) || !el.isConnected || !deferredRevealStillCurrent(el)) return;
@@ -3650,7 +3687,10 @@ export function FrameLayer({ label, onClose, returnFocus, returnSystemKey, resto
           el.inert = false;
         });
       }
-      const shouldRestore = restoreFocusRefRef.current ? restoreFocusRefRef.current.current : true;
+      const tipLayer = layerRef.current?.getAttribute("aria-label") === "Today's Health Tip";
+      const skipForScrollbar = scrollbarSkipsFocusRestore && tipLayer;
+      if (skipForScrollbar) scrollbarSkipsFocusRestore = false;
+      const shouldRestore = !skipForScrollbar && (restoreFocusRefRef.current ? restoreFocusRefRef.current.current : true);
       const triggerSnapshot = trigger;
       const systemKey = returnSystemKeyRef.current;
       const layer = layerRef.current;
@@ -9961,6 +10001,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       setScrollLayout((prev) => (prev.docked === keep ? prev : { ...prev, docked: keep, reveal: false }));
     };
     const onPointerDown = (event) => {
+      if (pointerOnScrollbar(event)) return;
       retireExpiredVoiceCancellations();
       const key = pressKeyOf(event);
       dropVoiceSuccess(key);
@@ -10512,7 +10553,10 @@ export default function App() {
   useEffect(() => bindAppScrollListeners(), []);
 
   useEffect(() => {
-    const closeTipForScrollbar = () => setShowDailyTip(false);
+    const closeTipForScrollbar = () => {
+      if (document.querySelector("[aria-label=\"Today's Health Tip\"]")) scrollbarSkipsFocusRestore = true;
+      setShowDailyTip(false);
+    };
     scrollbarHoldStarted.add(closeTipForScrollbar);
     return () => scrollbarHoldStarted.delete(closeTipForScrollbar);
   }, []);

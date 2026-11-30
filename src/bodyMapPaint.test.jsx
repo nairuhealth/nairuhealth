@@ -8436,6 +8436,42 @@ test("a short Home scrollbar drag keeps the daily tip closed after a single scro
   dom.window.close();
 });
 
+test("a programmatic Home scroll leaves the open daily tip in place", async () => {
+  const dom = installDom();
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe() {}
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => { root.render(<App />); });
+  const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+  await act(async () => {
+    start.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const scroller = document.querySelector("[data-app-scroll]");
+  assert.ok(scroller, "Home has a scroll region");
+  await new Promise((resolve) => setTimeout(resolve, 700));
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the daily tip opens before the programmatic scroll");
+  const settled = scroller.scrollTop;
+  document.body.dispatchEvent(new dom.window.PointerEvent("pointerdown", {
+    bubbles: true, button: 0, buttons: 1, pointerId: 13, pointerType: "mouse", clientX: 40, clientY: 40,
+  }));
+  scroller.scrollTop = (scroller.scrollTop || 0) + 80;
+  scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+  scroller.dispatchEvent(new dom.window.WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 40, clientX: 40, clientY: 80 }));
+  scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "a programmatic scroll and a wheel leave the daily tip open");
+  assert.equal(scroller.scrollTop, settled + 80, "the programmatic scroll keeps the offset it applied");
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("a scrollbar scrollend opens the daily tip while the pointer stays down and the next scroll closes it", async () => {
   const dom = installDom();
   dom.window.ResizeObserver = class {
@@ -8453,8 +8489,21 @@ test("a scrollbar scrollend opens the daily tip while the pointer stays down and
   });
   const scroller = document.querySelector("[data-app-scroll]");
   assert.ok(scroller, "Home has a scroll region");
-  document.body.dispatchEvent(new dom.window.PointerEvent("pointerdown", {
-    bubbles: true, button: 0, buttons: 1, pointerId: 11, pointerType: "mouse",
+  const homeControl = scroller.querySelector("button, a, [tabindex]");
+  assert.ok(homeControl, "Home has a control inside the scroller");
+  const gutterBox = { x: 0, y: 80, left: 0, right: 400, top: 80, bottom: 720, width: 400, height: 640, toJSON() { return this; } };
+  const openerBox = { x: 16, y: -180, left: 16, right: 16, top: -180, bottom: -180, width: 0, height: 0, toJSON() { return this; } };
+  const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this === scroller) return gutterBox;
+    if (this === homeControl) return openerBox;
+    return originalRect.call(this);
+  };
+  Object.defineProperty(scroller, "offsetWidth", { configurable: true, get: () => 400 });
+  Object.defineProperty(scroller, "clientWidth", { configurable: true, get: () => 385 });
+  homeControl.focus();
+  scroller.dispatchEvent(new dom.window.PointerEvent("pointerdown", {
+    bubbles: true, button: 0, buttons: 1, pointerId: 11, pointerType: "mouse", clientX: 392, clientY: 200,
   }));
   scroller.scrollTop = (scroller.scrollTop || 0) + 16;
   scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
@@ -8465,15 +8514,17 @@ test("a scrollbar scrollend opens the daily tip while the pointer stays down and
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
   assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the daily tip opens when the scrollbar scroll ends while the pointer stays down");
+  scroller.scrollTop = 320;
   await act(async () => {
-    scroller.scrollTop = (scroller.scrollTop || 0) + 16;
     scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
   assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the next scrollbar movement closes the daily tip");
+  assert.equal(scroller.scrollTop, 320, "closing the tip from the scrollbar keeps the dragged offset");
+  dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
   await act(async () => {
-    document.body.dispatchEvent(new dom.window.PointerEvent("pointerup", {
-      bubbles: true, button: 0, buttons: 0, pointerId: 11, pointerType: "mouse",
+    scroller.dispatchEvent(new dom.window.PointerEvent("pointerup", {
+      bubbles: true, button: 0, buttons: 0, pointerId: 11, pointerType: "mouse", clientX: 392, clientY: 200,
     }));
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
