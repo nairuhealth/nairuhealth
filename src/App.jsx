@@ -526,12 +526,6 @@ function scrollbarBand(scroller, event) {
     : x >= box.right - band - 1 && x <= box.right + 1;
 }
 
-function dailyTipBackdrop(element) {
-  if (!(element instanceof HTMLElement)) return false;
-  const dialog = element.closest("[aria-label=\"Today's Health Tip\"]");
-  return dialog instanceof HTMLElement && element === dialog.firstElementChild;
-}
-
 function scrollbarScrollerAt(event) {
   const element = eventElement(event);
   if (!element) return null;
@@ -539,12 +533,6 @@ function scrollbarScrollerAt(event) {
   if (direct instanceof HTMLElement && element === direct && scrollbarBand(direct, event)) {
     const gutter = direct.offsetWidth - direct.clientWidth;
     if (gutter >= 1 || event.pointerType === "mouse" || event.pointerType === "pen") return direct;
-  }
-  if (!dailyTipBackdrop(element)) return null;
-  if (event.pointerType && event.pointerType !== "mouse" && event.pointerType !== "pen") return null;
-  const scrollers = document.querySelectorAll("[data-app-scroll]");
-  for (const scroller of scrollers) {
-    if (scrollbarBand(scroller, event)) return scroller;
   }
   return null;
 }
@@ -607,27 +595,10 @@ function noteScrollbarPointerDown(event) {
   if (scroller instanceof HTMLElement) {
     scrollbarGutterPointers.add(event.pointerId);
     holdScrollbarSurface(scroller, true);
-    if (dailyTipBackdrop(eventElement(event))) {
-      event.preventDefault();
-      event.stopPropagation();
-    }
   }
   if (scrollbarSurface && scrollbarTimer) {
     clearTimeout(scrollbarTimer);
     scrollbarTimer = 0;
-  }
-}
-
-function noteScrollbarClick(event) {
-  if (!scrollbarGutterHeld()) return;
-  const element = eventElement(event);
-  if (!dailyTipBackdrop(element)) return;
-  const scrollers = document.querySelectorAll("[data-app-scroll]");
-  for (const scroller of scrollers) {
-    if (!scrollbarBand(scroller, event)) continue;
-    event.preventDefault();
-    event.stopPropagation();
-    return;
   }
 }
 
@@ -1389,7 +1360,6 @@ export function bindAppScrollListeners() {
   const onScrollEnd = (event) => noteNativeScrollEnd(event.target);
   const onScrollbarPointerDown = (event) => noteScrollbarPointerDown(event);
   const onScrollbarPointerUp = (event) => noteScrollbarPointerUp(event);
-  const onScrollbarClick = (event) => noteScrollbarClick(event);
   const onWheel = (event) => noteUserWheel(event);
   const onTouchStart = (event) => noteTouchStart(event);
   const onTouchEnd = (event) => noteTouchContactEnd(event);
@@ -1403,7 +1373,6 @@ export function bindAppScrollListeners() {
   document.addEventListener("pointerdown", onScrollbarPointerDown, true);
   document.addEventListener("pointerup", onScrollbarPointerUp, true);
   document.addEventListener("pointercancel", onScrollbarPointerUp, true);
-  document.addEventListener("click", onScrollbarClick, true);
   document.addEventListener("wheel", onWheel, { capture: true, passive: true });
   document.addEventListener("touchstart", onTouchStart, true);
   document.addEventListener("touchend", onTouchEnd, true);
@@ -1418,7 +1387,6 @@ export function bindAppScrollListeners() {
     document.removeEventListener("pointerdown", onScrollbarPointerDown, true);
     document.removeEventListener("pointerup", onScrollbarPointerUp, true);
     document.removeEventListener("pointercancel", onScrollbarPointerUp, true);
-    document.removeEventListener("click", onScrollbarClick, true);
     scrollbarPointers.clear();
     scrollbarGutterPointers.clear();
     document.removeEventListener("wheel", onWheel, true);
