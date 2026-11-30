@@ -86,6 +86,8 @@ const PAGE = `<!doctype html>
     .justify-center { justify-content: center; }
     .absolute { position: absolute; }
     .inset-0 { inset: 0; }
+    #nh-modal-root .items-end { align-items: flex-end; }
+    #nh-modal-root .overflow-hidden { overflow: hidden; }
     .h-full { height: 100%; }
     .overflow-y-auto { overflow-y: auto; }
     ${appScroll}
@@ -1150,6 +1152,41 @@ try {
     await c("Input.dispatchMouseEvent", { type: "mouseReleased", x: thumb.x, y: releaseY, button: "left", buttons: 0, clickCount: 1 });
     const opened = await waitFor(async () => evaluate(`document.querySelector("[aria-label=\\"Today's Health Tip\\"]") ? "open" : null`), "daily tip after the thumb is released");
     assert.equal(opened, "open");
+    const covered = await evaluate(`(() => {
+      const scroller = document.querySelector("[data-app-scroll]");
+      const root = document.getElementById("nh-modal-root");
+      const background = [...root.parentElement.children].find((el) => el !== root && el.contains(scroller));
+      const box = scroller.getBoundingClientRect();
+      const gutter = scroller.offsetWidth - scroller.clientWidth;
+      const x = Math.round(box.right - Math.max(gutter, 8) / 2);
+      const y = Math.round(box.top + 40);
+      const dialog = document.querySelector("[aria-label=\\"Today's Health Tip\\"]");
+      const backdrop = dialog.firstElementChild;
+      const hit = document.elementFromPoint(x, y);
+      const backdropBox = backdrop.getBoundingClientRect();
+      const bx = Math.round(backdropBox.left + backdropBox.width / 2);
+      let by = 0;
+      for (let sample = Math.round(backdropBox.top + 8); sample < backdropBox.bottom - 8; sample += 12) {
+        if (document.elementFromPoint(bx, sample) === backdrop) { by = sample; break; }
+      }
+      return {
+        inert: !!background && background.inert === true,
+        scrollbarCovered: hit !== scroller,
+        x: bx,
+        y: by,
+        backdropHit: by > 0,
+      };
+    })()`);
+    assert.equal(covered.inert, true, "the open daily tip keeps the Home background inert");
+    assert.equal(covered.scrollbarCovered, true, "the open tip covers the Home scrollbar");
+    assert.equal(covered.backdropHit, true, "a point above the tip card is the backdrop");
+    await c("Input.dispatchMouseEvent", { type: "mousePressed", x: covered.x, y: covered.y, button: "left", buttons: 1, clickCount: 1 });
+    await c("Input.dispatchMouseEvent", { type: "mouseReleased", x: covered.x, y: covered.y, button: "left", buttons: 0, clickCount: 1 });
+    const dismissed = await waitFor(async () => evaluate(`document.querySelector("[aria-label=\\"Today's Health Tip\\"]") ? null : "closed"`), "daily tip after the backdrop click");
+    assert.equal(dismissed, "closed", "a backdrop click dismisses the open daily tip");
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    const stayedClosed = await evaluate(`!!document.querySelector("[aria-label=\\"Today's Health Tip\\"]")`);
+    assert.equal(stayedClosed, false, "the backdrop click keeps the daily tip closed");
   } finally {
     if (ws && ws.readyState !== WebSocket.CLOSED) ws.close();
     await stopChrome(chrome);

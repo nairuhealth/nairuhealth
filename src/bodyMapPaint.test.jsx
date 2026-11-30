@@ -8725,7 +8725,7 @@ test("a trusted scroll from a scripted offset keeps the queued focus reveal", as
   dom.window.close();
 });
 
-test("a press on the daily tip backdrop dismisses the tip and a press on the scrollbar lets it return", async () => {
+test("an open daily tip keeps Home inert and a backdrop click dismisses it", async () => {
   const dom = installDom();
   dom.window.ResizeObserver = class {
     constructor(callback) { this.callback = callback; }
@@ -8747,34 +8747,9 @@ test("a press on the daily tip backdrop dismisses the tip and a press on the scr
   assert.ok(dialog, "the daily tip is open");
   const backdrop = dialog.firstElementChild;
   assert.ok(backdrop, "the daily tip has a backdrop");
-  const settled = scroller.scrollTop;
-  const overlayBox = { x: 0, y: 80, left: 0, right: 400, top: 80, bottom: 720, width: 400, height: 640, toJSON() { return this; } };
-  const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
-  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
-    if (this === scroller) return overlayBox;
-    return originalRect.call(this);
-  };
-  Object.defineProperty(scroller, "offsetWidth", { configurable: true, get: () => 400 });
-  Object.defineProperty(scroller, "clientWidth", { configurable: true, get: () => 385 });
-  Object.defineProperty(scroller, "clientHeight", { configurable: true, get: () => 640 });
-  Object.defineProperty(scroller, "scrollHeight", { configurable: true, get: () => 1600 });
-  await act(async () => {
-    scroller.dispatchEvent(new dom.window.PointerEvent("pointerdown", {
-      bubbles: true, button: 0, buttons: 1, pointerId: 23, pointerType: "mouse", clientX: 392, clientY: 200,
-    }));
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  });
-  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "a press on the scrollbar closes the open daily tip");
-  assert.equal(scroller.scrollTop, settled, "closing the tip from the scrollbar keeps the offset");
-  await act(async () => {
-    document.dispatchEvent(new dom.window.PointerEvent("pointerup", {
-      bubbles: true, button: 0, buttons: 0, pointerId: 23, pointerType: "mouse", clientX: 392, clientY: 200,
-    }));
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  });
-  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the daily tip returns after the scrollbar press is released");
-  const returned = document.querySelector("[aria-label=\"Today's Health Tip\"]");
-  const returnedBackdrop = returned.firstElementChild;
+  const background = [...document.getElementById("nh-modal-root").parentElement.children].find((el) => el.id !== "nh-modal-root" && el.contains(scroller));
+  assert.equal(!!background && background.inert === true, true, "the open daily tip keeps the Home background inert");
+  const returnedBackdrop = backdrop;
   const card = returnedBackdrop.firstElementChild;
   assert.ok(card, "the daily tip has a card");
   await act(async () => {
