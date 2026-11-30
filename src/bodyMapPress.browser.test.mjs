@@ -1565,10 +1565,12 @@ try {
     })()`);
     const restored = await waitFor(async () => evaluate(`document.querySelector("[aria-label=\\"Today's Health Tip\\"]") ? "open" : null`), "the taller frame brings the modeless tip back");
     assert.equal(restored, "open");
-    const released = await evaluate(`(() => {
+    const released = await waitFor(async () => evaluate(`(() => {
       const dialog = document.querySelector("[aria-label=\\"Today's Health Tip\\"]");
       const scroller = document.querySelector("[data-app-scroll]");
+      if (!dialog || !scroller) return null;
       const home = [...scroller.querySelectorAll("button")].find((button) => (button.textContent || "").includes("steps"));
+      if (!home) return null;
       let homePressed = false;
       home.addEventListener("click", () => { homePressed = true; });
       home.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, buttons: 1, pointerId: 41, pointerType: "mouse", clientX: 24, clientY: 120 }));
@@ -1576,6 +1578,7 @@ try {
       const root = document.getElementById("nh-modal-root");
       const background = [...root.parentElement.children].find((el) => el !== root && el.contains(scroller));
       const button = [...dialog.querySelectorAll("button")].find((item) => (item.textContent || "").includes("Got it"));
+      if (!button) return null;
       const box = button.getBoundingClientRect();
       const x = Math.min(Math.round(box.left + 24), window.innerWidth - 2);
       const yStart = Math.min(box.bottom - 1, window.innerHeight - 1);
@@ -1592,7 +1595,7 @@ try {
         onButton,
         homePressed,
       };
-    })()`);
+    })()`), "the paused tip stays open for Got it");
     await new Promise((resolve) => setTimeout(resolve, 50));
     const afterGotIt = await evaluate(`!!document.querySelector("[aria-label=\\"Today's Health Tip\\"]")`);
     assert.equal(released.modal, false, "an unrelated pointer release leaves the paused tip modeless");

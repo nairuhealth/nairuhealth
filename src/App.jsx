@@ -697,6 +697,10 @@ function noteScrollbarMouseDown(event) {
 function noteScrollbarMouseUp(event) {
   if (event?.button != null && event.button !== 0) return;
   scrollbarMouseDown = false;
+  if (scrollEndSupported()) {
+    if (scrollbarScrollSettled && !scrollbarPointerHeld() && scrollbarSurface instanceof HTMLElement) releaseScrollbarHold();
+    return;
+  }
   settleBrowserOwnedScrollbar();
 }
 
@@ -757,6 +761,7 @@ function noteScrollbarPointerUp(event) {
 function releaseScrollbarOnFocusLoss() {
   scrollbarPointers.clear();
   scrollbarGutterPointers.clear();
+  scrollbarMouseDown = false;
   if (scrollbarSurface) {
     releaseScrollbarHold();
     return;
@@ -1407,7 +1412,7 @@ function noteNativeScrollEnd(target) {
   const scroller = scrollingHoldTarget(target);
   if (scrollEndSupported() && scroller && scrollbarSurface === scroller) {
     scrollbarScrollSettled = true;
-    if (!scrollbarGutterHeld()) releaseScrollbarHold();
+    if (!scrollbarGutterHeld() && !scrollbarMouseDown) releaseScrollbarHold();
   }
   if (!scroller || !nativeScrollers.has(scroller)) return;
   if (touchScrollers.has(scroller) && wheelSurfaces.has(scroller)) {

@@ -21731,3 +21731,125 @@ test("a gutter press keeps the daily tip closed through scrollend until the poin
   await act(async () => { root.unmount(); });
   dom.window.close();
 });
+
+function listenForTrustedScrollbarScroll(dom) {
+  const originalAdd = dom.window.document.addEventListener.bind(dom.window.document);
+  dom.window.document.addEventListener = function addEventListener(type, listener, options) {
+    if (type !== "scroll") return originalAdd(type, listener, options);
+    return originalAdd(type, function onScroll(event) {
+      const seen = event?.detail === "scrollbar" ? new Proxy(event, {
+        get(target, prop) {
+          if (prop === "isTrusted") return true;
+          const value = Reflect.get(target, prop, target);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      }) : event;
+      return listener.call(this, seen);
+    }, options);
+  };
+}
+
+async function openHomeForScrollbarTip(dom) {
+  dom.window.ResizeObserver = class {
+    observe() {}
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => { root.render(<App />); });
+  const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+  await act(async () => {
+    start.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  return { root, scroller: document.querySelector("[data-app-scroll]") };
+}
+
+test("a mouse button held through scrollend keeps the daily tip closed until the button releases", async () => {
+  const dom = installDom();
+  if (!("onscrollend" in dom.window)) dom.window.onscrollend = null;
+  listenForTrustedScrollbarScroll(dom);
+  const { root, scroller } = await openHomeForScrollbarTip(dom);
+  try {
+    document.dispatchEvent(new dom.window.MouseEvent("mousedown", { bubbles: true, button: 0, buttons: 1 }));
+    scroller.dispatchEvent(new dom.window.CustomEvent("scroll", { bubbles: true, detail: "scrollbar" }));
+    scroller.dispatchEvent(new dom.window.Event("scrollend", { bubbles: true }));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 700));
+    });
+    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "scrollend leaves the daily tip closed while the mouse button is held");
+    await act(async () => {
+      document.dispatchEvent(new dom.window.MouseEvent("mouseup", { bubbles: true, button: 0, buttons: 0 }));
+      await new Promise((resolve) => setTimeout(resolve, 800));
+    });
+    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "releasing the mouse button after the scroll settles lets the daily tip open");
+  } finally {
+    await act(async () => { root.unmount(); });
+    dom.window.close();
+  }
+});
+
+test("a mouse button released before scrollend keeps the daily tip closed until the scroll settles", async () => {
+  const dom = installDom();
+  if (!("onscrollend" in dom.window)) dom.window.onscrollend = null;
+  listenForTrustedScrollbarScroll(dom);
+  const { root, scroller } = await openHomeForScrollbarTip(dom);
+  try {
+    document.dispatchEvent(new dom.window.MouseEvent("mousedown", { bubbles: true, button: 0, buttons: 1 }));
+    scroller.dispatchEvent(new dom.window.CustomEvent("scroll", { bubbles: true, detail: "scrollbar" }));
+    document.dispatchEvent(new dom.window.MouseEvent("mouseup", { bubbles: true, button: 0, buttons: 0 }));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 700));
+    });
+    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the daily tip stays closed after the mouse button releases and before scrollend");
+    scroller.dispatchEvent(new dom.window.Event("scrollend", { bubbles: true }));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 800));
+    });
+    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "scrollend after the mouse button releases lets the daily tip open");
+  } finally {
+    await act(async () => { root.unmount(); });
+    dom.window.close();
+  }
+});
+
+test("a blur clears a held mouse button so the next scrollbar drag opens the daily tip", async () => {
+  const dom = installDom();
+  delete dom.window.onscrollend;
+  listenForTrustedScrollbarScroll(dom);
+  const { root, scroller } = await openHomeForScrollbarTip(dom);
+  try {
+    document.dispatchEvent(new dom.window.MouseEvent("mousedown", { bubbles: true, button: 0, buttons: 1 }));
+    dom.window.dispatchEvent(new dom.window.Event("blur"));
+    scroller.dispatchEvent(new dom.window.CustomEvent("scroll", { bubbles: true, detail: "scrollbar" }));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 700));
+    });
+    const dialog = document.querySelector("[aria-label=\"Today's Health Tip\"]");
+    assert.equal(!!dialog && dialog.getAttribute("aria-modal") !== "true", true, "the next scrollbar drag opens the modeless tip with the abandoned button cleared");
+  } finally {
+    await act(async () => { root.unmount(); });
+    dom.window.close();
+  }
+});
+
+test("hiding the page clears a held mouse button so the next scrollbar drag opens the daily tip", async () => {
+  const dom = installDom();
+  delete dom.window.onscrollend;
+  listenForTrustedScrollbarScroll(dom);
+  const { root, scroller } = await openHomeForScrollbarTip(dom);
+  try {
+    document.dispatchEvent(new dom.window.MouseEvent("mousedown", { bubbles: true, button: 0, buttons: 1 }));
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+    document.dispatchEvent(new dom.window.Event("visibilitychange"));
+    scroller.dispatchEvent(new dom.window.CustomEvent("scroll", { bubbles: true, detail: "scrollbar" }));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 700));
+    });
+    const dialog = document.querySelector("[aria-label=\"Today's Health Tip\"]");
+    assert.equal(!!dialog && dialog.getAttribute("aria-modal") !== "true", true, "the next scrollbar drag opens the modeless tip after the hidden page clears the abandoned button");
+  } finally {
+    await act(async () => { root.unmount(); });
+    dom.window.close();
+  }
+});
