@@ -15948,7 +15948,12 @@ test("a touch that outlasts a PageDown settle opens the daily tip when the finge
     scroller.dispatchEvent(touch("touchend", [], [{ identifier: 4, target: scroller }]));
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
-  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the tip opens when the finger lifts without scrolling");
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the tip stays closed when the finger lifts while the PageDown settle is still armed");
+  await new Promise((resolve) => setTimeout(resolve, 160));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the tip opens once that settle ends after the finger lifts");
   await act(async () => { root.unmount(); });
   dom.window.close();
 });
@@ -16049,6 +16054,66 @@ test("a wheel that settles between PageDown keyup and the first scroll keeps the
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
   assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the tip opens once the PageDown scroll that follows the wheel has settled");
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("a wheel still settling at the PageDown deadline keeps the daily tip closed until the next scroll starts", async () => {
+  const dom = installDom();
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) {
+      const box = target.getBoundingClientRect();
+      this.callback([{ target, contentRect: box }]);
+    }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => { root.render(<App />); });
+  const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+  await act(async () => {
+    start.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const scroller = document.querySelector("[data-app-scroll]");
+  const homeControl = scroller.querySelector("button, a, [tabindex]");
+  assert.ok(homeControl, "Home has a control inside the scroller");
+  homeControl.focus();
+  await act(async () => {
+    homeControl.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "PageDown", bubbles: true, cancelable: true }));
+  });
+  await new Promise((resolve) => setTimeout(resolve, 560));
+  const pulse = () => {
+    scroller.scrollTop += 40;
+    scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+  };
+  await act(async () => {
+    scroller.dispatchEvent(new dom.window.WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 40 }));
+    pulse();
+    homeControl.dispatchEvent(new dom.window.KeyboardEvent("keyup", { key: "PageDown", bubbles: true }));
+  });
+  const pulses = setInterval(pulse, 80);
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  clearInterval(pulses);
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the tip stays closed while the wheel is still settling after the PageDown deadline");
+  await act(async () => {
+    scroller.dispatchEvent(new dom.window.Event("scrollend", { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the tip stays closed when that wheel settles before the PageDown scroll");
+  assert.equal(document.activeElement === homeControl, true, "focus stays on the Home control when that wheel settles");
+  await act(async () => {
+    scroller.scrollTop += 40;
+    scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+  });
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the tip stays closed when the next scroll starts");
+  assert.equal(!!document.querySelector("[role='dialog']"), false, "Home keeps the foreground while that scroll is moving");
+  await act(async () => {
+    scroller.dispatchEvent(new dom.window.Event("scrollend", { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the tip opens once the scroll that follows the wheel has settled");
   await act(async () => { root.unmount(); });
   dom.window.close();
 });

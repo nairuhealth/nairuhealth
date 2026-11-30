@@ -266,7 +266,10 @@ function clearKeyboardScrollWindow() {
 
 function finishKeyboardScrollWindow() {
   if (keyboardScrollKeys.size > 0) return;
-  if (nativeScrollers.size > 0 || scrollTakeovers > 0 || nativeTouchContacts.size > 0 || detachedParentSurface) return;
+  if (nativeScrollers.size > 0 || scrollTakeovers > 0 || nativeTouchContacts.size > 0 || detachedParentSurface) {
+    armKeyboardScrollSettle();
+    return;
+  }
   const pending = keyboardScrollSurfaceEl != null;
   clearKeyboardScrollWindow();
   if (pending) keyboardScrollEnded.forEach((notify) => notify());
@@ -473,8 +476,8 @@ function nativeScrollHeld() {
 function releaseKeyboardScrollAfterNativeHold() {
   if (keyboardScrollKeys.size > 0 || keyboardScrollSettleTimer) return;
   if (nativeScrollers.size > 0 || scrollTakeovers > 0 || nativeTouchContacts.size > 0 || detachedParentSurface) return;
-  if (!keyboardScrollSurfaceEl) return;
-  keyboardScrollSurfaceEl = null;
+  if (!keyboardScrollEngaged || !keyboardScrollSurfaceEl) return;
+  clearKeyboardScrollWindow();
   keyboardScrollEnded.forEach((notify) => notify());
 }
 
