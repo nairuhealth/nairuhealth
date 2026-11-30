@@ -16219,6 +16219,95 @@ test("Shift+Space on the Home scroll region keeps the daily tip closed until the
   dom.window.close();
 });
 
+test("dismissing the daily tip returns focus to the Home scroll region and keeps its offset", async () => {
+  const dom = installDom();
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) {
+      const box = target.getBoundingClientRect();
+      this.callback([{ target, contentRect: box }]);
+    }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => { root.render(<App />); });
+  const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+  await act(async () => {
+    start.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const scroller = document.querySelector("[data-app-scroll]");
+  const homeControl = scroller.querySelector("button");
+  assert.ok(homeControl, "Home has a control inside the scroller");
+  const box = (top, height, width = 180) => ({
+    x: 16, y: top, left: 16, right: 16 + width, top, bottom: top + height, width, height, toJSON() { return this; },
+  });
+  const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this === scroller) return box(0, 700, 390);
+    if (this === homeControl) return box(24, 48);
+    return originalRect.call(this);
+  };
+  scroller.focus();
+  scroller.scrollTop = 180;
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the tip opens while the Home scroll region has focus");
+  const settled = scroller.scrollTop;
+  const gotIt = [...document.querySelectorAll("button")].find((button) => (button.textContent || "").trim() === "Got it");
+  assert.ok(gotIt, "the tip has a dismiss control");
+  await act(async () => {
+    gotIt.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the tip closes from its dismiss control");
+  assert.equal(document.activeElement === scroller, true, "dismissing the tip returns focus to the Home scroll region");
+  assert.equal(scroller.scrollTop, settled, "dismissing the tip leaves the Home scroll region at its offset");
+  dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("tabbing to a tall Home scroll region leaves the Voice button floating", async () => {
+  const dom = installDom();
+  const scrollHeight = 480;
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) {
+      this.callback([{ target, contentRect: target.getBoundingClientRect() }]);
+    }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.hasAttribute("data-app-scroll")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 390, bottom: scrollHeight, width: 390, height: scrollHeight, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="home" onVoice={() => {}}>
+        <button type="button">Check in</button>
+      </ScrollAndVoice>,
+    );
+  });
+  const scroller = document.querySelector("[data-app-scroll]");
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  assert.equal(voice.getAttribute("data-voice-docked"), "false", "Voice starts floating on a tall scroll region");
+  const tabOrder = [...document.querySelectorAll("a[href], button, input, select, textarea, [tabindex]")].filter((el) => !el.disabled && el.tabIndex >= 0);
+  assert.equal(tabOrder[0] === scroller, true, "Tab reaches the tall scroll region first");
+  await act(async () => {
+    document.body.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }));
+    scroller.focus();
+  });
+  assert.equal(document.activeElement === scroller, true, "the tall scroll region has focus");
+  assert.equal(voice.getAttribute("data-voice-docked"), "false", "Voice stays floating when the scroll region has focus");
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("a wheel that ends during a touch leaves a later programmatic scroll free of a wheel hold", async () => {
   const dom = installDom();
   dom.window.ResizeObserver = class {

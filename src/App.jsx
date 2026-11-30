@@ -3260,6 +3260,7 @@ function scrollClearance(scroller, box) {
 
 function sheetReturnControl(el) {
   if (!(el instanceof HTMLElement) || !el.isConnected) return null;
+  if (el.hasAttribute("data-app-scroll")) return el;
   const box = el.getBoundingClientRect();
   const measured = box.width > 0 && box.height > 0;
   if (!measured || controlInView(el)) return el;
@@ -9025,7 +9026,7 @@ function clearanceThatKeepsOffset(scroller) {
 
 function focusedControlHeight(scroller, rect) {
   const active = document.activeElement;
-  if (!(active instanceof HTMLElement) || !scroller.contains(active)) return VOICE_CONTROL;
+  if (!(active instanceof HTMLElement) || active === scroller || !scroller.contains(active)) return VOICE_CONTROL;
   const box = active.getBoundingClientRect();
   const voiceLeft = rect.right - VOICE_GAP - VOICE_SIZE;
   const voiceRight = rect.right - VOICE_GAP;
