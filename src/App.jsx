@@ -425,6 +425,7 @@ let nativeScrollGesture = false;
 let wheelScrollActive = false;
 let wheelScrollPending = false;
 let wheelClaimedScroll = false;
+let wheelScrollSample = null;
 let programmaticWrite = null;
 let scriptedScroll = null;
 const wheelOverlapContacts = new Set();
@@ -1054,6 +1055,7 @@ function armScrollFallback(scroller) {
 function releaseWheelOwnershipForScrollbar(scroller) {
   wheelClaimedScroll = false;
   wheelScrollPending = false;
+  wheelScrollSample = null;
   wheelSurfaces.delete(scroller);
   const timer = nativeScrollTimers.get(scroller);
   if (timer) clearTimeout(timer);
@@ -1115,11 +1117,35 @@ function armOverlapWheelIdle(scroller) {
   overlapWheelTimers.set(scroller, idle);
 }
 
+function rememberWheelSample(scroller, event) {
+  if (!(scroller instanceof HTMLElement)) {
+    wheelScrollSample = null;
+    return;
+  }
+  wheelScrollSample = {
+    scroller,
+    top: scroller.scrollTop || 0,
+    left: scroller.scrollLeft || 0,
+    deltaY: event?.deltaY || 0,
+    deltaX: event?.deltaX || 0,
+  };
+}
+
+function wheelBoundaryMoved(scroller) {
+  const sample = wheelScrollSample;
+  if (!sample || sample.scroller !== scroller) return false;
+  const verticalRoom = scroller.scrollHeight - scroller.clientHeight;
+  const horizontalRoom = scroller.scrollWidth - scroller.clientWidth;
+  const vertical = sample.deltaY !== 0 && verticalRoom > 0 && verticalRoom <= 1 && Math.abs((scroller.scrollTop || 0) - sample.top) > 0;
+  const horizontal = sample.deltaX !== 0 && horizontalRoom > 0 && horizontalRoom <= 1 && Math.abs((scroller.scrollLeft || 0) - sample.left) > 0;
+  return vertical || horizontal;
+}
+
 function wheelMovesScroller(scroller, event) {
   if (!(scroller instanceof HTMLElement)) return false;
   const deltaY = event?.deltaY || 0;
   const deltaX = event?.deltaX || 0;
-  const unmeasured = scroller.scrollHeight <= scroller.clientHeight + 1 && scroller.scrollWidth <= scroller.clientWidth + 1;
+  const unmeasured = scroller.scrollHeight <= scroller.clientHeight && scroller.scrollWidth <= scroller.clientWidth;
   if (unmeasured && scroller.hasAttribute("data-app-scroll")) return deltaY > 0 || deltaX > 0;
   const vertical = deltaY < 0 ? scroller.scrollTop > 0 : deltaY > 0 && scroller.scrollTop + scroller.clientHeight < scroller.scrollHeight;
   const horizontal = deltaX < 0 ? scroller.scrollLeft > 0 : deltaX > 0 && scroller.scrollLeft + scroller.clientWidth < scroller.scrollWidth;
@@ -1147,6 +1173,7 @@ function noteUserWheel(event) {
   if (recordedMove && scrollerPresses.size > 0) pointerPressKeepsMove = true;
   else if (scrollerPresses.size === 0) clearRevealKeepsOffset();
   rememberScrollOffset(scroller);
+  rememberWheelSample(scroller, event);
   programmaticWrite = null;
   scriptedScroll = null;
   wheelScrollActive = true;
@@ -1357,24 +1384,25 @@ function noteNativeScroll(target, event) {
   if (wheelScrollActive && nativeTouchContacts.size === 0 && !nativeScrollGesture && scrollTakeovers === 0) {
     const wheelOwnedScroll = wheelScrollPending;
     const scrollbarEvidence = scrollbarGutterHeld() || (scrollbarMouseDown && scrollbarSurface instanceof HTMLElement);
-    const scrollbarTakeover = !wheelOwnedScroll && !!event?.isTrusted && !keyboardScrollOwns(scroller) && scroller.hasAttribute("data-app-scroll") && !programmaticWriteMatches(scroller) && !scriptedScrollMatches(scroller) && (!wheelClaimedScroll || scrollbarEvidence);
+    const wheelConfirmed = wheelOwnedScroll || (!scrollbarEvidence && wheelBoundaryMoved(scroller));
+    const scrollbarTakeover = !wheelConfirmed && !!event?.isTrusted && !keyboardScrollOwns(scroller) && scroller.hasAttribute("data-app-scroll") && !programmaticWriteMatches(scroller) && !scriptedScrollMatches(scroller) && (!wheelClaimedScroll || scrollbarEvidence);
     if (scrollbarTakeover) releaseWheelOwnershipForScrollbar(scroller);
     else {
       wheelScrollPending = false;
-      if (wheelOwnedScroll) {
+      if (wheelConfirmed) {
         wheelClaimedScroll = true;
         programmaticWrite = null;
         scriptedScroll = null;
       }
-      const matchingWrite = !wheelOwnedScroll && programmaticWriteMatches(scroller);
-      const scripted = !wheelOwnedScroll && scriptedScrollMatches(scroller);
-      if (!wheelOwnedScroll) scriptedScroll = null;
+      const matchingWrite = !wheelConfirmed && programmaticWriteMatches(scroller);
+      const scripted = !wheelConfirmed && scriptedScrollMatches(scroller);
+      if (!wheelConfirmed) scriptedScroll = null;
       appScrollTops.delete(scroller);
       const userWheeled = matchingWrite && !!programmaticWrite.userWheeled;
       const scriptedTrusted = (matchingWrite || scripted) && !!event?.isTrusted;
       const programmatic = matchingWrite
         ? !keyboardScrollOwns(scroller) && scroller.hasAttribute("data-app-scroll")
-        : !wheelOwnedScroll && !wheelClaimedScroll && event?.isTrusted && !keyboardScrollOwns(scroller) && scroller.hasAttribute("data-app-scroll");
+        : !wheelConfirmed && !wheelClaimedScroll && event?.isTrusted && !keyboardScrollOwns(scroller) && scroller.hasAttribute("data-app-scroll");
       if (programmatic) {
         programmaticWrite = null;
         if (!wheelClaimedScroll && !scriptedTrusted) noteScrollbarDrag(scroller, event, !!event?.isTrusted && !matchingWrite && !scripted);

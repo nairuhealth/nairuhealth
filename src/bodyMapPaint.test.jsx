@@ -8454,6 +8454,71 @@ test("opening Review categories focuses the heading and keeps the page at the to
   dom.window.close();
 });
 
+test("opening Review categories from the keyboard leaves the opener reveal free on return", async () => {
+  const dom = installDom();
+  if (!("onscrollend" in dom.window)) dom.window.onscrollend = null;
+  listenForTrustedScrollbarScroll(dom);
+  const { root, scroller } = await openHomeForScrollbarTip(dom);
+  const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
+  try {
+    assert.equal(scroller instanceof dom.window.HTMLElement, true, "Home has a scroll region");
+    const more = [...document.querySelectorAll("button")].find((button) => button.textContent.trim() === "More");
+    await act(async () => {
+      more.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+    });
+    const moreScroller = document.querySelector("[data-app-scroll]");
+    let top = moreScroller.scrollTop || 0;
+    const dispatch = moreScroller.dispatchEvent.bind(moreScroller);
+    Object.defineProperty(moreScroller, "scrollTop", {
+      configurable: true,
+      get: () => top,
+      set(value) {
+        const next = Number(value) || 0;
+        if (next === top) return;
+        top = next;
+        dispatch(new dom.window.CustomEvent("scroll", { bubbles: true, detail: "scrollbar" }));
+      },
+    });
+    top = 240;
+    moreScroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 160));
+    });
+    const review = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Review categories"));
+    assert.equal(review instanceof dom.window.HTMLElement, true, "More lists Review categories");
+    review.focus();
+    await act(async () => {
+      review.dispatchEvent(new dom.window.KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Enter", code: "Enter" }));
+      review.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+      review.dispatchEvent(new dom.window.KeyboardEvent("keyup", { bubbles: true, cancelable: true, key: "Enter", code: "Enter" }));
+    });
+    const back = [...document.querySelectorAll("button")].find((button) => button.getAttribute("aria-label") === "Back");
+    assert.equal(back instanceof dom.window.HTMLElement, true, "Review categories offers Back");
+    const box = (left, top, width, height) => ({
+      x: left, y: top, left, right: left + width, top, bottom: top + height, width, height, toJSON() { return this; },
+    });
+    dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+      if (this === moreScroller) return box(0, 80, 390, 160);
+      if (this.hasAttribute("data-categories-opener")) return box(16, 520, 300, 48);
+      return originalRect.call(this);
+    };
+    await act(async () => {
+      back.dispatchEvent(new dom.window.KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Enter", code: "Enter" }));
+      back.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+      back.dispatchEvent(new dom.window.KeyboardEvent("keyup", { bubbles: true, cancelable: true, key: "Enter", code: "Enter" }));
+    });
+    const opener = document.querySelector("[data-categories-opener]");
+    assert.equal(opener instanceof dom.window.HTMLElement, true, "More keeps the Review categories opener");
+    assert.equal(document.activeElement === opener, true, "returning from Review categories focuses the opener");
+    assert.equal(moreScroller.scrollTop > 240, true, "returning from Review categories reveals the opener");
+  } finally {
+    dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
+    document.dispatchEvent(new dom.window.MouseEvent("mouseup", { bubbles: true, button: 0, buttons: 0 }));
+    await act(async () => { root.unmount(); });
+    dom.window.close();
+  }
+});
+
 test("dragging the Home scrollbar keeps the daily tip closed until the drag settles", async () => {
   const dom = installDom();
   dom.window.ResizeObserver = class {
@@ -22117,6 +22182,74 @@ test("a fresh wheel from a fractional offset to the bottom leaves the modeless d
     assert.equal(scroller.scrollTop === 360, true, "the wheel advances Home to the bottom");
     const during = document.querySelector("[aria-label=\"Today's Health Tip\"]");
     assert.equal(!!during && during.getAttribute("aria-modal") !== "true", true, "the fractional wheel leaves the modeless daily tip open");
+  } finally {
+    await act(async () => { root.unmount(); });
+    dom.window.close();
+  }
+});
+
+test("a fresh wheel down a one-pixel range leaves the modeless daily tip open", async () => {
+  const dom = installDom();
+  delete dom.window.onscrollend;
+  listenForTrustedScrollbarScroll(dom);
+  const { root, scroller } = await openHomeForScrollbarTip(dom);
+  try {
+    scroller.dispatchEvent(new dom.window.CustomEvent("scroll", { bubbles: true, detail: "scrollbar" }));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 800));
+    });
+    const dialog = document.querySelector("[aria-label=\"Today's Health Tip\"]");
+    assert.equal(!!dialog && dialog.getAttribute("aria-modal") !== "true", true, "the idle scrollbar leaves the daily tip modeless");
+    Object.defineProperty(scroller, "scrollHeight", { configurable: true, get: () => 641 });
+    Object.defineProperty(scroller, "clientHeight", { configurable: true, get: () => 640 });
+    let top = 0;
+    Object.defineProperty(scroller, "scrollTop", {
+      configurable: true,
+      get: () => top,
+      set(value) { top = Number(value) || 0; },
+    });
+    await act(async () => {
+      scroller.dispatchEvent(new dom.window.WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 48 }));
+      top = 1;
+      scroller.dispatchEvent(new dom.window.CustomEvent("scroll", { bubbles: true, detail: "scrollbar" }));
+    });
+    assert.equal(scroller.scrollTop === 1, true, "the wheel advances Home by one pixel");
+    const during = document.querySelector("[aria-label=\"Today's Health Tip\"]");
+    assert.equal(!!during && during.getAttribute("aria-modal") !== "true", true, "a downward wheel on a one-pixel range leaves the modeless daily tip open");
+  } finally {
+    await act(async () => { root.unmount(); });
+    dom.window.close();
+  }
+});
+
+test("a fresh wheel up a one-pixel range leaves the modeless daily tip open", async () => {
+  const dom = installDom();
+  delete dom.window.onscrollend;
+  listenForTrustedScrollbarScroll(dom);
+  const { root, scroller } = await openHomeForScrollbarTip(dom);
+  try {
+    scroller.dispatchEvent(new dom.window.CustomEvent("scroll", { bubbles: true, detail: "scrollbar" }));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 800));
+    });
+    const dialog = document.querySelector("[aria-label=\"Today's Health Tip\"]");
+    assert.equal(!!dialog && dialog.getAttribute("aria-modal") !== "true", true, "the idle scrollbar leaves the daily tip modeless");
+    Object.defineProperty(scroller, "scrollHeight", { configurable: true, get: () => 641 });
+    Object.defineProperty(scroller, "clientHeight", { configurable: true, get: () => 640 });
+    let top = 1;
+    Object.defineProperty(scroller, "scrollTop", {
+      configurable: true,
+      get: () => top,
+      set(value) { top = Number(value) || 0; },
+    });
+    await act(async () => {
+      scroller.dispatchEvent(new dom.window.WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: -48 }));
+      top = 0;
+      scroller.dispatchEvent(new dom.window.CustomEvent("scroll", { bubbles: true, detail: "scrollbar" }));
+    });
+    assert.equal(scroller.scrollTop === 0, true, "the wheel returns Home to the top of the one-pixel range");
+    const during = document.querySelector("[aria-label=\"Today's Health Tip\"]");
+    assert.equal(!!during && during.getAttribute("aria-modal") !== "true", true, "an upward wheel on a one-pixel range leaves the modeless daily tip open");
   } finally {
     await act(async () => { root.unmount(); });
     dom.window.close();
