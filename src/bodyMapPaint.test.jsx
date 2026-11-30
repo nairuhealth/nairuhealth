@@ -8436,6 +8436,51 @@ test("a short Home scrollbar drag keeps the daily tip closed after a single scro
   dom.window.close();
 });
 
+test("a scrollbar scrollend opens the daily tip while the pointer stays down and the next scroll closes it", async () => {
+  const dom = installDom();
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe() {}
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => { root.render(<App />); });
+  const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+  await act(async () => {
+    start.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const scroller = document.querySelector("[data-app-scroll]");
+  assert.ok(scroller, "Home has a scroll region");
+  document.body.dispatchEvent(new dom.window.PointerEvent("pointerdown", {
+    bubbles: true, button: 0, buttons: 1, pointerId: 11, pointerType: "mouse",
+  }));
+  scroller.scrollTop = (scroller.scrollTop || 0) + 16;
+  scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+  await new Promise((resolve) => setTimeout(resolve, 700));
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the daily tip stays closed while the scrollbar scroll is underway");
+  await act(async () => {
+    scroller.dispatchEvent(new dom.window.Event("scrollend", { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the daily tip opens when the scrollbar scroll ends while the pointer stays down");
+  await act(async () => {
+    scroller.scrollTop = (scroller.scrollTop || 0) + 16;
+    scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the next scrollbar movement closes the daily tip");
+  await act(async () => {
+    document.body.dispatchEvent(new dom.window.PointerEvent("pointerup", {
+      bubbles: true, button: 0, buttons: 0, pointerId: 11, pointerType: "mouse",
+    }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("losing the window during a scrollbar drag lets the daily tip open without a pointerup", async () => {
   const dom = installDom();
   dom.window.ResizeObserver = class {

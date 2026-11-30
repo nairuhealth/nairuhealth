@@ -1312,12 +1312,16 @@ try {
     assert.equal(downs > 0, true, "the held pointer reaches the page");
     assert.equal(moved, true, "Home moves while that pointer is down");
     await evaluate(`document.querySelector("[data-app-scroll]").dispatchEvent(new Event("scrollend", { bubbles: true }))`);
-    await new Promise((resolve) => setTimeout(resolve, 800));
-    const beforeRelease = await evaluate(`!!document.querySelector("[aria-label=\\"Today's Health Tip\\"]")`);
-    assert.equal(beforeRelease, false, "the daily tip stays closed after scrollend while the pointer is down");
-    await c("Input.dispatchMouseEvent", { type: "mouseReleased", x: outside.x, y: outside.y, button: "left", buttons: 0, clickCount: 1 });
-    const opened = await waitFor(async () => evaluate(`document.querySelector("[aria-label=\\"Today's Health Tip\\"]") ? "open" : null`), "daily tip after scrollend and the pointer release");
+    const opened = await waitFor(async () => evaluate(`document.querySelector("[aria-label=\\"Today's Health Tip\\"]") ? "open" : null`), "daily tip after scrollend while the pointer stays down");
     assert.equal(opened, "open");
+    await evaluate(`(() => {
+      window.addEventListener("scrollend", (event) => event.stopPropagation(), true);
+      const scroller = document.querySelector("[data-app-scroll]");
+      scroller.scrollTop += 80;
+    })()`);
+    const closed = await waitFor(async () => evaluate(`document.querySelector("[aria-label=\\"Today's Health Tip\\"]") ? null : "closed"`), "daily tip after the next scrollbar movement");
+    assert.equal(closed, "closed");
+    await c("Input.dispatchMouseEvent", { type: "mouseReleased", x: outside.x, y: outside.y, button: "left", buttons: 0, clickCount: 1 });
   } finally {
     if (ws && ws.readyState !== WebSocket.CLOSED) ws.close();
     await stopChrome(chrome);

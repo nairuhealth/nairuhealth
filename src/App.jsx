@@ -502,6 +502,18 @@ function scrollbarPointerHeld() {
   return scrollbarPointers.size > 0;
 }
 
+const scrollbarHoldStarted = new Set();
+
+function notifyScrollbarHoldStarted() {
+  scrollbarHoldStarted.forEach((notify) => notify());
+}
+
+function holdScrollbarSurface(scroller) {
+  const starting = !(scrollbarSurface instanceof HTMLElement);
+  scrollbarSurface = scroller;
+  if (starting) notifyScrollbarHoldStarted();
+}
+
 function clearScrollbarHold() {
   if (scrollbarTimer) clearTimeout(scrollbarTimer);
   if (scrollbarCandidateTimer) clearTimeout(scrollbarCandidateTimer);
@@ -562,7 +574,7 @@ function noteScrollbarDrag(scroller, event) {
     if (scrollbarCandidateTimer) clearTimeout(scrollbarCandidateTimer);
     scrollbarCandidateTimer = 0;
     scrollbarCandidate = null;
-    scrollbarSurface = scroller;
+    holdScrollbarSurface(scroller);
     if (event?.isTrusted && scrollEndSupported()) scrollbarAwaitingScrollEnd = true;
     armScrollbarIdle();
     return;
@@ -575,7 +587,7 @@ function noteScrollbarDrag(scroller, event) {
     if (scrollbarCandidateTimer) clearTimeout(scrollbarCandidateTimer);
     scrollbarCandidateTimer = 0;
     scrollbarCandidate = null;
-    scrollbarSurface = scroller;
+    holdScrollbarSurface(scroller);
     armScrollbarIdle();
     return;
   }
@@ -1115,10 +1127,7 @@ function noteNativeScroll(target, event) {
 
 function noteNativeScrollEnd(target) {
   const scroller = scrollingHoldTarget(target);
-  if (scroller && scrollbarSurface === scroller) {
-    scrollbarAwaitingScrollEnd = false;
-    if (!scrollbarPointerHeld()) releaseScrollbarHold();
-  }
+  if (scroller && scrollbarSurface === scroller) releaseScrollbarHold();
   if (!scroller || !nativeScrollers.has(scroller)) return;
   if (touchScrollers.has(scroller) && wheelSurfaces.has(scroller)) {
     touchScrollers.delete(scroller);
@@ -10501,6 +10510,12 @@ export default function App() {
   }, []);
 
   useEffect(() => bindAppScrollListeners(), []);
+
+  useEffect(() => {
+    const closeTipForScrollbar = () => setShowDailyTip(false);
+    scrollbarHoldStarted.add(closeTipForScrollbar);
+    return () => scrollbarHoldStarted.delete(closeTipForScrollbar);
+  }, []);
 
   useEffect(() => {
     if (showWelcome || showDailyTip || dailyTipSeen || tipDue || blockTimedSheets || sheetCount > 0) return;
