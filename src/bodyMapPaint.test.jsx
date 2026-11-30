@@ -10290,6 +10290,140 @@ test("a short Home page defers a modeless tip while focus is on Voice", async ()
   dom.window.close();
 });
 
+test("a measured modeless tip steps aside when its card ends within 48 pixels of the top", async () => {
+  const dom = installDom();
+  delete dom.window.onscrollend;
+  const originalAdd = dom.window.document.addEventListener.bind(dom.window.document);
+  dom.window.document.addEventListener = function addEventListener(type, listener, options) {
+    if (type !== "scroll") return originalAdd(type, listener, options);
+    return originalAdd(type, function onScroll(event) {
+      const seen = event?.detail === "scrollbar" ? new Proxy(event, {
+        get(target, prop) {
+          if (prop === "isTrusted") return true;
+          const value = Reflect.get(target, prop, target);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      }) : event;
+      return listener.call(this, seen);
+    }, options);
+  };
+  dom.window.ResizeObserver = class {
+    observe() {}
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => { root.render(<App />); });
+  const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+  await act(async () => {
+    start.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const scroller = document.querySelector("[data-app-scroll]");
+  scroller.dispatchEvent(new dom.window.CustomEvent("scroll", { bubbles: true, detail: "scrollbar" }));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 800));
+  });
+  const opened = document.querySelector("[aria-label=\"Today's Health Tip\"]");
+  assert.equal(!!opened && opened.getAttribute("aria-modal") !== "true", true, "the idle scrollbar leaves the daily tip modeless");
+  const viewHeight = 360;
+  Object.defineProperty(scroller, "clientHeight", { configurable: true, get() { return viewHeight; } });
+  const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this === scroller || this === scroller.parentElement) return { x: 0, y: 0, top: 0, left: 0, right: 390, bottom: viewHeight, width: 390, height: viewHeight, toJSON() { return this; } };
+    if (this.classList && this.classList.contains("nh-modal-card")) return { x: 0, y: 0, top: 0, left: 0, right: 390, bottom: 44, width: 390, height: 44, toJSON() { return this; } };
+    return originalRect.call(this);
+  };
+  await act(async () => {
+    dom.window.dispatchEvent(new dom.window.Event("resize"));
+  });
+  assert.equal(!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "a measured card within 48 pixels of the top defers the modeless tip");
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("a deferred modeless tip stays down while the Home frame keeps its size", async () => {
+  const dom = installDom();
+  delete dom.window.onscrollend;
+  const originalAdd = dom.window.document.addEventListener.bind(dom.window.document);
+  dom.window.document.addEventListener = function addEventListener(type, listener, options) {
+    if (type !== "scroll") return originalAdd(type, listener, options);
+    return originalAdd(type, function onScroll(event) {
+      const seen = event?.detail === "scrollbar" ? new Proxy(event, {
+        get(target, prop) {
+          if (prop === "isTrusted") return true;
+          const value = Reflect.get(target, prop, target);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      }) : event;
+      return listener.call(this, seen);
+    }, options);
+  };
+  const callbacks = [];
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; callbacks.push(callback); }
+    observe() {}
+    disconnect() { this.callback = null; }
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => { root.render(<App />); });
+  const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+  await act(async () => {
+    start.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const scroller = document.querySelector("[data-app-scroll]");
+  scroller.dispatchEvent(new dom.window.CustomEvent("scroll", { bubbles: true, detail: "scrollbar" }));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 800));
+  });
+  const opened = document.querySelector("[aria-label=\"Today's Health Tip\"]");
+  assert.equal(!!opened && opened.getAttribute("aria-modal") !== "true", true, "the idle scrollbar leaves the daily tip modeless");
+  let cardBottom = 300;
+  let viewHeight = 360;
+  Object.defineProperty(scroller, "clientHeight", { configurable: true, get() { return viewHeight; } });
+  const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this === scroller || this === scroller.parentElement) return { x: 0, y: 0, top: 0, left: 0, right: 390, bottom: viewHeight, width: 390, height: viewHeight, toJSON() { return this; } };
+    if (this.classList && this.classList.contains("nh-modal-card")) {
+      const height = 220;
+      const top = cardBottom - height;
+      return { x: 0, y: top, top, left: 0, right: 390, bottom: cardBottom, width: 390, height, toJSON() { return this; } };
+    }
+    return originalRect.call(this);
+  };
+  cardBottom = 70;
+  await act(async () => {
+    dom.window.dispatchEvent(new dom.window.Event("resize"));
+  });
+  assert.equal(!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the short frame defers the modeless tip");
+  let cameBack = false;
+  const watch = new dom.window.MutationObserver((records) => {
+    for (const record of records) {
+      for (const node of record.addedNodes) {
+        if (node.nodeType === 1 && (node.getAttribute?.("aria-label") === "Today's Health Tip" || node.querySelector?.("[aria-label=\"Today's Health Tip\"]"))) cameBack = true;
+      }
+    }
+  });
+  watch.observe(document.body, { childList: true, subtree: true });
+  await act(async () => {
+    callbacks.forEach((callback) => callback && callback());
+  });
+  assert.equal(cameBack, false, "a same-size Home frame leaves the deferred tip down");
+  assert.equal(!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the deferred tip stays down at the same Home size");
+  viewHeight = 640;
+  cardBottom = 640;
+  await act(async () => {
+    callbacks.forEach((callback) => callback && callback());
+  });
+  const returned = document.querySelector("[aria-label=\"Today's Health Tip\"]");
+  assert.equal(!!returned && returned.getAttribute("aria-modal") !== "true", true, "a taller Home frame brings the deferred tip back");
+  watch.disconnect();
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("a tall modeless tip keeps the Home scrollport inside its frame", async () => {
   const dom = installDom();
   delete dom.window.onscrollend;

@@ -4017,6 +4017,8 @@ function modelessTipMinimum(card) {
 }
 
 let tipDeferred = false;
+let tipDeferScrollFrame = 0;
+let tipDeferOverlayFrame = 0;
 const tipDeferListeners = new Set();
 
 function subscribeTipDefer(listener) {
@@ -4025,10 +4027,33 @@ function subscribeTipDefer(listener) {
   return () => tipDeferListeners.delete(listener);
 }
 
+function readModelessFrames() {
+  const scroller = document.querySelector("[data-app-scroll]");
+  const scroll = scroller instanceof HTMLElement ? (usableScrollView(scroller).height || 0) : 0;
+  const overlay = document.getElementById("nh-modal-root");
+  const overlayBox = overlay instanceof HTMLElement ? overlay.getBoundingClientRect() : null;
+  return { scroll, overlay: overlayBox?.height || 0 };
+}
+
+function rememberTipDeferFrame() {
+  const frame = readModelessFrames();
+  tipDeferScrollFrame = frame.scroll;
+  tipDeferOverlayFrame = frame.overlay;
+}
+
+function tipDeferFrameGrew() {
+  const frame = readModelessFrames();
+  return frame.scroll > tipDeferScrollFrame + 0.5 || frame.overlay > tipDeferOverlayFrame + 0.5;
+}
+
 function publishTipDefer(deferred) {
   const next = !!deferred;
   if (next === tipDeferred) return;
   tipDeferred = next;
+  if (!next) {
+    tipDeferScrollFrame = 0;
+    tipDeferOverlayFrame = 0;
+  }
   tipDeferListeners.forEach((listener) => listener(next));
 }
 
@@ -4053,6 +4078,7 @@ function deferModelessTip(card) {
   publishTipCap(0);
   card.style.maxHeight = "";
   releaseModelessTipScroll(document.querySelector("[data-app-scroll]"));
+  rememberTipDeferFrame();
   publishTipDefer(true);
   if (tipOwnsFocus) focusVisibleHomeControl(document.querySelector("[data-app-scroll]"));
 }
@@ -4070,8 +4096,9 @@ function fitModelessTipBand(el) {
   const cardBox = card.getBoundingClientRect();
   if (view.height <= 0 || cardBox.height <= 0) return false;
   const edge = 8;
-  const laidOut = cardBox.width > 40 && cardBox.bottom > view.top + 48 && cardBox.top < view.bottom;
-  if (!laidOut) return false;
+  const intersects = cardBox.width > 40 && cardBox.height > 0 && cardBox.bottom > view.top && cardBox.top < view.bottom;
+  const settled = intersects && (cardBox.height >= MODELESS_TIP_BODY || cardBox.bottom > view.top + 48);
+  if (!settled) return false;
   const controlHeight = focusedHome ? el.getBoundingClientRect().height : 0;
   if (focusedHome && !(controlHeight > 0)) return false;
   const usableTop = view.top + edge + (controlHeight > 0 ? controlHeight + edge : 0);
@@ -4564,6 +4591,20 @@ function DailyTipModal({ tip, onClose, returnFocus, modal = true }) {
     };
   }, [presentedModal]);
   useLayoutEffect(() => {
+    if (presentedModal) return;
+    if (tipDeferredNow) {
+      tipWasDeferred.current = true;
+      return;
+    }
+    if (tipWasDeferred.current) {
+      tipWasDeferred.current = false;
+      refitModelessTip();
+      return;
+    }
+    const changed = reserveModelessTipScroll(document.querySelector("[data-app-scroll]"));
+    if (!changed) recheckHomeFocusUnderTip();
+  }, [presentedModal, tipDeferredNow]);
+  useLayoutEffect(() => {
     if (presentedModal) return undefined;
     const onResize = () => {
       if (tipDeferred) {
@@ -4572,32 +4613,35 @@ function DailyTipModal({ tip, onClose, returnFocus, modal = true }) {
       }
       refitModelessTip();
     };
-    if (tipDeferredNow) tipWasDeferred.current = true;
-    else if (tipWasDeferred.current) {
-      tipWasDeferred.current = false;
-      refitModelessTip();
-    } else {
-      const changed = reserveModelessTipScroll(document.querySelector("[data-app-scroll]"));
-      if (!changed) recheckHomeFocusUnderTip();
-    }
-    const scroller = document.querySelector("[data-app-scroll]");
-    const card = document.querySelector("[aria-label=\"Today's Health Tip\"] .nh-modal-card");
     const onFrameResize = () => {
       if (tipDeferred) {
-        publishTipDefer(false);
+        if (tipDeferFrameGrew()) publishTipDefer(false);
         return;
       }
       refitModelessTip();
     };
+    const scroller = document.querySelector("[data-app-scroll]");
+    const frame = scroller?.parentElement;
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(onFrameResize);
     if (scroller instanceof HTMLElement && observer) observer.observe(scroller);
-    if (card instanceof HTMLElement && observer) observer.observe(card);
+    if (frame instanceof HTMLElement && observer) observer.observe(frame);
     window.addEventListener("resize", onResize);
     return () => {
       observer?.disconnect();
       window.removeEventListener("resize", onResize);
     };
-  }, [presentedModal, voiceClearance, tipDeferredNow]);
+  }, [presentedModal]);
+  useLayoutEffect(() => {
+    if (presentedModal || tipDeferredNow) return undefined;
+    const onFrameResize = () => {
+      if (tipDeferred) return;
+      refitModelessTip();
+    };
+    const card = document.querySelector("[aria-label=\"Today's Health Tip\"] .nh-modal-card");
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(onFrameResize);
+    if (card instanceof HTMLElement && observer) observer.observe(card);
+    return () => observer?.disconnect();
+  }, [presentedModal, tipDeferredNow]);
   useLayoutEffect(() => {
     if (presentedModal) return undefined;
     return () => {
