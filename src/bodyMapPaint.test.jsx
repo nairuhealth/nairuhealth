@@ -21912,6 +21912,30 @@ test("a trusted scrollbar scroll after scrollend closes the open daily tip until
   }
 });
 
+test("a thumb scroll after a claimed wheel scroll closes the modeless daily tip", async () => {
+  const dom = installDom();
+  delete dom.window.onscrollend;
+  listenForTrustedScrollbarScroll(dom);
+  const { root, scroller } = await openHomeForScrollbarTip(dom);
+  try {
+    scroller.dispatchEvent(new dom.window.CustomEvent("scroll", { bubbles: true, detail: "scrollbar" }));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 800));
+    });
+    const dialog = document.querySelector("[aria-label=\"Today's Health Tip\"]");
+    assert.equal(!!dialog && dialog.getAttribute("aria-modal") !== "true", true, "the idle scrollbar leaves the daily tip modeless");
+    await act(async () => {
+      scroller.dispatchEvent(new dom.window.WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 40 }));
+      scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+      scroller.dispatchEvent(new dom.window.CustomEvent("scroll", { bubbles: true, detail: "scrollbar" }));
+    });
+    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the thumb movement after the claimed wheel scroll closes the modeless daily tip");
+  } finally {
+    await act(async () => { root.unmount(); });
+    dom.window.close();
+  }
+});
+
 test("a thumb returning to a revealed offset keeps the daily tip closed", async () => {
   const dom = installDom();
   if (!("onscrollend" in dom.window)) dom.window.onscrollend = null;

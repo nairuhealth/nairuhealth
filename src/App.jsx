@@ -1050,6 +1050,17 @@ function armScrollFallback(scroller) {
   nativeScrollTimers.set(scroller, fallback);
 }
 
+function releaseWheelOwnershipForScrollbar(scroller) {
+  wheelClaimedScroll = false;
+  wheelScrollPending = false;
+  wheelSurfaces.delete(scroller);
+  const timer = nativeScrollTimers.get(scroller);
+  if (timer) clearTimeout(timer);
+  nativeScrollTimers.delete(scroller);
+  nativeScrollers.delete(scroller);
+  if (wheelSurfaces.size === 0) wheelScrollActive = false;
+}
+
 function armWheelIdle(scroller) {
   const timer = nativeScrollTimers.get(scroller);
   if (timer) clearTimeout(timer);
@@ -1344,38 +1355,42 @@ function noteNativeScroll(target, event) {
   if (!scroller) return;
   if (wheelScrollActive && nativeTouchContacts.size === 0 && !nativeScrollGesture && scrollTakeovers === 0) {
     const wheelOwnedScroll = wheelScrollPending;
-    wheelScrollPending = false;
-    if (wheelOwnedScroll) {
-      wheelClaimedScroll = true;
-      programmaticWrite = null;
-      scriptedScroll = null;
+    const scrollbarTakeover = !wheelOwnedScroll && !!event?.isTrusted && !keyboardScrollOwns(scroller) && scroller.hasAttribute("data-app-scroll") && !programmaticWriteMatches(scroller) && !scriptedScrollMatches(scroller);
+    if (scrollbarTakeover) releaseWheelOwnershipForScrollbar(scroller);
+    else {
+      wheelScrollPending = false;
+      if (wheelOwnedScroll) {
+        wheelClaimedScroll = true;
+        programmaticWrite = null;
+        scriptedScroll = null;
+      }
+      const matchingWrite = !wheelOwnedScroll && programmaticWriteMatches(scroller);
+      const scripted = !wheelOwnedScroll && scriptedScrollMatches(scroller);
+      if (!wheelOwnedScroll) scriptedScroll = null;
+      appScrollTops.delete(scroller);
+      const userWheeled = matchingWrite && !!programmaticWrite.userWheeled;
+      const scriptedTrusted = (matchingWrite || scripted) && !!event?.isTrusted;
+      const programmatic = matchingWrite
+        ? !keyboardScrollOwns(scroller) && scroller.hasAttribute("data-app-scroll")
+        : !wheelOwnedScroll && !wheelClaimedScroll && event?.isTrusted && !keyboardScrollOwns(scroller) && scroller.hasAttribute("data-app-scroll");
+      if (programmatic) {
+        programmaticWrite = null;
+        if (!wheelClaimedScroll && !scriptedTrusted) noteScrollbarDrag(scroller, event, !!event?.isTrusted && !matchingWrite && !scripted);
+        adoptProgrammaticOffset(scroller);
+        if (userWheeled) gestureScrollMovedFlag = true;
+        else if (!wheelClaimedScroll) gestureScrollMovedFlag = false;
+      } else {
+        if (matchingWrite) programmaticWrite = null;
+        noteGestureScroll(scroller);
+        noteScrollerMovement(scroller);
+      }
+      wheelSurfaces.add(scroller);
+      nativeScrollers.add(scroller);
+      consumeDetachedParent(scroller);
+      watchTouchTargets();
+      armWheelIdle(scroller);
+      return;
     }
-    const matchingWrite = !wheelOwnedScroll && programmaticWriteMatches(scroller);
-    const scripted = !wheelOwnedScroll && scriptedScrollMatches(scroller);
-    if (!wheelOwnedScroll) scriptedScroll = null;
-    appScrollTops.delete(scroller);
-    const userWheeled = matchingWrite && !!programmaticWrite.userWheeled;
-    const scriptedTrusted = (matchingWrite || scripted) && !!event?.isTrusted;
-    const programmatic = matchingWrite
-      ? !keyboardScrollOwns(scroller) && scroller.hasAttribute("data-app-scroll")
-      : !wheelOwnedScroll && !wheelClaimedScroll && event?.isTrusted && !keyboardScrollOwns(scroller) && scroller.hasAttribute("data-app-scroll");
-    if (programmatic) {
-      programmaticWrite = null;
-      if (!wheelClaimedScroll && !scriptedTrusted) noteScrollbarDrag(scroller, event, !!event?.isTrusted && !matchingWrite && !scripted);
-      adoptProgrammaticOffset(scroller);
-      if (userWheeled) gestureScrollMovedFlag = true;
-      else if (!wheelClaimedScroll) gestureScrollMovedFlag = false;
-    } else {
-      if (matchingWrite) programmaticWrite = null;
-      noteGestureScroll(scroller);
-      noteScrollerMovement(scroller);
-    }
-    wheelSurfaces.add(scroller);
-    nativeScrollers.add(scroller);
-    consumeDetachedParent(scroller);
-    watchTouchTargets();
-    armWheelIdle(scroller);
-    return;
   }
   if (keyboardScrollOwns(scroller) && !wheelScrollActive && nativeTouchContacts.size === 0 && scrollTakeovers === 0 && !detachedParentSurface) {
     noteGestureScroll(scroller);
