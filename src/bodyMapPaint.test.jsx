@@ -15753,6 +15753,57 @@ test("a daily tip stays closed during a wheel scroll and opens once scrolling se
   dom.window.close();
 });
 
+test("a daily tip stays closed while PageDown scrolls Home and opens after the key and the scroll settle", async () => {
+  const dom = installDom();
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) {
+      const box = target.getBoundingClientRect();
+      this.callback([{ target, contentRect: box }]);
+    }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => { root.render(<App />); });
+  const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+  await act(async () => {
+    start.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const scroller = document.querySelector("[data-app-scroll]");
+  const homeControl = scroller.querySelector("button, a, [tabindex]");
+  assert.ok(homeControl, "Home has a control inside the scroller");
+  homeControl.focus();
+  const pulse = () => {
+    scroller.scrollTop += 40;
+    scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+  };
+  await act(async () => {
+    homeControl.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "PageDown", bubbles: true, cancelable: true }));
+  });
+  const pulses = setInterval(pulse, 80);
+  pulse();
+  await new Promise((resolve) => setTimeout(resolve, 360));
+  clearInterval(pulses);
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the tip stays closed while PageDown is scrolling");
+  assert.equal(!!document.querySelector("[role='dialog']"), false, "Home keeps the foreground while PageDown is scrolling");
+  assert.equal(document.activeElement === homeControl, true, "focus stays on the Home control while PageDown is scrolling");
+  await act(async () => {
+    pulse();
+    homeControl.dispatchEvent(new dom.window.KeyboardEvent("keyup", { key: "PageDown", bubbles: true }));
+  });
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the tip stays closed after PageDown lifts until the scroll settles");
+  await act(async () => {
+    scroller.dispatchEvent(new dom.window.Event("scrollend", { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the tip opens once PageDown is released and the scroll settles");
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("a wheel that ends during a touch leaves a later programmatic scroll free of a wheel hold", async () => {
   const dom = installDom();
   dom.window.ResizeObserver = class {

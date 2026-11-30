@@ -229,6 +229,48 @@ function keyboardActivationHeld() {
   return keyboardActivations.size > 0;
 }
 
+const keyboardScrollKeys = new Set();
+const keyboardScrollEnded = new Set();
+
+function keyboardScrollKey(event) {
+  const key = event.key;
+  if (key === "PageDown" || key === "PageUp" || key === "Home" || key === "End") return key;
+  if (key === "ArrowDown" || key === "ArrowUp" || key === "ArrowLeft" || key === "ArrowRight") return key;
+  return "";
+}
+
+function keyboardScrollSurface(event) {
+  const node = event.target;
+  const el = node && node.nodeType === 1 ? node : node?.parentElement;
+  if (!el || typeof el.closest !== "function") return null;
+  if (el.closest("#nh-modal-root, [role='dialog']")) return null;
+  return el.closest("[data-app-scroll]");
+}
+
+function noteKeyboardScroll(event) {
+  if (event.repeat || event.altKey || event.ctrlKey || event.metaKey) return;
+  const key = keyboardScrollKey(event);
+  if (!key || !keyboardScrollSurface(event)) return;
+  keyboardScrollKeys.add(key);
+}
+
+function finishKeyboardScroll(event) {
+  const key = keyboardScrollKey(event);
+  if (!key || !keyboardScrollKeys.delete(key)) return;
+  if (keyboardScrollKeys.size > 0) return;
+  keyboardScrollEnded.forEach((notify) => notify());
+}
+
+function cancelKeyboardScroll() {
+  if (keyboardScrollKeys.size === 0) return;
+  keyboardScrollKeys.clear();
+  keyboardScrollEnded.forEach((notify) => notify());
+}
+
+function keyboardScrollHeld() {
+  return keyboardScrollKeys.size > 0;
+}
+
 function homeEditorFocused() {
   if (typeof document === "undefined") return false;
   const active = document.activeElement;
@@ -822,6 +864,16 @@ function noteNativeScroll(target) {
     armWheelIdle(scroller);
     return;
   }
+  if (keyboardScrollHeld() && !wheelScrollActive && nativeTouchContacts.size === 0 && scrollTakeovers === 0 && !detachedParentSurface) {
+    noteGestureScroll(scroller);
+    noteScrollerMovement(scroller);
+    nativeScrollGesture = true;
+    nativeScrollers.add(scroller);
+    watchTouchTargets();
+    if (scrollEndSupported()) armWheelIdle(scroller);
+    else armScrollFallback(scroller);
+    return;
+  }
   const keptParent = !!(detachedParentSurface && detachedParentSurface.isConnected && scroller === detachedParentSurface);
   if (!nativeScrollGesture && scrollTakeovers === 0 && nativeTouchContacts.size === 0 && !keptParent) return;
   noteGestureScroll(scroller);
@@ -980,11 +1032,22 @@ function beginScrollTakeover() {
 }
 
 export function bindAppScrollListeners() {
-  const onKeyDown = (event) => noteKeyboardActivation(event);
-  const onKeyUp = (event) => finishKeyboardActivation(event);
-  const onBlur = () => cancelKeyboardActivations();
+  const onKeyDown = (event) => {
+    noteKeyboardScroll(event);
+    noteKeyboardActivation(event);
+  };
+  const onKeyUp = (event) => {
+    finishKeyboardScroll(event);
+    finishKeyboardActivation(event);
+  };
+  const onBlur = () => {
+    cancelKeyboardScroll();
+    cancelKeyboardActivations();
+  };
   const onVisibility = () => {
-    if (document.visibilityState === "hidden") cancelKeyboardActivations();
+    if (document.visibilityState !== "hidden") return;
+    cancelKeyboardScroll();
+    cancelKeyboardActivations();
   };
   const onScroll = (event) => noteNativeScroll(event.target);
   const onScrollEnd = (event) => noteNativeScrollEnd(event.target);
@@ -1014,6 +1077,7 @@ export function bindAppScrollListeners() {
     document.removeEventListener("touchend", onTouchEnd, true);
     document.removeEventListener("touchcancel", onTouchCancel, true);
     keyboardActivations.clear();
+    keyboardScrollKeys.clear();
     clearNativeScrollHold();
   };
 }
@@ -1050,13 +1114,14 @@ function clearNativeScrollHold() {
 }
 
 function timedSheetHeld() {
-  return scrollerPressHeld() || keyboardActivationHeld() || homeEditorFocused() || voiceSuccessAwaiting() || nativeScrollHeld();
+  return scrollerPressHeld() || keyboardActivationHeld() || keyboardScrollHeld() || homeEditorFocused() || voiceSuccessAwaiting() || nativeScrollHeld();
 }
 
 function subscribeTimedSheetRetry(retry) {
   const afterRelease = () => afterActivation(retry);
   scrollerPressEnded.add(afterRelease);
   keyboardActivationEnded.add(afterRelease);
+  keyboardScrollEnded.add(afterRelease);
   pendingVoiceSuccessEnded.add(afterRelease);
   nativeScrollEnded.add(afterRelease);
   const onFocus = () => afterActivation(retry);
@@ -1065,6 +1130,7 @@ function subscribeTimedSheetRetry(retry) {
   return () => {
     scrollerPressEnded.delete(afterRelease);
     keyboardActivationEnded.delete(afterRelease);
+    keyboardScrollEnded.delete(afterRelease);
     pendingVoiceSuccessEnded.delete(afterRelease);
     nativeScrollEnded.delete(afterRelease);
     document.removeEventListener("focusout", onFocus);
