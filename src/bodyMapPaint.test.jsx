@@ -9109,6 +9109,122 @@ test("Escape on a modeless daily tip leaves focus on Home", async () => {
   dom.window.close();
 });
 
+test("closing Voice returns focus while a modeless daily tip is open", async () => {
+  const dom = installDom();
+  delete dom.window.onscrollend;
+  const originalAdd = dom.window.document.addEventListener.bind(dom.window.document);
+  dom.window.document.addEventListener = function addEventListener(type, listener, options) {
+    if (type !== "scroll") return originalAdd(type, listener, options);
+    return originalAdd(type, function onScroll(event) {
+      const seen = event?.detail === "scrollbar" ? new Proxy(event, {
+        get(target, prop) {
+          if (prop === "isTrusted") return true;
+          const value = Reflect.get(target, prop, target);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      }) : event;
+      return listener.call(this, seen);
+    }, options);
+  };
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe() {}
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => { root.render(<App />); });
+  const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+  await act(async () => {
+    start.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const scroller = document.querySelector("[data-app-scroll]");
+  scroller.dispatchEvent(new dom.window.CustomEvent("scroll", { bubbles: true, detail: "scrollbar" }));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 800));
+  });
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]") && !!voice, true, "the modeless tip and Voice button are on the page");
+  await act(async () => {
+    voice.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  assert.equal(!!document.querySelector("[role='dialog'][aria-label='Voice assistant']"), true, "Voice opens over the modeless tip");
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "Voice hides the daily tip");
+  await act(async () => {
+    document.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  });
+  assert.equal(!!document.querySelector("[role='dialog'][aria-label='Voice assistant']"), false, "Escape closes Voice");
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the modeless tip returns after Voice closes");
+  assert.equal(document.activeElement === voice, true, "closing Voice returns focus to the Voice button");
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("dismissing a modeless daily tip keeps a scrolled Home page still", async () => {
+  const dom = installDom();
+  delete dom.window.onscrollend;
+  const originalAdd = dom.window.document.addEventListener.bind(dom.window.document);
+  dom.window.document.addEventListener = function addEventListener(type, listener, options) {
+    if (type !== "scroll") return originalAdd(type, listener, options);
+    return originalAdd(type, function onScroll(event) {
+      const seen = event?.detail === "scrollbar" ? new Proxy(event, {
+        get(target, prop) {
+          if (prop === "isTrusted") return true;
+          const value = Reflect.get(target, prop, target);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      }) : event;
+      return listener.call(this, seen);
+    }, options);
+  };
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe() {}
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => { root.render(<App />); });
+  const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+  await act(async () => {
+    start.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const scroller = document.querySelector("[data-app-scroll]");
+  const steps = [...scroller.querySelectorAll("button")].find((button) => (button.textContent || "").includes("steps"));
+  steps.focus();
+  scroller.dispatchEvent(new dom.window.CustomEvent("scroll", { bubbles: true, detail: "scrollbar" }));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 800));
+  });
+  const dialog = document.querySelector("[aria-label=\"Today's Health Tip\"]");
+  const gotIt = [...dialog.querySelectorAll("button")].find((button) => (button.textContent || "").includes("Got it"));
+  assert.equal(!!dialog && !!gotIt, true, "the modeless tip is open");
+  const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this === scroller) return { x: 0, y: 80, top: 80, left: 0, right: 390, bottom: 720, width: 390, height: 640, toJSON() { return this; } };
+    if (this === steps) return { x: 16, y: -400, top: -400, left: 16, right: 200, bottom: -360, width: 184, height: 40, toJSON() { return this; } };
+    return originalRect.call(this);
+  };
+  scroller.scrollTop = 240;
+  await act(async () => {
+    dom.window.dispatchEvent(new dom.window.Event("blur"));
+  });
+  const liveTip = document.querySelector("[aria-label=\"Today's Health Tip\"]");
+  const liveGotIt = [...(liveTip?.querySelectorAll("button") || [])].find((button) => (button.textContent || "").includes("Got it"));
+  assert.equal(!!liveGotIt, true, "the modeless tip stays open after the scrollbar hold clears");
+  liveGotIt.focus();
+  await act(async () => {
+    liveGotIt.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  });
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "Enter dismisses the modeless tip");
+  assert.equal(scroller.scrollTop === 240, true, "dismissing the modeless tip leaves the scrolled page still");
+  assert.equal(document.activeElement === scroller || (!!scroller.contains(document.activeElement) && document.activeElement !== steps), true, "focus lands on the Home scroll region");
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("a scrollbar scrollend opens the daily tip while the pointer stays down and the next scroll closes it", async () => {
   const dom = installDom();
   dom.window.ResizeObserver = class {

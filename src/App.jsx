@@ -638,8 +638,12 @@ function noteScrollbarPointerDown(event) {
   if (!event || event.pointerType === "touch") return;
   if (event.button != null && event.button !== 0) return;
   if (event.pointerId == null) return;
-  scrollbarPointers.add(event.pointerId);
   const scroller = scrollbarScrollerAt(event);
+  if (scrollbarBrowserOwned && !(scroller instanceof HTMLElement)) {
+    if (scrollbarSurface) scheduleScrollbarIdle();
+    return;
+  }
+  scrollbarPointers.add(event.pointerId);
   if (scroller instanceof HTMLElement) {
     scrollbarGutterPointers.add(event.pointerId);
     holdScrollbarSurface(scroller, true);
@@ -1283,8 +1287,9 @@ function noteNativeScroll(target, event) {
     if (!wheelScrollActive && !keyboardScrollOwns(scroller) && scroller.hasAttribute("data-app-scroll")) {
       const scripted = scriptedScrollMatches(scroller);
       scriptedScroll = null;
-      if (scripted && event?.isTrusted) retryScriptedReveal(scroller);
-      else noteScrollbarDrag(scroller, event, !!event?.isTrusted && !scripted);
+      const appOwned = scripted || takeAppScroll(scroller);
+      if (appOwned && event?.isTrusted) retryScriptedReveal(scroller);
+      else noteScrollbarDrag(scroller, event, !!event?.isTrusted && !appOwned);
     }
     return;
   }
@@ -1648,9 +1653,18 @@ function writeAppScrollTop(scroller, top) {
   rememberScrollWrite(scroller, applied, scroller.scrollLeft || 0);
 }
 
+const appScrollTops = new WeakMap();
+
+function takeAppScroll(scroller) {
+  const marked = appScrollTops.has(scroller) && appScrollTops.get(scroller) === (scroller.scrollTop || 0);
+  appScrollTops.delete(scroller);
+  return marked;
+}
+
 function rememberScrollWrite(scroller, top, left) {
   if (scroller instanceof HTMLElement && scroller.hasAttribute("data-app-scroll")) {
     scriptedScroll = { scroller, top: Number(top) || 0, left: Number(left) || 0 };
+    appScrollTops.set(scroller, scriptedScroll.top);
   }
   if (!wheelScrollActive || !(scroller instanceof HTMLElement) || !scroller.hasAttribute("data-app-scroll")) return;
   const movedBeforeWrite = gestureScrollMoved();
@@ -1701,7 +1715,11 @@ function subscribeScrollerScroll(scroller, note) {
           const top = key === "scrollTop" ? Number(value) || 0 : scroller.scrollTop || 0;
           const left = key === "scrollLeft" ? Number(value) || 0 : scroller.scrollLeft || 0;
           rememberScrollWrite(scroller, top, left);
+          const pendingWrite = scriptedScroll;
           desc.set.call(this, value);
+          const appliedTop = scroller.scrollTop || 0;
+          const appliedLeft = scroller.scrollLeft || 0;
+          if (scriptedScroll === pendingWrite && (appliedTop !== top || appliedLeft !== left)) rememberScrollWrite(scroller, appliedTop, appliedLeft);
           notify();
         },
       });
@@ -3620,7 +3638,12 @@ function WelcomeScreen({ onGetStarted }) {
    UPLOAD SOURCE SHEET (Camera / Photos / Pick a File)
 ----------------------------------------------------------------*/
 let openSheetCount = 0;
+let modelessSheetCount = 0;
 const sheetWatchers = new Set();
+
+function focusOwningSheetCount() {
+  return Math.max(0, openSheetCount - modelessSheetCount);
+}
 let pendingSheetReturn = null;
 
 function claimPendingSheetReturn() {
@@ -3647,13 +3670,14 @@ function handoffModelessTipFocus(returnFocus) {
   const home = homeScrollRegion();
   const opener = returnFocus instanceof HTMLElement && returnFocus.isConnected && !layer.contains(returnFocus) ? returnFocus : null;
   const insideHome = !!(opener && home instanceof HTMLElement && (opener === home || home.contains(opener)));
+  const visibleOpener = insideHome ? sheetReturnControl(opener) : null;
   const fallback = home instanceof HTMLElement
-    ? [...home.querySelectorAll("button, a, input, select, textarea")].find((el) => el instanceof HTMLElement && !el.disabled)
+    ? [...home.querySelectorAll("button, a, input, select, textarea")].find((el) => el instanceof HTMLElement && !el.disabled && controlInView(el))
     : null;
-  const destination = (insideHome ? opener : null) || fallback || home;
+  const destination = visibleOpener || fallback || home;
   if (!(destination instanceof HTMLElement) || !destination.isConnected) return;
   if (destination.tabIndex < 0) destination.tabIndex = -1;
-  destination.focus({ preventScroll: true });
+  focusWithoutScrolling(destination);
 }
 
 function voiceBottomObstacle(view, box) {
@@ -3865,7 +3889,14 @@ export function FrameLayer({ label, onClose, returnFocus, returnSystemKey, resto
     const background = frame ? [...frame.children].filter((el) => el.id !== "nh-modal-root") : [];
     const previousLayers = modalRoot ? [...modalRoot.children].filter((el) => el !== layerRef.current) : [];
     openSheetCount += 1;
+    if (!modal) modelessSheetCount += 1;
     emitSheets();
+    let modelessContainedFocus = false;
+    const rememberModelessFocus = () => {
+      if (modal) return;
+      modelessContainedFocus = !!layerRef.current?.contains(document.activeElement);
+    };
+    document.addEventListener("focusin", rememberModelessFocus);
     if (modal) {
       background.forEach((el) => {
         el.inert = true;
@@ -3933,7 +3964,9 @@ export function FrameLayer({ label, onClose, returnFocus, returnSystemKey, resto
     document.addEventListener("keydown", onKey);
     return () => {
       document.removeEventListener("keydown", onKey);
+      document.removeEventListener("focusin", rememberModelessFocus);
       openSheetCount -= 1;
+      if (!modal) modelessSheetCount = Math.max(0, modelessSheetCount - 1);
       emitSheets();
       previousLayers.forEach((el) => {
         el.inert = false;
@@ -3946,11 +3979,15 @@ export function FrameLayer({ label, onClose, returnFocus, returnSystemKey, resto
       const tipLayer = layerRef.current?.getAttribute("aria-label") === "Today's Health Tip";
       const skipForScrollbar = scrollbarSkipsFocusRestore && tipLayer;
       if (skipForScrollbar) scrollbarSkipsFocusRestore = false;
-      const shouldRestore = modal && !skipForScrollbar && (restoreFocusRefRef.current ? restoreFocusRefRef.current.current : true);
+      const focusedInLayer = layerRef.current instanceof HTMLElement && layerRef.current.contains(document.activeElement);
+      const restoreModeless = !modal && (modelessContainedFocus || focusedInLayer);
+      const shouldRestore = (modal || restoreModeless) && !skipForScrollbar && (restoreFocusRefRef.current ? restoreFocusRefRef.current.current : true);
       const triggerSnapshot = trigger;
       const systemKey = returnSystemKeyRef.current;
       const layer = layerRef.current;
-      if (shouldRestore) {
+      if (shouldRestore && restoreModeless) {
+        handoffModelessTipFocus(returnFocusRef.current);
+      } else if (shouldRestore) {
         const token = { target: triggerSnapshot, systemKey };
         pendingSheetReturn = token;
         queueMicrotask(() => {
@@ -3964,7 +4001,7 @@ export function FrameLayer({ label, onClose, returnFocus, returnSystemKey, resto
             revealReturnedControl(opener);
             return;
           }
-          if (openSheetCount > 0) return;
+          if (focusOwningSheetCount() > 0) return;
           focusReturnTarget(triggerSnapshot, systemKey, recheckReturnRef.current);
         });
       }
@@ -4198,9 +4235,9 @@ function HighAlertsModal({ onClose, returnFocus }) {
 }
 
 function HomeScreen({ goMember, goActivity, goCarePlans, goCommunity, goSurgical, goChat, goShareParents, showHighAlerts, setShowHighAlerts, openHighAlerts, showDailyTip, setShowDailyTip, setDailyTipSeen, setAlertsSeen, blockTimedSheets, todaysTip, tipReturnFocus, alertsReturnFocus }) {
-  const tipModalLock = useRef(null);
-  if (!showDailyTip) tipModalLock.current = null;
-  else if (tipModalLock.current == null) tipModalLock.current = !scrollbarTipStaysNonModal();
+  const [tipPresentedModal, setTipPresentedModal] = useState(null);
+  if (!showDailyTip && tipPresentedModal != null) setTipPresentedModal(null);
+  else if (showDailyTip && tipPresentedModal == null) setTipPresentedModal(!scrollbarTipStaysNonModal());
   const [tasks, setTasks] = useState(buildInitialTasks);
   const [taskViewOpen, setTaskViewOpen] = useState({ today: true, pending: false });
   const [attentionOpen, setAttentionOpen] = useState({ high: true, medium: false, low: false });
@@ -4672,9 +4709,10 @@ function HomeScreen({ goMember, goActivity, goCarePlans, goCommunity, goSurgical
 
       {showDailyTip && !showHighAlerts && !blockTimedSheets && (
         <DailyTipModal
+          key={tipPresentedModal === false ? "modeless-daily-tip" : "modal-daily-tip"}
           tip={todaysTip}
           returnFocus={tipReturnFocus}
-          modal={tipModalLock.current !== false}
+          modal={tipPresentedModal === true}
           onClose={() => {
             setShowDailyTip(false);
             setDailyTipSeen(true);
