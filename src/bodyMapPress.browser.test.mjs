@@ -1376,6 +1376,46 @@ try {
     assert.equal(whileMoving, false, "the daily tip stays closed while the browser-owned thumb is moving");
     const opened = await waitFor(async () => evaluate(`document.querySelector("[aria-label=\\"Today's Health Tip\\"]") ? "open" : null`), "daily tip after the browser-owned scroll settles");
     assert.equal(opened, "open");
+    const paused = await evaluate(`(() => {
+      const dialog = document.querySelector("[aria-label=\\"Today's Health Tip\\"]");
+      const scroller = document.querySelector("[data-app-scroll]");
+      const root = document.getElementById("nh-modal-root");
+      const background = [...root.parentElement.children].find((el) => el !== root && el.contains(scroller));
+      const box = scroller.getBoundingClientRect();
+      const gutter = scroller.offsetWidth - scroller.clientWidth;
+      const x = Math.round(box.right - Math.max(gutter, 8) / 2);
+      let scrollbarFree = false;
+      for (let sample = Math.round(box.top + 8); sample < box.bottom - 8; sample += 20) {
+        if (document.elementFromPoint(x, sample) === scroller) scrollbarFree = true;
+      }
+      return {
+        inert: !!background && background.inert === true,
+        scrollbarFree,
+        focusOutside: !dialog.contains(document.activeElement),
+      };
+    })()`);
+    assert.equal(paused.inert, false, "a paused browser-owned thumb leaves Home active");
+    assert.equal(paused.scrollbarFree, true, "a paused browser-owned thumb leaves the scrollbar available");
+    assert.equal(paused.focusOutside, true, "a paused browser-owned thumb leaves focus on the page");
+    const resumedTop = await evaluate(`document.querySelector("[data-app-scroll]").scrollTop`);
+    let resumed = null;
+    for (let step = 1; step <= 8; step += 1) {
+      releaseY += 24;
+      await c("Input.dispatchMouseEvent", { type: "mouseMoved", x: thumb.x, y: releaseY, button: "left", buttons: 1 });
+      resumed = await evaluate(`({ top: document.querySelector("[data-app-scroll]").scrollTop, open: !!document.querySelector("[aria-label=\\"Today's Health Tip\\"]") })`);
+      if (resumed.top > resumedTop) break;
+    }
+    assert.ok(resumed.top > resumedTop, "the browser-owned thumb moves Home again");
+    assert.equal(resumed.open, false, "the daily tip closes while the browser-owned thumb moves again");
+    const reopened = await waitFor(async () => evaluate(`document.querySelector("[aria-label=\\"Today's Health Tip\\"]") ? "open" : null`), "daily tip after the later pause");
+    assert.equal(reopened, "open");
+    const resting = await evaluate(`(() => {
+      const scroller = document.querySelector("[data-app-scroll]");
+      const root = document.getElementById("nh-modal-root");
+      const background = [...root.parentElement.children].find((el) => el !== root && el.contains(scroller));
+      return !!background && background.inert === true;
+    })()`);
+    assert.equal(resting, false, "the later pause leaves Home active");
     await c("Input.dispatchMouseEvent", { type: "mouseReleased", x: thumb.x, y: releaseY, button: "left", buttons: 0, clickCount: 1 });
   } finally {
     if (ws && ws.readyState !== WebSocket.CLOSED) ws.close();

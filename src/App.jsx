@@ -508,6 +508,7 @@ let scrollbarCandidate = null;
 let scrollbarCandidateTimer = 0;
 let scrollbarAwaitingScrollEnd = false;
 let scrollbarBrowserOwned = false;
+let scrollbarIdleNonModal = false;
 let scrollbarConfirmed = false;
 const scrollbarPointers = new Set();
 const scrollbarGutterPointers = new Set();
@@ -580,6 +581,7 @@ function clearScrollbarHold() {
   scrollbarCandidate = null;
   scrollbarAwaitingScrollEnd = false;
   scrollbarBrowserOwned = false;
+  scrollbarIdleNonModal = false;
   scrollbarConfirmed = false;
 }
 
@@ -602,7 +604,30 @@ function armScrollbarIdle() {
   scrollbarTimer = 0;
   if (scrollbarPointerHeld()) return;
   if (scrollEndSupported() && (scrollbarBrowserOwned || scrollbarAwaitingScrollEnd)) return;
+  if (scrollbarBrowserOwned && !scrollEndSupported()) {
+    if (scrollbarIdleNonModal) {
+      scrollbarIdleNonModal = false;
+      notifyScrollbarHoldStarted();
+    }
+    scrollbarTimer = setTimeout(() => {
+      scrollbarTimer = 0;
+      if (scrollbarPointerHeld() || scrollEndSupported() || !scrollbarBrowserOwned) return;
+      scrollbarIdleNonModal = true;
+      nativeScrollEnded.forEach((notify) => notify(false));
+    }, 120);
+    return;
+  }
   scrollbarTimer = setTimeout(releaseScrollbarHold, 120);
+}
+
+function scrollbarDelaysTip() {
+  if (!(scrollbarSurface instanceof HTMLElement)) return false;
+  if (scrollbarIdleNonModal && scrollbarBrowserOwned && !scrollEndSupported()) return false;
+  return true;
+}
+
+function scrollbarTipStaysNonModal() {
+  return scrollbarIdleNonModal && scrollbarBrowserOwned && !scrollEndSupported();
 }
 
 function noteScrollbarPointerDown(event) {
@@ -1512,7 +1537,7 @@ function clearNativeScrollHold() {
 }
 
 function timedSheetHeld() {
-  return scrollerPressHeld() || keyboardActivationHeld() || keyboardScrollHeld() || homeEditorFocused() || voiceSuccessAwaiting() || nativeScrollHeld() || overlapWheelHeld() || scrollbarHeld();
+  return scrollerPressHeld() || keyboardActivationHeld() || keyboardScrollHeld() || homeEditorFocused() || voiceSuccessAwaiting() || nativeScrollHeld() || overlapWheelHeld() || scrollbarDelaysTip();
 }
 
 function subscribeTimedSheetRetry(retry) {
@@ -3751,7 +3776,7 @@ function sheetFocusable(node) {
   );
 }
 
-export function FrameLayer({ label, onClose, returnFocus, returnSystemKey, restoreFocusRef, recheckReturn = false, children }) {
+export function FrameLayer({ label, onClose, returnFocus, returnSystemKey, restoreFocusRef, recheckReturn = false, modal = true, children }) {
   const root = typeof document !== "undefined" ? document.getElementById("nh-modal-root") : null;
   const layerRef = useRef(null);
   const onCloseRef = useRef(onClose);
@@ -3780,13 +3805,15 @@ export function FrameLayer({ label, onClose, returnFocus, returnSystemKey, resto
     const previousLayers = modalRoot ? [...modalRoot.children].filter((el) => el !== layerRef.current) : [];
     openSheetCount += 1;
     emitSheets();
-    background.forEach((el) => {
-      el.inert = true;
-    });
-    previousLayers.forEach((el) => {
-      el.inert = true;
-    });
-    const contentFocus = layerRef.current?.querySelector("[data-initial-focus]");
+    if (modal) {
+      background.forEach((el) => {
+        el.inert = true;
+      });
+      previousLayers.forEach((el) => {
+        el.inert = true;
+      });
+    }
+    const contentFocus = modal ? layerRef.current?.querySelector("[data-initial-focus]") : null;
     const cards = layerRef.current ? [...layerRef.current.querySelectorAll("[data-modal-scroll]")] : [];
     const showFromTop = () => cards.forEach((el) => { el.scrollTop = 0; });
     if (contentFocus instanceof HTMLElement) {
@@ -3799,7 +3826,7 @@ export function FrameLayer({ label, onClose, returnFocus, returnSystemKey, resto
         contentFocus.focus();
         if (typeof contentFocus.scrollIntoView === "function") contentFocus.scrollIntoView({ block: "nearest", inline: "nearest" });
       }
-    } else {
+    } else if (modal) {
       const heading = layerRef.current?.querySelector("h1, h2, h3, h4, h5, h6");
       if (heading instanceof HTMLElement) {
         if (heading.tabIndex < 0) heading.tabIndex = -1;
@@ -3820,7 +3847,7 @@ export function FrameLayer({ label, onClose, returnFocus, returnSystemKey, resto
         onCloseRef.current?.();
         return;
       }
-      if (event.key !== "Tab") return;
+      if (!modal || event.key !== "Tab") return;
       const current = sheetFocusable(layerRef.current);
       if (current.length === 0) {
         event.preventDefault();
@@ -3857,7 +3884,7 @@ export function FrameLayer({ label, onClose, returnFocus, returnSystemKey, resto
       const tipLayer = layerRef.current?.getAttribute("aria-label") === "Today's Health Tip";
       const skipForScrollbar = scrollbarSkipsFocusRestore && tipLayer;
       if (skipForScrollbar) scrollbarSkipsFocusRestore = false;
-      const shouldRestore = !skipForScrollbar && (restoreFocusRefRef.current ? restoreFocusRefRef.current.current : true);
+      const shouldRestore = modal && !skipForScrollbar && (restoreFocusRefRef.current ? restoreFocusRefRef.current.current : true);
       const triggerSnapshot = trigger;
       const systemKey = returnSystemKeyRef.current;
       const layer = layerRef.current;
@@ -3887,9 +3914,9 @@ export function FrameLayer({ label, onClose, returnFocus, returnSystemKey, resto
     <div
       ref={layerRef}
       className="absolute inset-0"
-      style={{ pointerEvents: "auto" }}
+      style={{ pointerEvents: modal ? "auto" : "none" }}
       role="dialog"
-      aria-modal="true"
+      aria-modal={modal ? "true" : "false"}
       aria-label={label || "Dialog"}
     >
       {children}
@@ -3957,18 +3984,18 @@ function UploadSourceSheet({ onClose, onSelect, returnFocus, restoreFocusRef }) 
 /* ---------------------------------------------------------------
    DAILY HEALTH TIP POPUP
 ----------------------------------------------------------------*/
-function DailyTipModal({ tip, onClose, returnFocus }) {
+function DailyTipModal({ tip, onClose, returnFocus, modal = true }) {
   const [entered, setEntered] = useState(false);
   useEffect(() => {
     const t = setTimeout(() => setEntered(true), 20);
     return () => clearTimeout(t);
   }, []);
   return (
-    <FrameLayer label="Today's Health Tip" onClose={onClose} returnFocus={returnFocus} recheckReturn>
+    <FrameLayer label="Today's Health Tip" onClose={onClose} returnFocus={returnFocus} recheckReturn modal={modal}>
     <div
       className="absolute inset-0 z-30 flex items-end overflow-hidden"
-      style={{ background: "rgba(6,9,20,0.6)", opacity: entered ? 1 : 0, transition: "opacity 0.4s ease" }}
-      onClick={onClose}
+      style={{ background: "rgba(6,9,20,0.6)", opacity: entered ? 1 : 0, transition: "opacity 0.4s ease", pointerEvents: modal ? "auto" : "none" }}
+      onClick={modal ? onClose : undefined}
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -4571,6 +4598,7 @@ function HomeScreen({ goMember, goActivity, goCarePlans, goCommunity, goSurgical
         <DailyTipModal
           tip={todaysTip}
           returnFocus={tipReturnFocus}
+          modal={!scrollbarTipStaysNonModal()}
           onClose={() => {
             setShowDailyTip(false);
             setDailyTipSeen(true);
