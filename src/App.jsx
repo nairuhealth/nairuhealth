@@ -383,6 +383,8 @@ function releaseNativeScrollHold(moved) {
 }
 
 let gestureScrollMovedFlag = false;
+let pointerPressKeepsMove = false;
+let revealKeepsOffset = false;
 let gestureScrollUnwatch = null;
 
 function noteGestureScroll(scroller) {
@@ -408,13 +410,14 @@ function noteGestureOrigin(scroller) {
   releaseGestureScrollWatch();
   gestureOffsetSealed = false;
   deferredRevealSealedSwipe = false;
+  if (scrollerPresses.size === 0) revealKeepsOffset = false;
   gestureScrollOrigin = { scroller, top: scroller.scrollTop, left: scroller.scrollLeft };
   gestureScrollMovedFlag = false;
   gestureScrollUnwatch = subscribeScrollerScroll(scroller, () => noteGestureScroll(scroller));
 }
 
 function gestureScrollMoved() {
-  if (gestureScrollMovedFlag) return true;
+  if (gestureScrollMovedFlag || pointerPressKeepsMove) return true;
   const origin = gestureScrollOrigin;
   if (!origin || !origin.scroller || !origin.scroller.isConnected) return false;
   return origin.scroller.scrollTop !== origin.top || origin.scroller.scrollLeft !== origin.left;
@@ -511,6 +514,8 @@ function releaseGestureTrackingIfIdle() {
   releaseGestureScrollWatch();
   gestureScrollOrigin = null;
   gestureScrollMovedFlag = false;
+  if (pointerPressKeepsMove) revealKeepsOffset = true;
+  pointerPressKeepsMove = false;
   gestureOffsetSealed = false;
 }
 
@@ -590,6 +595,8 @@ function noteUserWheel(event) {
   const recordedMove = gestureScrollMoved();
   const heldOrigin = gestureScrollOrigin && nativeScrollers.has(gestureScrollOrigin.scroller);
   const starting = !wheelScrollActive || !gestureScrollOrigin || (!heldOrigin && gestureScrollOrigin.scroller !== scroller);
+  if (recordedMove && scrollerPresses.size > 0) pointerPressKeepsMove = true;
+  else if (scrollerPresses.size === 0) revealKeepsOffset = false;
   rememberScrollOffset(scroller);
   wheelScrollActive = true;
   wheelSurfaces.add(scroller);
@@ -597,7 +604,7 @@ function noteUserWheel(event) {
   consumeDetachedParent(scroller);
   watchTouchTargets();
   if (starting) noteGestureOrigin(scroller);
-  if (recordedMove && (followsDescendant || keptParent || ownsWheel)) gestureScrollMovedFlag = true;
+  if (recordedMove && (followsDescendant || keptParent || ownsWheel || pointerPressKeepsMove)) gestureScrollMovedFlag = true;
   armWheelIdle(scroller);
 }
 
@@ -621,6 +628,8 @@ function retireCompletedSwipeOffset() {
   releaseGestureScrollWatch();
   gestureScrollOrigin = null;
   gestureScrollMovedFlag = false;
+  pointerPressKeepsMove = false;
+  revealKeepsOffset = false;
   gestureOffsetSealed = true;
   clearReleaseKeepsOffset();
 }
@@ -1021,6 +1030,8 @@ function clearNativeScrollHold() {
   cancelDeferredRevealWatch();
   releaseGestureScrollWatch();
   gestureScrollMovedFlag = false;
+  pointerPressKeepsMove = false;
+  revealKeepsOffset = false;
   gestureScrollOrigin = null;
   gestureOffsetSealed = false;
 }
@@ -3095,6 +3106,7 @@ function revealControl(el) {
     else deferredReveal = el;
     return;
   }
+  if (revealKeepsOffset) return;
   revealControlNow(el);
 }
 
@@ -9624,8 +9636,10 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       pressOriginLeft = scroller.scrollLeft;
       const preservedWheelMove = wheelScrollActive && gestureScrollMoved();
       const preservedWheelOrigin = gestureScrollOrigin;
+      if (!preservedWheelMove) revealKeepsOffset = false;
       noteGestureOrigin(scroller);
       if (preservedWheelMove) {
+        pointerPressKeepsMove = true;
         if (preservedWheelOrigin) gestureScrollOrigin = preservedWheelOrigin;
         gestureScrollMovedFlag = true;
       }
