@@ -1755,6 +1755,7 @@ function subscribeScrollerScroll(scroller, note) {
         host = Object.getPrototypeOf(host);
       }
       if (!desc?.get || !desc.set) continue;
+      const own = host === scroller ? desc : null;
       Object.defineProperty(scroller, key, {
         configurable: true,
         enumerable: true,
@@ -1771,7 +1772,10 @@ function subscribeScrollerScroll(scroller, note) {
           notify();
         },
       });
-      restore.push(() => { delete scroller[key]; });
+      restore.push(() => {
+        if (own) Object.defineProperty(scroller, key, own);
+        else delete scroller[key];
+      });
     }
     for (const name of ["scrollTo", "scroll", "scrollBy"]) {
       const original = scroller[name];
@@ -4727,12 +4731,6 @@ function DailyTipModal({ tip, onClose, returnFocus, modal = true }) {
 
         <button
           onClick={() => {
-            if (!presentedModal) handoffModelessTipFocus(returnFocus);
-            onClose();
-          }}
-          onKeyDown={(event) => {
-            if (event.key !== "Enter" && event.key !== " ") return;
-            event.preventDefault();
             if (!presentedModal) handoffModelessTipFocus(returnFocus);
             onClose();
           }}

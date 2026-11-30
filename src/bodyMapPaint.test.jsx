@@ -9053,10 +9053,10 @@ test("keyboard dismissal of a modeless daily tip returns focus to Home", async (
   const parked = scroller.scrollTop;
   gotIt.focus();
   await act(async () => {
-    gotIt.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    gotIt.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
   });
-  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "Enter dismisses the modeless tip");
-  assert.equal(!!scroller.contains(document.activeElement) || document.activeElement === scroller, true, "Enter returns focus to Home");
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "activating Got it dismisses the modeless tip");
+  assert.equal(!!scroller.contains(document.activeElement) || document.activeElement === scroller, true, "activating Got it returns focus to Home");
   assert.equal(scroller.scrollTop === parked, true, "returning focus leaves the page still");
   scroller.dispatchEvent(new dom.window.CustomEvent("scroll", { bubbles: true, detail: "scrollbar" }));
   await act(async () => {
@@ -9366,7 +9366,7 @@ test("a focused Home control stays above a modeless tip at the scroll limit", as
   const gotIt = [...dialog.querySelectorAll("button")].find((button) => (button.textContent || "").includes("Got it"));
   gotIt.focus();
   await act(async () => {
-    gotIt.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    gotIt.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
   });
   const heldPad = tipReserve(scroller);
   assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "Got it dismisses the modeless tip");
@@ -9602,7 +9602,7 @@ test("a dismissed tip keeps its scroll room on Home", async () => {
   const gotIt = [...dialog.querySelectorAll("button")].find((button) => (button.textContent || "").includes("Got it"));
   gotIt.focus();
   await act(async () => {
-    gotIt.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    gotIt.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
   });
   const heldPad = tipReserve(scroller);
   assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "Got it dismisses the modeless tip");
@@ -9808,7 +9808,7 @@ test("Home's extra scroll room returns with the page after a same-tab detail", a
   const gotIt = [...dialog.querySelectorAll("button")].find((button) => (button.textContent || "").includes("Got it"));
   gotIt.focus();
   await act(async () => {
-    gotIt.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    gotIt.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
   });
   assert.equal(scroller.scrollTop === parked && parked > baseSpan, true, "Home keeps the offset after the tip closes");
   await act(async () => {
@@ -10882,7 +10882,7 @@ test("Back returns Home to the offset from before the detail", async () => {
   const gotIt = [...dialog.querySelectorAll("button")].find((button) => (button.textContent || "").includes("Got it"));
   gotIt.focus();
   await act(async () => {
-    gotIt.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    gotIt.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
   });
   assert.equal(parked > baseSpan, true, "Home keeps the offset after the tip closes");
   scroller.scrollTop = Math.min(parked, baseSpan + 50);
@@ -11010,9 +11010,9 @@ test("dismissing a modeless daily tip keeps a scrolled Home page still", async (
   assert.equal(!!liveGotIt, true, "the modeless tip stays open after the scrollbar hold clears");
   liveGotIt.focus();
   await act(async () => {
-    liveGotIt.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    liveGotIt.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
   });
-  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "Enter dismisses the modeless tip");
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "activating Got it dismisses the modeless tip");
   assert.equal(scroller.scrollTop === 240, true, "dismissing the modeless tip leaves the scrolled page still");
   assert.equal(document.activeElement === scroller || (!!scroller.contains(document.activeElement) && document.activeElement !== steps), true, "focus lands on the Home scroll region");
   await act(async () => { root.unmount(); });
@@ -21291,5 +21291,76 @@ test("the body map stays operable without ResizeObserver", async () => {
   assert.deepEqual(opened, ["vision"]);
 
   await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("a Space press on Got it stays open until the key releases on the button", async () => {
+  const dom = installDom();
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => { root.render(<App />); });
+  const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+  await act(async () => {
+    start.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const scroller = document.querySelector("[data-app-scroll]");
+  scroller.dispatchEvent(new dom.window.CustomEvent("scroll", { bubbles: true, detail: "scrollbar" }));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 800));
+  });
+  const dialog = document.querySelector("[aria-label=\"Today's Health Tip\"]");
+  const gotIt = [...dialog.querySelectorAll("button")].find((button) => (button.textContent || "").includes("Got it"));
+  const tipRegion = dialog.querySelector("[data-modal-scroll]");
+  gotIt.focus();
+  await act(async () => {
+    gotIt.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true }));
+  });
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "Space going down leaves the tip open");
+  assert.equal(document.activeElement === gotIt, true, "Space going down leaves focus on Got it");
+  tipRegion.focus();
+  await act(async () => {
+    gotIt.dispatchEvent(new dom.window.KeyboardEvent("keyup", { key: " ", bubbles: true, cancelable: true }));
+  });
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "releasing Space away from Got it leaves the tip open");
+  gotIt.focus();
+  await act(async () => {
+    gotIt.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "activating Got it dismisses the tip");
+  assert.equal(!!scroller.contains(document.activeElement) || document.activeElement === scroller, true, "activating Got it returns focus to Home");
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("ending a gesture keeps a scrollport's own scroll offset", async () => {
+  const dom = installDom();
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="home" onVoice={() => {}}>
+        <button type="button">Home row</button>
+      </ScrollAndVoice>,
+    );
+  });
+  const scroller = document.querySelector("[data-app-scroll]");
+  let stored = 175;
+  Object.defineProperty(scroller, "scrollTop", {
+    configurable: true,
+    enumerable: true,
+    get() { return stored; },
+    set(value) { stored = Number(value) || 0; },
+  });
+  const own = Object.getOwnPropertyDescriptor(scroller, "scrollTop");
+  await act(async () => {
+    scroller.dispatchEvent(new dom.window.PointerEvent("pointerdown", {
+      bubbles: true, cancelable: true, button: 0, pointerId: 3, isPrimary: true, pointerType: "mouse", clientX: 24, clientY: 24,
+    }));
+  });
+  const wrapped = Object.getOwnPropertyDescriptor(scroller, "scrollTop");
+  assert.equal(wrapped.get !== own.get && scroller.scrollTop === 175, true, "the gesture watch keeps the saved scroll offset");
+  await act(async () => { root.unmount(); });
+  const restored = Object.getOwnPropertyDescriptor(scroller, "scrollTop");
+  assert.equal(!!restored && restored.get === own.get && scroller.scrollTop === 175, true, "ending the gesture keeps the saved scroll offset");
   dom.window.close();
 });

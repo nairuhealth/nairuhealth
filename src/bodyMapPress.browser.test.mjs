@@ -1761,3 +1761,181 @@ try {
     rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 });
   }
 });
+
+test("a Space press dismisses Got it when the key releases on the button and restores Home focus", { skip: chromeBin ? false : "optional real-browser check; set CHROME_PATH or install Chrome and run npm run test:browser" }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "tip-space-"));
+  let server = null;
+  let chrome = null;
+  let ws = null;
+  try {
+    const outfile = join(dir, "harness.js");
+    await build({
+      stdin: {
+        contents: `import { createRoot } from "react-dom/client";
+import App from ${JSON.stringify(join(process.cwd(), "src/App.jsx"))};
+window.addEventListener("error", (event) => {
+  document.body.dataset.bootError = event.message || "error";
+});
+try {
+  createRoot(document.getElementById("root")).render(<App />);
+  document.body.dataset.booted = "yes";
+} catch (error) {
+  document.body.dataset.bootError = String(error);
+}
+`,
+        resolveDir: process.cwd(),
+        sourcefile: "tip-space.jsx",
+        loader: "jsx",
+      },
+      bundle: true,
+      format: "iife",
+      platform: "browser",
+      outfile,
+      jsx: "automatic",
+      define: { "process.env.NODE_ENV": '"development"' },
+    });
+    const script = readFileSync(outfile);
+    server = createServer((request, response) => {
+      if (request.url === "/harness.js") {
+        response.writeHead(200, { "content-type": "text/javascript" });
+        response.end(script);
+        return;
+      }
+      response.writeHead(200, { "content-type": "text/html" });
+      response.end(PAGE);
+    });
+    const port = await listen(server);
+    const profile = join(dir, "chrome");
+    let spawnError = null;
+    chrome = spawn(chromeBin, chromeLaunchArgs(profile), { detached: true, stdio: "ignore" });
+    chrome.on("error", (error) => { spawnError = error; });
+    const debugPort = await waitFor(async () => {
+      if (spawnError) throw spawnError;
+      try {
+        const active = readFileSync(join(profile, "DevToolsActivePort"), "utf8");
+        const assigned = Number(active.split("\n")[0]);
+        return Number.isInteger(assigned) && assigned > 0 ? assigned : null;
+      } catch {
+        return null;
+      }
+    }, "devtools port");
+    const version = await waitFor(async (remainingMs) => {
+      if (spawnError) throw spawnError;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), Math.max(1, remainingMs));
+      try {
+        const response = await fetch(`http://127.0.0.1:${debugPort}/json/version`, { signal: controller.signal });
+        return await response.json();
+      } catch {
+        return null;
+      } finally {
+        clearTimeout(timer);
+      }
+    }, "chrome");
+    ws = new WebSocket(version.webSocketDebuggerUrl);
+    let id = 0;
+    const pending = new Map();
+    const failPending = (error) => {
+      for (const { reject } of pending.values()) reject(error);
+      pending.clear();
+    };
+    ws.addEventListener("message", (event) => {
+      const data = JSON.parse(event.data);
+      if (data.id && pending.has(data.id)) {
+        const { resolve, reject } = pending.get(data.id);
+        pending.delete(data.id);
+        data.error ? reject(new Error(JSON.stringify(data.error))) : resolve(data.result);
+      }
+    });
+    ws.addEventListener("error", () => failPending(new Error("debugger socket error")));
+    ws.addEventListener("close", () => failPending(new Error("debugger socket closed")));
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("debugger socket timed out")), 4000);
+      ws.addEventListener("open", () => { clearTimeout(timer); resolve(); }, { once: true });
+      ws.addEventListener("error", () => { clearTimeout(timer); reject(new Error("debugger socket failed")); }, { once: true });
+    });
+    const call = (method, params = {}, sessionId) => {
+      const msgId = ++id;
+      return new Promise((resolve, reject) => {
+        if (ws.readyState !== WebSocket.OPEN) {
+          reject(new Error("debugger socket is not open"));
+          return;
+        }
+        const timer = setTimeout(() => {
+          pending.delete(msgId);
+          reject(new Error(`debugger command timed out: ${method}`));
+        }, 8000);
+        pending.set(msgId, {
+          resolve: (value) => { clearTimeout(timer); resolve(value); },
+          reject: (error) => { clearTimeout(timer); reject(error); },
+        });
+        ws.send(JSON.stringify({ id: msgId, sessionId, method, params }));
+      });
+    };
+    const { targetId } = await call("Target.createTarget", { url: "about:blank" });
+    const { sessionId } = await call("Target.attachToTarget", { targetId, flatten: true });
+    const c = (method, params) => call(method, params, sessionId);
+    await c("Page.enable");
+    await c("Runtime.enable");
+    const evaluate = async (expression) => {
+      const result = await c("Runtime.evaluate", { expression, returnByValue: true });
+      if (result.exceptionDetails) throw new Error(JSON.stringify(result.exceptionDetails));
+      return result.result.value;
+    };
+    await c("Page.navigate", { url: `http://127.0.0.1:${port}/` });
+    const started = await waitFor(async () => evaluate(`(() => {
+      if (document.body && document.body.dataset.bootError) return { bootError: document.body.dataset.bootError };
+      const start = [...document.querySelectorAll("button")].find((button) => (button.textContent || "").includes("Get Started"));
+      if (!start) return null;
+      start.click();
+      return "clicked";
+    })()`), "welcome");
+    assert.equal(started, "clicked");
+    const opened = await waitFor(async () => evaluate(`document.querySelector("[aria-label=\\"Today's Health Tip\\"]") ? "open" : null`), "daily tip");
+    assert.equal(opened, "open");
+    const focused = await evaluate(`(() => {
+      const dialog = document.querySelector("[aria-label=\\"Today's Health Tip\\"]");
+      const button = [...dialog.querySelectorAll("button")].find((item) => (item.textContent || "").includes("Got it"));
+      button.focus();
+      return document.activeElement === button;
+    })()`);
+    assert.equal(focused, true, "Got it takes focus");
+    const space = { key: " ", code: "Space", windowsVirtualKeyCode: 32, nativeVirtualKeyCode: 32 };
+    await c("Input.dispatchKeyEvent", { type: "keyDown", ...space });
+    const held = await evaluate(`(() => {
+      const dialog = document.querySelector("[aria-label=\\"Today's Health Tip\\"]");
+      const button = dialog && [...dialog.querySelectorAll("button")].find((item) => (item.textContent || "").includes("Got it"));
+      return { open: !!dialog, focused: !!button && document.activeElement === button };
+    })()`);
+    assert.equal(held.open && held.focused, true, "Space going down leaves the tip open with focus on Got it");
+    const moved = await evaluate(`(() => {
+      const dialog = document.querySelector("[aria-label=\\"Today's Health Tip\\"]");
+      const region = dialog.querySelector("[data-modal-scroll]");
+      region.focus();
+      return document.activeElement === region;
+    })()`);
+    assert.equal(moved, true, "focus can leave Got it before Space releases");
+    await c("Input.dispatchKeyEvent", { type: "keyUp", ...space });
+    const cancelled = await evaluate(`!!document.querySelector("[aria-label=\\"Today's Health Tip\\"]")`);
+    assert.equal(cancelled, true, "releasing Space away from Got it leaves the tip open");
+    await evaluate(`(() => {
+      const dialog = document.querySelector("[aria-label=\\"Today's Health Tip\\"]");
+      const button = [...dialog.querySelectorAll("button")].find((item) => (item.textContent || "").includes("Got it"));
+      button.focus();
+    })()`);
+    await c("Input.dispatchKeyEvent", { type: "keyDown", ...space });
+    await c("Input.dispatchKeyEvent", { type: "keyUp", ...space });
+    const restored = await waitFor(async () => evaluate(`(() => {
+      if (document.querySelector("[aria-label=\\"Today's Health Tip\\"]")) return null;
+      const home = document.querySelector("[data-app-scroll]");
+      const active = document.activeElement;
+      return home && (active === home || home.contains(active)) ? "home" : null;
+    })()`), "Home focus after Space releases on Got it");
+    assert.equal(restored, "home", "releasing Space on Got it dismisses the tip and returns focus to Home");
+  } finally {
+    if (ws && ws.readyState !== WebSocket.CLOSED) ws.close();
+    await stopChrome(chrome);
+    if (server) await new Promise((resolve) => server.close(resolve));
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 });
+  }
+});
