@@ -3756,6 +3756,7 @@ function holdReservedScroll(scroller) {
 const BASE_TIP_PAD = 96;
 let voiceDockPad = BASE_TIP_PAD;
 let liveTipPad = 0;
+let tipPadOwner = null;
 const tipPadListeners = new Set();
 let tipPadScroll = null;
 
@@ -3766,6 +3767,7 @@ function subscribeTipPad(listener) {
     tipPadListeners.delete(listener);
     if (tipPadListeners.size === 0) {
       liveTipPad = 0;
+      tipPadOwner = null;
       stopTipPadWatch();
     }
   };
@@ -3773,11 +3775,23 @@ function subscribeTipPad(listener) {
 
 function publishTipPad(scroller, pad) {
   const next = pad > 0 ? Math.ceil(pad) : 0;
-  if (scroller instanceof HTMLElement) holdReservedScroll(scroller);
+  if (scroller instanceof HTMLElement) {
+    holdReservedScroll(scroller);
+    tipPadOwner = scroller;
+  }
   if (next === liveTipPad) return false;
   liveTipPad = next;
   tipPadListeners.forEach((listener) => listener(next));
   return true;
+}
+
+function clearReplacedTipPad(scroller) {
+  if (!(tipPadOwner instanceof HTMLElement) || tipPadOwner === scroller) return;
+  stopTipPadWatch();
+  tipPadOwner = null;
+  if (!(liveTipPad > 0)) return;
+  liveTipPad = 0;
+  tipPadListeners.forEach((listener) => listener(0));
 }
 
 function stopTipPadWatch() {
@@ -3797,6 +3811,7 @@ function tipPadMetrics(scroller) {
 function settleTipPad(scroller) {
   if (!(scroller instanceof HTMLElement) || !scroller.isConnected) {
     stopTipPadWatch();
+    if (tipPadOwner === scroller) clearReplacedTipPad(null);
     return;
   }
   const { baseSpan, baseline } = tipPadMetrics(scroller);
@@ -3831,6 +3846,20 @@ function modelessTipScrollPad(scroller) {
   const needed = Math.max(cardOverlap, voice);
   if (!(needed > 0)) return 0;
   return Math.ceil(needed);
+}
+
+function ensureModelessTipRoom(scroller) {
+  const pad = modelessTipScrollPad(scroller);
+  if (!(pad > 0)) return;
+  const inline = Number.parseFloat(scroller.style.paddingBottom);
+  const current = Number.isFinite(inline) ? inline : voiceDockPad;
+  if (current + 0.5 >= pad && liveTipPad + 0.5 >= pad) return;
+  publishTipPad(scroller, Math.max(pad, liveTipPad));
+  const next = `${Math.ceil(Math.max(pad, liveTipPad))}px`;
+  if ((scroller.style.paddingBottom || "") === next && (scroller.style.scrollPaddingBottom || "") === next) return;
+  holdReservedScroll(scroller);
+  scroller.style.paddingBottom = next;
+  scroller.style.scrollPaddingBottom = next;
 }
 
 function reserveModelessTipScroll(scroller) {
@@ -3936,6 +3965,7 @@ function revealControlNow(el) {
     if (el !== scroller && typeof el.scrollIntoView === "function") el.scrollIntoView({ block: "nearest", inline: "nearest" });
     return;
   }
+  ensureModelessTipRoom(scroller);
   const box = el.getBoundingClientRect();
   const { view, edge, bottomClearance } = scrollClearance(scroller, box);
   if (box.height <= 0 || view.height <= 0) return;
@@ -9823,6 +9853,9 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
     holdReservedScroll(scroller);
     recheckHomeFocusUnderTip();
   }, [tipPad]);
+  useLayoutEffect(() => {
+    clearReplacedTipPad(scrollRef.current);
+  }, [scrollKey]);
   const committedDock = useRef(scrollLayout.docked);
   const queuedDock = useRef(null);
   const seenScreen = useRef(screenKey);
