@@ -1303,7 +1303,7 @@ try {
       if (!y) return null;
       return { x, y, top: scroller.scrollTop };
     })()`), "scrollbar thumb");
-    await evaluate(`(() => {
+    const scrollendReady = await evaluate(`(() => {
       window.__scrollbarScrolls = 0;
       window.__documentPointers = 0;
       window.__wheels = 0;
@@ -1318,8 +1318,10 @@ try {
       window.addEventListener("pointerup", swallow, true);
       window.addEventListener("pointercancel", swallow, true);
       document.addEventListener("pointerdown", () => { window.__documentPointers += 1; }, true);
-      return true;
+      delete window.onscrollend;
+      return "onscrollend" in window;
     })()`);
+    assert.equal(scrollendReady, false, "the browser-owned drag runs without scrollend support");
     const before = thumb.top;
     await c("Input.dispatchMouseEvent", { type: "mousePressed", x: thumb.x, y: thumb.y, button: "left", buttons: 1, clickCount: 1 });
     let dragged = null;
