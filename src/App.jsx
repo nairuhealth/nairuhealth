@@ -1115,7 +1115,10 @@ function noteNativeScroll(target, event) {
 
 function noteNativeScrollEnd(target) {
   const scroller = scrollingHoldTarget(target);
-  if (scroller && scrollbarSurface === scroller && !scrollbarPointerHeld()) releaseScrollbarHold();
+  if (scroller && scrollbarSurface === scroller) {
+    scrollbarAwaitingScrollEnd = false;
+    if (!scrollbarPointerHeld()) releaseScrollbarHold();
+  }
   if (!scroller || !nativeScrollers.has(scroller)) return;
   if (touchScrollers.has(scroller) && wheelSurfaces.has(scroller)) {
     touchScrollers.delete(scroller);
