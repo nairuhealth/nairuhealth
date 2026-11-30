@@ -772,6 +772,7 @@ function releaseScrollbarOnFocusLoss() {
 }
 
 function noteScrollbarDrag(scroller, event, browserOwned) {
+  scrollbarScrollSettled = false;
   if (scrollbarPointerHeld() || browserOwned || scrollbarGutterHeld()) {
     if (scrollbarCandidateTimer) clearTimeout(scrollbarCandidateTimer);
     scrollbarCandidateTimer = 0;

@@ -21813,6 +21813,33 @@ test("a mouse button released before scrollend keeps the daily tip closed until 
   }
 });
 
+test("a resumed scrollbar drag keeps the daily tip closed until the latest movement settles", async () => {
+  const dom = installDom();
+  if (!("onscrollend" in dom.window)) dom.window.onscrollend = null;
+  listenForTrustedScrollbarScroll(dom);
+  const { root, scroller } = await openHomeForScrollbarTip(dom);
+  try {
+    const scroll = () => scroller.dispatchEvent(new dom.window.CustomEvent("scroll", { bubbles: true, detail: "scrollbar" }));
+    document.dispatchEvent(new dom.window.MouseEvent("mousedown", { bubbles: true, button: 0, buttons: 1 }));
+    scroll();
+    scroller.dispatchEvent(new dom.window.Event("scrollend", { bubbles: true }));
+    scroll();
+    document.dispatchEvent(new dom.window.MouseEvent("mouseup", { bubbles: true, button: 0, buttons: 0 }));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 700));
+    });
+    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the daily tip stays closed when the thumb resumes after scrollend and the button releases");
+    scroller.dispatchEvent(new dom.window.Event("scrollend", { bubbles: true }));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 800));
+    });
+    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "scrollend for the resumed movement lets the daily tip open");
+  } finally {
+    await act(async () => { root.unmount(); });
+    dom.window.close();
+  }
+});
+
 test("a blur clears a held mouse button so the next scrollbar drag opens the daily tip", async () => {
   const dom = installDom();
   delete dom.window.onscrollend;
