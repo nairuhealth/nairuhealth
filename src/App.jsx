@@ -517,7 +517,18 @@ function pointerOnScrollbar(event) {
   const scroller = element.closest("[data-app-scroll]");
   if (!(scroller instanceof HTMLElement) || element !== scroller) return false;
   const gutter = scroller.offsetWidth - scroller.clientWidth;
-  if (gutter < 1) return event.pointerType === "mouse" || event.pointerType === "pen";
+  if (gutter < 1) {
+    if (event.pointerType !== "mouse" && event.pointerType !== "pen") return false;
+    if (scroller.scrollHeight <= scroller.clientHeight + 1) return false;
+    const box = scroller.getBoundingClientRect();
+    const x = event.clientX;
+    const y = event.clientY;
+    if (y < box.top - 1 || y > box.bottom + 1) return false;
+    const band = 16;
+    const onRight = x >= box.right - band - 1 && x <= box.right + 1;
+    const onLeft = x >= box.left - 1 && x <= box.left + band + 1;
+    return onRight || onLeft;
+  }
   const box = scroller.getBoundingClientRect();
   const x = event.clientX;
   const y = event.clientY;
@@ -1160,7 +1171,7 @@ function noteNativeScroll(target, event) {
   }
   const keptParent = !!(detachedParentSurface && detachedParentSurface.isConnected && scroller === detachedParentSurface);
   if (!nativeScrollGesture && scrollTakeovers === 0 && nativeTouchContacts.size === 0 && !keptParent) {
-    if (!wheelScrollActive && !keyboardScrollOwns(scroller) && scroller.hasAttribute("data-app-scroll") && (scrollbarGutterHeld() || !event?.isTrusted)) noteScrollbarDrag(scroller, event);
+    if (!wheelScrollActive && !keyboardScrollOwns(scroller) && scroller.hasAttribute("data-app-scroll")) noteScrollbarDrag(scroller, event);
     return;
   }
   noteGestureScroll(scroller);

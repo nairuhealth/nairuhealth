@@ -8533,11 +8533,19 @@ test("an overlay Home scrollbar press closes the open daily tip and keeps the of
   await new Promise((resolve) => setTimeout(resolve, 700));
   assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the daily tip opens before the overlay press");
   const settled = scroller.scrollTop;
+  const overlayBox = { x: 0, y: 80, left: 0, right: 400, top: 80, bottom: 720, width: 400, height: 640, toJSON() { return this; } };
+  const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this === scroller) return overlayBox;
+    return originalRect.call(this);
+  };
   Object.defineProperty(scroller, "offsetWidth", { configurable: true, get: () => 400 });
   Object.defineProperty(scroller, "clientWidth", { configurable: true, get: () => 400 });
+  Object.defineProperty(scroller, "clientHeight", { configurable: true, get: () => 640 });
+  Object.defineProperty(scroller, "scrollHeight", { configurable: true, get: () => 1600 });
   await act(async () => {
     scroller.dispatchEvent(new dom.window.PointerEvent("pointerdown", {
-      bubbles: true, button: 0, buttons: 1, pointerId: 18, pointerType: "mouse", clientX: 40, clientY: 200,
+      bubbles: true, button: 0, buttons: 1, pointerId: 18, pointerType: "mouse", clientX: 392, clientY: 200,
     }));
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
@@ -8547,11 +8555,35 @@ test("an overlay Home scrollbar press closes the open daily tip and keeps the of
   assert.ok(child, "Home has a control inside the scroller");
   await act(async () => {
     scroller.dispatchEvent(new dom.window.PointerEvent("pointerup", {
-      bubbles: true, button: 0, buttons: 0, pointerId: 18, pointerType: "mouse", clientX: 40, clientY: 200,
+      bubbles: true, button: 0, buttons: 0, pointerId: 18, pointerType: "mouse", clientX: 392, clientY: 200,
     }));
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
   assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "releasing the overlay scrollbar lets the daily tip open");
+  await act(async () => {
+    scroller.dispatchEvent(new dom.window.PointerEvent("pointerdown", {
+      bubbles: true, button: 0, buttons: 1, pointerId: 21, pointerType: "mouse", clientX: 200, clientY: 240,
+    }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "a press on open scrollport padding leaves the daily tip open");
+  await act(async () => {
+    scroller.dispatchEvent(new dom.window.PointerEvent("pointerup", {
+      bubbles: true, button: 0, buttons: 0, pointerId: 21, pointerType: "mouse", clientX: 200, clientY: 240,
+    }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  Object.defineProperty(scroller, "scrollHeight", { configurable: true, get: () => 640 });
+  await act(async () => {
+    scroller.dispatchEvent(new dom.window.PointerEvent("pointerdown", {
+      bubbles: true, button: 0, buttons: 1, pointerId: 22, pointerType: "mouse", clientX: 392, clientY: 200,
+    }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "an edge press on a scroller with nothing to scroll leaves the daily tip open");
+  scroller.dispatchEvent(new dom.window.PointerEvent("pointerup", {
+    bubbles: true, button: 0, buttons: 0, pointerId: 22, pointerType: "mouse", clientX: 392, clientY: 200,
+  }));
   await act(async () => {
     child.dispatchEvent(new dom.window.PointerEvent("pointerdown", {
       bubbles: true, button: 0, buttons: 1, pointerId: 19, pointerType: "mouse", clientX: 40, clientY: 200,
