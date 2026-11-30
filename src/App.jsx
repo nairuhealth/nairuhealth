@@ -1559,10 +1559,15 @@ function subscribeScrollerScroll(scroller, note) {
         enumerable: true,
         get() { return desc.get.call(this); },
         set(value) {
-          if (wheelScrollActive && !wheelScrollPending && scroller.hasAttribute("data-app-scroll")) {
-            const top = key === "scrollTop" ? Number(value) || 0 : scroller.scrollTop || 0;
-            const left = key === "scrollLeft" ? Number(value) || 0 : scroller.scrollLeft || 0;
-            programmaticWrite = { scroller, top, left, userWheeled: wheelClaimedScroll && gestureScrollMoved() };
+          if (wheelScrollActive && scroller.hasAttribute("data-app-scroll")) {
+            const movedBeforeWrite = gestureScrollMoved();
+            if (wheelScrollPending) {
+              if (movedBeforeWrite) gestureScrollMovedFlag = true;
+            } else {
+              const top = key === "scrollTop" ? Number(value) || 0 : scroller.scrollTop || 0;
+              const left = key === "scrollLeft" ? Number(value) || 0 : scroller.scrollLeft || 0;
+              programmaticWrite = { scroller, top, left, userWheeled: wheelClaimedScroll && movedBeforeWrite };
+            }
           }
           desc.set.call(this, value);
           notify();

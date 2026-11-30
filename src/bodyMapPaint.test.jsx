@@ -12621,6 +12621,78 @@ test("a programmatic scroll after a wheel that already moved keeps the wheel off
   }
 });
 
+test("a wheel offset restored before the scroll notification keeps the queued reveal from moving the page", async () => {
+  const dom = installDom();
+  const frameHeight = 400;
+  const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    const label = this.getAttribute?.("aria-label") || "";
+    if (label === "Clipped row") {
+      return { x: 16, y: 520, top: 520, left: 16, right: 220, bottom: 560, width: 204, height: 40, toJSON() { return this; } };
+    }
+    if (this.hasAttribute("data-app-scroll") || this.querySelector?.("[data-app-scroll]")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: frameHeight, width: 320, height: frameHeight, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  const releaseListeners = bindAppScrollListeners();
+  const root = createRoot(document.getElementById("root"));
+  const assignNativeScrollTop = (scroller, value) => {
+    let host = Object.getPrototypeOf(scroller);
+    while (host) {
+      const desc = Object.getOwnPropertyDescriptor(host, "scrollTop");
+      if (desc?.set) {
+        desc.set.call(scroller, value);
+        return;
+      }
+      host = Object.getPrototypeOf(host);
+    }
+  };
+  try {
+    await act(async () => {
+      root.render(
+        <div style={{ height: frameHeight, display: "flex", flexDirection: "column" }}>
+          <ScrollAndVoice className="nh-app-scroll" scrollKey="member" onVoice={() => {}}>
+            <button type="button" aria-label="Clipped row">Records</button>
+            <div style={{ height: 1800 }} />
+          </ScrollAndVoice>
+        </div>,
+      );
+    });
+    const scroller = document.querySelector("[data-app-scroll]");
+    const row = document.querySelector('button[aria-label="Clipped row"]');
+    Object.defineProperty(scroller, "clientHeight", { configurable: true, get() { return frameHeight; } });
+    Object.defineProperty(scroller, "scrollHeight", { configurable: true, get() { return 2200; } });
+    await act(async () => {
+      scroller.scrollTop = 0;
+      scroller.dispatchEvent(new dom.window.WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 40 }));
+      assignNativeScrollTop(scroller, 80);
+      row.focus({ preventScroll: true });
+      scroller.scrollTop = 0;
+    });
+    assert.equal(document.activeElement, row, "the restored wheel leaves focus on the clipped row");
+    assert.equal(scroller.scrollTop, 0, "the programmatic write restores the wheel origin before the scroll arrives");
+    await act(async () => {
+      scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+      scroller.dispatchEvent(new dom.window.Event("scrollend", { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    });
+    assert.equal(document.activeElement, row, "the settled wheel keeps focus on the clipped row");
+    assert.equal(scroller.scrollTop, 0, "the settled wheel keeps the restored origin and leaves the queued reveal in place");
+    await act(async () => { root.unmount(); });
+  } finally {
+    releaseListeners();
+    dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
+    dom.window.close();
+  }
+});
+
 test("a clamped wheel reveals the focused row when it settles and a moving wheel keeps that offset", async () => {
   const dom = installDom();
   const frameHeight = 400;
