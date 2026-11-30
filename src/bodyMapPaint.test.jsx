@@ -16308,6 +16308,61 @@ test("dismissing the daily tip returns focus to the Home scroll region when the 
   dom.window.close();
 });
 
+test("dismissing the daily tip moves focus off a horizontally clipped family control and keeps the settled scroll", async () => {
+  const dom = installDom();
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) {
+      const box = target.getBoundingClientRect();
+      this.callback([{ target, contentRect: box }]);
+    }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => { root.render(<App />); });
+  const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+  await act(async () => {
+    start.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const scroller = document.querySelector("[data-app-scroll]");
+  const member = [...scroller.querySelectorAll("button")].find((button) => button.textContent.trim() === "Appa");
+  const heading = [...scroller.querySelectorAll("h1")].find((node) => node.textContent.includes("My Family"));
+  assert.ok(member, "the family tree has Appa");
+  assert.ok(heading, "Home has a visible heading");
+  const box = (left, top, width, height) => ({
+    x: left, y: top, left, right: left + width, top, bottom: top + height, width, height, toJSON() { return this; },
+  });
+  const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this === scroller) return box(0, 0, 320, 700);
+    if (this === member) return box(360, 40, 64, 80);
+    if (this === heading) return box(16, 24, 160, 32);
+    return originalRect.call(this);
+  };
+  member.focus();
+  scroller.scrollTop = 40;
+  scroller.scrollLeft = 80;
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the tip opens while Appa is scrolled out of the narrow Home region");
+  const settledTop = scroller.scrollTop;
+  const settledLeft = scroller.scrollLeft;
+  const gotIt = [...document.querySelectorAll("button")].find((button) => (button.textContent || "").trim() === "Got it");
+  assert.ok(gotIt, "the tip has a dismiss control");
+  await act(async () => {
+    gotIt.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the tip closes from its dismiss control");
+  assert.equal(document.activeElement === heading || document.activeElement === scroller, true, "dismissing the tip restores a fully visible Home target");
+  assert.equal(scroller.scrollTop, settledTop, "dismissing the tip leaves the vertical offset");
+  assert.equal(scroller.scrollLeft, settledLeft, "dismissing the tip leaves the horizontal offset");
+  dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("tabbing to a tall Home scroll region leaves the Voice button floating", async () => {
   const dom = installDom();
   const scrollHeight = 480;
