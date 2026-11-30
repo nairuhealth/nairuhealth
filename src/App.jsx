@@ -692,21 +692,25 @@ function noteScrollbarMouseDown(event) {
   scrollbarMouseDown = true;
   if (scrollbarTimer) clearTimeout(scrollbarTimer);
   scrollbarTimer = 0;
+  const scroller = scrollbarScrollerAt(event);
+  if (scroller instanceof HTMLElement) holdScrollbarSurface(scroller, true);
 }
 
 function noteScrollbarMouseUp(event) {
   if (event?.button != null && event.button !== 0) return;
   scrollbarMouseDown = false;
-  if (scrollEndSupported()) {
-    if (scrollbarScrollSettled && !scrollbarPointerHeld() && scrollbarSurface instanceof HTMLElement) releaseScrollbarHold();
+  if (scrollbarPointerHeld()) return;
+  if (scrollEndSupported() && scrollbarAwaitingScrollEnd && !scrollbarScrollSettled) return;
+  if (scrollbarBrowserOwned && !scrollEndSupported()) {
+    settleBrowserOwnedScrollbar();
     return;
   }
-  settleBrowserOwnedScrollbar();
+  if (scrollbarSurface instanceof HTMLElement) releaseScrollbarHold();
 }
 
 function armScrollbarIdle() {
   const tipOpen = typeof document !== "undefined" && !!document.querySelector("[aria-label=\"Today's Health Tip\"]");
-  if (scrollbarBrowserOwned && !scrollEndSupported() && (scrollbarIdleNonModal || tipOpen)) {
+  if (scrollbarBrowserOwned && (scrollbarIdleNonModal || tipOpen)) {
     scrollbarIdleNonModal = false;
     notifyScrollbarHoldStarted();
   }

@@ -21840,6 +21840,59 @@ test("a resumed scrollbar drag keeps the daily tip closed until the latest movem
   }
 });
 
+test("a still gutter mousedown keeps the daily tip closed until the thumb is released", async () => {
+  const dom = installDom();
+  if (!("onscrollend" in dom.window)) dom.window.onscrollend = null;
+  const { root, scroller } = await openHomeForScrollbarTip(dom);
+  try {
+    Object.defineProperty(scroller, "offsetWidth", { configurable: true, get: () => 390 });
+    Object.defineProperty(scroller, "clientWidth", { configurable: true, get: () => 375 });
+    scroller.getBoundingClientRect = () => ({ x: 0, y: 0, top: 0, left: 0, right: 390, bottom: 640, width: 390, height: 640, toJSON() { return this; } });
+    await act(async () => {
+      scroller.dispatchEvent(new dom.window.MouseEvent("mousedown", {
+        bubbles: true, button: 0, buttons: 1, clientX: 383, clientY: 120,
+      }));
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 700));
+    });
+    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "a still thumb leaves the daily tip closed past the tip deadline");
+    await act(async () => {
+      document.dispatchEvent(new dom.window.MouseEvent("mouseup", { bubbles: true, button: 0, buttons: 0, clientX: 383, clientY: 120 }));
+      await new Promise((resolve) => setTimeout(resolve, 800));
+    });
+    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "releasing the still thumb lets the daily tip open");
+  } finally {
+    await act(async () => { root.unmount(); });
+    dom.window.close();
+  }
+});
+
+test("a trusted scrollbar scroll after scrollend closes the open daily tip until the movement settles", async () => {
+  const dom = installDom();
+  if (!("onscrollend" in dom.window)) dom.window.onscrollend = null;
+  listenForTrustedScrollbarScroll(dom);
+  const { root, scroller } = await openHomeForScrollbarTip(dom);
+  try {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 700));
+    });
+    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the daily tip is open before the renewed thumb movement");
+    await act(async () => {
+      scroller.dispatchEvent(new dom.window.CustomEvent("scroll", { bubbles: true, detail: "scrollbar" }));
+    });
+    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the renewed thumb movement closes the daily tip");
+    scroller.dispatchEvent(new dom.window.Event("scrollend", { bubbles: true }));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 800));
+    });
+    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "scrollend after the renewed thumb movement lets the daily tip open");
+  } finally {
+    await act(async () => { root.unmount(); });
+    dom.window.close();
+  }
+});
+
 test("a blur clears a held mouse button so the next scrollbar drag opens the daily tip", async () => {
   const dom = installDom();
   delete dom.window.onscrollend;
