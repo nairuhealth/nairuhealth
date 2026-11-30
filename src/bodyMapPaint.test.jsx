@@ -8271,6 +8271,57 @@ test("More lists Review categories", async () => {
   dom.window.close();
 });
 
+test("opening Review categories focuses the heading and keeps the page at the top", async () => {
+  const dom = installDom();
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe() {}
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => { root.render(<App />); });
+  const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+  await act(async () => {
+    start.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const more = [...document.querySelectorAll("button")].find((button) => button.textContent.trim() === "More");
+  await act(async () => {
+    more.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const review = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Review categories"));
+  assert.ok(review, "More lists Review categories");
+  const scroller = document.querySelector("[data-app-scroll]");
+  scroller.scrollTop = 240;
+  const box = (left, top, width, height) => ({
+    x: left, y: top, left, right: left + width, top, bottom: top + height, width, height, toJSON() { return this; },
+  });
+  const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this === scroller) return box(0, 0, 390, 700);
+    if (this.tagName === "H1" && (this.textContent || "").includes("Review categories")) return box(16, 24, 200, 32);
+    return originalRect.call(this);
+  };
+  const originalFocus = dom.window.HTMLElement.prototype.focus;
+  dom.window.HTMLElement.prototype.focus = function focus(options) {
+    const heading = this.tagName === "H1" && (this.textContent || "").includes("Review categories");
+    if (heading && !(options && options.preventScroll === true)) scroller.scrollTop = 80;
+    return originalFocus.call(this, options);
+  };
+  await act(async () => {
+    review.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const heading = [...document.querySelectorAll("h1")].find((node) => (node.textContent || "").includes("Review categories"));
+  assert.ok(heading, "Review categories has a heading");
+  assert.equal(document.activeElement === heading, true, "opening Review categories focuses its heading");
+  assert.equal(scroller.scrollTop, 0, "opening Review categories leaves the page at the top");
+  dom.window.HTMLElement.prototype.focus = originalFocus;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("a focused row taller than 48 pixels docks the voice button when it cannot sit above the mic", async () => {
   const dom = installDom();
   let scrollHeight = 200;
@@ -16469,6 +16520,59 @@ test("dismissing the daily tip keeps a vertically clipped Home control from movi
   assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the tip closes from its dismiss control");
   assert.equal(document.activeElement === member, false, "dismissing the tip leaves the clipped Home control");
   assert.equal(document.activeElement === heading || document.activeElement === scroller, true, "dismissing the tip restores a Home target that needs no scrolling");
+  assert.equal(scroller.scrollTop, settled, "dismissing the tip leaves the Home offset");
+  dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("dismissing the daily tip keeps a Home control on the clearance boundary from nudging the scroll", async () => {
+  const dom = installDom();
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) {
+      const box = target.getBoundingClientRect();
+      this.callback([{ target, contentRect: box }]);
+    }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => { root.render(<App />); });
+  const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+  await act(async () => {
+    start.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const scroller = document.querySelector("[data-app-scroll]");
+  const member = [...scroller.querySelectorAll("button")].find((button) => button.textContent.trim() === "Appa");
+  const heading = [...scroller.querySelectorAll("h1")].find((node) => node.textContent.includes("My Family"));
+  assert.ok(member, "the family tree has Appa");
+  assert.ok(heading, "Home has a visible heading");
+  const box = (left, top, width, height) => ({
+    x: left, y: top, left, right: left + width, top, bottom: top + height, width, height, toJSON() { return this; },
+  });
+  const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this === scroller) return box(0, 0, 390, 700);
+    if (this === member) return box(16, 7, 120, 40);
+    if (this === heading) return box(16, 120, 160, 32);
+    return originalRect.call(this);
+  };
+  member.focus();
+  scroller.scrollTop = 180;
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the tip opens while Appa sits on the top clearance boundary");
+  const settled = scroller.scrollTop;
+  const gotIt = [...document.querySelectorAll("button")].find((button) => (button.textContent || "").trim() === "Got it");
+  assert.ok(gotIt, "the tip has a dismiss control");
+  await act(async () => {
+    gotIt.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the tip closes from its dismiss control");
+  assert.equal(document.activeElement === member, false, "dismissing the tip leaves the boundary Home control");
+  assert.equal(document.activeElement === heading || document.activeElement === scroller, true, "dismissing the tip restores a Home target inside the reveal clearance");
   assert.equal(scroller.scrollTop, settled, "dismissing the tip leaves the Home offset");
   dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
   await act(async () => { root.unmount(); });

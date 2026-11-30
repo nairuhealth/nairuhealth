@@ -18,7 +18,7 @@ export default function CategoryDemoScreen({ onBack }) {
   useLayoutEffect(() => {
     const scroller = document.querySelector("[data-app-scroll]");
     if (scroller) scroller.scrollTop = 0;
-    headingRef.current?.focus();
+    headingRef.current?.focus({ preventScroll: true });
   }, []);
 
   return (

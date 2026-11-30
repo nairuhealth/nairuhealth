@@ -3288,7 +3288,7 @@ function controlInView(el) {
   const box = el.getBoundingClientRect();
   if (box.width <= 0 || box.height <= 0) return false;
   const { view, edge, bottomClearance } = scrollClearance(scroller, box);
-  const vertically = box.top >= view.top + edge - 1 && box.bottom <= view.bottom - bottomClearance + 1;
+  const vertically = box.top >= view.top + edge && box.bottom <= view.bottom - bottomClearance;
   const horizontally = box.left >= view.left - 1 && box.right <= view.right + 1;
   return vertically && horizontally;
 }
