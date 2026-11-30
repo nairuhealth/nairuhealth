@@ -2157,6 +2157,28 @@ test("a second clamped wheel during a pointer press keeps the swipe offset when 
     });
     assert.equal(document.activeElement, vision, "focus returns to the opener");
     assert.equal(scroller.scrollTop, 80, "focus returns at the swipe offset after the clamped second wheel settles");
+    await act(async () => { click(vision); });
+    assert.ok(document.querySelector("[role='dialog']"), "the system detail opens again with the reveal already settled");
+    scroller.scrollTop = 0;
+    await act(async () => {
+      wheel();
+      scroller.scrollTop = 80;
+      scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+      scroller.dispatchEvent(at("pointerdown"));
+      advance(120);
+    });
+    await act(async () => {
+      wheel();
+      scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+      document.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    assert.equal(document.querySelector("[role='dialog']"), null, "Escape closes the detail again during the settled reveal");
+    assert.equal(document.activeElement, vision, "focus returns to the opener while that wheel is still settling");
+    await act(async () => {
+      scroller.dispatchEvent(at("pointerup"));
+      advance(120);
+    });
+    assert.equal(scroller.scrollTop, 80, "the settled reveal leaves the opener at the swipe offset");
     await act(async () => { vision.blur(); });
     scroller.scrollTop = 80;
     await act(async () => { vision.focus(); });

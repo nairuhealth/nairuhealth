@@ -9799,6 +9799,10 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
         if (same && !shouldReveal && prev.reveal === false) {
           scrollSettling.current = false;
           scrollKeep.current = false;
+          if (revealReturnDepth === 0 && revealKeepsOffset && revealReturnTarget) {
+            revealReturnAwaitingLayout = false;
+            clearRevealKeepsOffset();
+          }
           return prev;
         }
         if (same && shouldReveal) {
