@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test, { afterEach } from "node:test";
 import { StrictMode, useEffect, useRef, useState } from "react";
-import { createRoot } from "react-dom/client";
+import { createRoot as mountRoot } from "react-dom/client";
 import { act } from "react-dom/test-utils";
 import { JSDOM } from "jsdom";
 import App, { BodySystemMap, FrameLayer, MEMBERS, MemberDetail, ScrollAndVoice, VoiceModal, bindAppScrollListeners, observeMapRender } from "./App.jsx";
@@ -17,6 +17,32 @@ function tipReserve(scroller) {
 }
 
 const openDoms = [];
+const openRoots = new Set();
+const nativeRandom = Math.random;
+
+function createRoot(container, options) {
+  const root = mountRoot(container, options);
+  let mounted = true;
+  const unmount = root.unmount.bind(root);
+  root.unmount = () => {
+    if (!mounted) return;
+    mounted = false;
+    openRoots.delete(root);
+    unmount();
+  };
+  openRoots.add(root);
+  return root;
+}
+
+async function unmountOpenRoots() {
+  const roots = [...openRoots];
+  openRoots.clear();
+  for (const root of roots) {
+    try {
+      await act(async () => { root.unmount(); });
+    } catch { /* the test already unmounted this root */ }
+  }
+}
 
 function rememberResizeObserver() {
   return {
@@ -42,6 +68,12 @@ function applyResizeObserver(dom, resizeObserver) {
 function releaseDom(record) {
   if (!record || record.released) return;
   record.released = true;
+  const roots = [...openRoots];
+  openRoots.clear();
+  for (const root of roots) {
+    try { act(() => { root.unmount(); }); } catch { /* the test already unmounted this root */ }
+  }
+  Math.random = nativeRandom;
   restoreResizeObserver(record.saved);
   try { record.dom.window.close(); } catch { /* the test already closed this window */ }
 }
@@ -63,7 +95,9 @@ function installDom(options = {}) {
   return dom;
 }
 
-afterEach(() => {
+afterEach(async () => {
+  Math.random = nativeRandom;
+  await unmountOpenRoots();
   while (openDoms.length) releaseDom(openDoms.pop());
 });
 
@@ -92,6 +126,60 @@ test("a paint fixture configures ResizeObserver and restores the previous global
   }
   assert.equal(globalThis.ResizeObserver === sentinel, true);
   delete globalThis.ResizeObserver;
+});
+
+test("a failed Voice status leaves random pinned until cleanup", () => {
+  Math.random = () => 0.99;
+  let stopped = false;
+  try {
+    stopped = true;
+    throw new Error("stop");
+  } catch (error) {
+    assert.equal(stopped, true);
+    assert.equal(error instanceof Error && error.message === "stop", true);
+  }
+  assert.equal(Math.random() === 0.99, true);
+});
+
+test("the following paint case draws with the original random source", () => {
+  assert.equal(Math.random === nativeRandom, true);
+});
+
+test("a failed sheet leaves the page inert until cleanup", async () => {
+  installDom();
+  const page = document.createElement("main");
+  const modal = document.createElement("div");
+  modal.id = "nh-modal-root";
+  document.body.appendChild(page);
+  document.body.appendChild(modal);
+  const root = createRoot(document.getElementById("root"));
+  let stopped = false;
+  try {
+    await act(async () => {
+      root.render(<FrameLayer label="Tip" onClose={() => {}}><p>Tip</p></FrameLayer>);
+    });
+    assert.equal(page.inert, true);
+    stopped = true;
+    throw new Error("stop");
+  } catch (error) {
+    assert.equal(stopped, true);
+    assert.equal(error instanceof Error && error.message === "stop", true);
+  }
+});
+
+test("the following sheet releases the page after a failed mount", async () => {
+  installDom();
+  const page = document.createElement("main");
+  const modal = document.createElement("div");
+  modal.id = "nh-modal-root";
+  document.body.appendChild(page);
+  document.body.appendChild(modal);
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(<FrameLayer label="Tip" onClose={() => {}}><p>Tip</p></FrameLayer>);
+  });
+  await act(async () => { root.unmount(); });
+  assert.equal(page.inert, false);
 });
 
 function coversCrossing(element) {
@@ -5405,33 +5493,35 @@ test("a polite Voice status announces the result and the reminder while focus st
   opener.textContent = "Mic";
   document.body.appendChild(opener);
   opener.focus();
-  const random = Math.random;
   Math.random = () => 0.99;
   const root = createRoot(document.getElementById("root"));
-  await act(async () => {
-    root.render(<VoiceModal onClose={() => {}} returnFocus={opener} />);
-  });
-  const status = document.querySelector("[role='status']");
-  const region = document.querySelector("[aria-label='Voice result']");
-  assert.equal(status.getAttribute("aria-live"), "polite");
-  assert.equal(status.textContent, "Listening");
-  assert.equal(region.getAttribute("aria-label"), "Voice result");
-  const focused = document.activeElement;
-  assert.ok(focused !== status, "the status stays out of the tab sequence");
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 1600));
-  });
-  assert.equal(status.textContent, "Voice result ready. Reminder set for Oct 15.");
-  assert.equal(document.activeElement, focused, "the result announcement leaves focus where it was");
-  assert.equal(status.isConnected, true, "the status stays mounted when the result appears");
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 2300));
-  });
-  assert.equal(status.textContent, "Blood test reminder. It's Oct 15 — time to get your blood tests done.");
-  assert.equal(document.activeElement, focused, "the reminder announcement leaves focus where it was");
-  assert.equal(region.getAttribute("aria-label"), "Voice result");
-  Math.random = random;
-  await act(async () => { root.unmount(); });
+  try {
+    await act(async () => {
+      root.render(<VoiceModal onClose={() => {}} returnFocus={opener} />);
+    });
+    const status = document.querySelector("[role='status']");
+    const region = document.querySelector("[aria-label='Voice result']");
+    assert.equal(status.getAttribute("aria-live"), "polite");
+    assert.equal(status.textContent, "Listening");
+    assert.equal(region.getAttribute("aria-label"), "Voice result");
+    const focused = document.activeElement;
+    assert.ok(focused !== status, "the status stays out of the tab sequence");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1600));
+    });
+    assert.equal(status.textContent, "Voice result ready. Reminder set for Oct 15.");
+    assert.equal(document.activeElement, focused, "the result announcement leaves focus where it was");
+    assert.equal(status.isConnected, true, "the status stays mounted when the result appears");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 2300));
+    });
+    assert.equal(status.textContent, "Blood test reminder. It's Oct 15 — time to get your blood tests done.");
+    assert.equal(document.activeElement, focused, "the reminder announcement leaves focus where it was");
+    assert.equal(region.getAttribute("aria-label"), "Voice result");
+    await act(async () => { root.unmount(); });
+  } finally {
+    Math.random = nativeRandom;
+  }
   dom.window.close();
 });
 
@@ -5533,10 +5623,11 @@ test("marigold actions keep a dark label that clears the gold background", async
   document.dispatchEvent(new dom.window.MouseEvent("mouseup", { bubbles: true, button: 0, buttons: 0 }));
   await act(async () => { memberRoot.unmount(); });
 
-  const random = Math.random;
   Math.random = () => 0.99;
+  let reminderRoot = null;
+  try {
   document.body.innerHTML = "<div id=\"root\"></div><div id=\"nh-modal-root\"></div>";
-  const reminderRoot = createRoot(document.getElementById("root"));
+  reminderRoot = createRoot(document.getElementById("root"));
   await act(async () => {
     reminderRoot.render(<VoiceModal onClose={() => {}} returnFocus={opener} />);
   });
@@ -5552,7 +5643,9 @@ test("marigold actions keep a dark label that clears the gold background", async
   assert.equal(renderedColor === onAccent, true, "Mark Done uses the dark on-gold label");
   assert.equal(renderedBackground === marigold, true, "Mark Done sits on the gold background");
   assert.equal(contrastRatio(renderedColor, renderedBackground) >= 4.5, true, "Mark Done stays readable on the gold background");
-  Math.random = random;
+  } finally {
+    Math.random = nativeRandom;
+  }
   document.dispatchEvent(new dom.window.MouseEvent("mouseup", { bubbles: true, button: 0, buttons: 0 }));
   await act(async () => { reminderRoot.unmount(); });
   dom.window.close();
