@@ -515,6 +515,7 @@ const scrollbarGutterPointers = new Set();
 let scrollbarSkipsFocusRestore = false;
 
 function scrollbarHeld() {
+  if (scrollbarIdleNonModal && scrollbarBrowserOwned && !scrollEndSupported()) return false;
   return scrollbarSurface instanceof HTMLElement;
 }
 
@@ -609,7 +610,11 @@ function scheduleScrollbarIdle() {
       scrollbarTimer = 0;
       if (scrollbarPointerHeld() || scrollEndSupported() || !scrollbarBrowserOwned) return;
       scrollbarIdleNonModal = true;
+      scrollbarSurface = null;
+      scrollbarConfirmed = false;
+      scrollbarAwaitingScrollEnd = false;
       nativeScrollEnded.forEach((notify) => notify(false));
+      flushDeferredReveal();
     }, 120);
     return;
   }
@@ -3690,11 +3695,21 @@ function voiceBottomObstacle(view, box) {
   return Math.max(0, view.bottom - voiceBox.top + VOICE_OUTLINE);
 }
 
+function tipCardObstacle(view, box) {
+  const card = document.querySelector("[aria-label=\"Today's Health Tip\"] .nh-modal-card");
+  if (!(card instanceof HTMLElement)) return 0;
+  const cardBox = card.getBoundingClientRect();
+  if (cardBox.width <= 0 || cardBox.height <= 0) return 0;
+  const overlapsX = box.right > cardBox.left && box.left < cardBox.right;
+  if (!(overlapsX && cardBox.top < view.bottom && cardBox.bottom > view.top)) return 0;
+  return Math.max(0, view.bottom - cardBox.top + 8);
+}
+
 function scrollClearance(scroller, box) {
   const edge = 8;
   const scrollPadBottom = parseFloat(getComputedStyle(scroller).scrollPaddingBottom) || 0;
   const view = scroller.getBoundingClientRect();
-  const obstacle = Math.max(scrollPadBottom, voiceBottomObstacle(view, box));
+  const obstacle = Math.max(scrollPadBottom, voiceBottomObstacle(view, box), tipCardObstacle(view, box));
   const available = view.height - box.height - edge;
   const bottomClearance = Math.max(edge, Math.min(obstacle || edge, Math.max(edge, available)));
   return { view, edge, bottomClearance };
@@ -3746,6 +3761,7 @@ function revealControlNow(el) {
   }
   const box = el.getBoundingClientRect();
   const { view, edge, bottomClearance } = scrollClearance(scroller, box);
+  if (box.height <= 0 || view.height <= 0) return;
   if (box.top < view.top + edge) writeAppScrollTop(scroller, (scroller.scrollTop || 0) - (view.top + edge - box.top));
   else if (box.bottom > view.bottom - bottomClearance) writeAppScrollTop(scroller, (scroller.scrollTop || 0) + (box.bottom - (view.bottom - bottomClearance)));
 }
@@ -3798,8 +3814,9 @@ function revealReturnedControl(el) {
 function deferredRevealStillCurrent(el) {
   if (document.activeElement !== el) return false;
   const top = document.getElementById("nh-modal-root")?.lastElementChild;
-  if (top instanceof HTMLElement && !top.inert) return top.contains(el);
-  return !el.closest("[role='dialog']");
+  const modeless = top instanceof HTMLElement && top.getAttribute("aria-modal") === "false";
+  if (top instanceof HTMLElement && !top.inert && !modeless) return top.contains(el);
+  return !el.closest("[role='dialog']") || (top instanceof HTMLElement && top.contains(el));
 }
 
 function flushDeferredReveal() {
@@ -4140,7 +4157,8 @@ function DailyTipModal({ tip, onClose, returnFocus, modal = true }) {
           marginBottom: presentedModal ? 0 : voiceClearance,
           overflow: "hidden",
           pointerEvents: "auto",
-          transform: entered ? "translateY(0)" : "translateY(24px)",
+          animation: presentedModal ? undefined : "none",
+          transform: presentedModal ? (entered ? "translateY(0)" : "translateY(24px)") : "translateY(0)",
           opacity: entered ? 1 : 0,
           transition: "transform 0.4s ease, opacity 0.4s ease",
         }}

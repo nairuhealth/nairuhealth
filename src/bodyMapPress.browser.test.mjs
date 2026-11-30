@@ -1429,10 +1429,13 @@ try {
       if (voiceBox.width < 8 || voiceBox.height < 8) return null;
       const x = Math.round(voiceBox.left + voiceBox.width / 2);
       const y = Math.round(Math.min(voiceBox.bottom - 2, window.innerHeight - 2));
+      const upperY = Math.round(Math.min(Math.max(voiceBox.top + 1, 0), window.innerHeight - 2));
       const hit = document.elementFromPoint(x, y);
+      const upperHit = document.elementFromPoint(x, upperY);
       return {
         docked: voice.getAttribute("data-voice-docked") === "true",
         hit: !!(hit && (hit === voice || voice.contains(hit))),
+        upper: !!(upperHit && (upperHit === voice || voice.contains(upperHit))),
         clear: cardBox.bottom <= voiceBox.top + 0.5,
         focused: document.activeElement === voice,
         x,
@@ -1464,6 +1467,7 @@ try {
       assert.equal(probe.docked, docked, `${label} uses the ${docked ? "docked" : "floating"} Voice button`);
       assert.equal(probe.clear, true, `${label} keeps the modeless tip clear of Voice`);
       assert.equal(probe.hit, true, `${label} leaves Voice as the pointer target`);
+      assert.equal(probe.upper, true, `${label} leaves Voice's upper edge pressable`);
       await c("Input.dispatchMouseEvent", { type: "mousePressed", x: probe.x, y: probe.y, button: "left", buttons: 1, clickCount: 1 });
       await c("Input.dispatchMouseEvent", { type: "mouseReleased", x: probe.x, y: probe.y, button: "left", buttons: 0, clickCount: 1 });
       const opened = await waitFor(async () => evaluate(`document.querySelector('[role="dialog"][aria-label="Voice assistant"]') ? "open" : null`), `${label} opens Voice`);
@@ -1480,6 +1484,7 @@ try {
       assert.equal(focused.focused, true, `${label} leaves Voice focused`);
       assert.equal(focused.clear, true, `${label} keeps the focused Voice button clear of the tip`);
       assert.equal(focused.hit, true, `${label} keeps the focused Voice button as the pointer target`);
+      assert.equal(focused.upper, true, `${label} keeps Voice's upper edge pressable`);
     };
     await checkVoice(false, "a tall scrollport");
     await checkVoice(true, "a short scrollport");

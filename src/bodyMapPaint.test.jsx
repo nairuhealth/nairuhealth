@@ -9171,6 +9171,77 @@ test("a modeless daily tip stays clear of the Voice button", async () => {
   dom.window.close();
 });
 
+test("an idle scrollbar lets a focused Home control clear the modeless tip", async () => {
+  const dom = installDom();
+  delete dom.window.onscrollend;
+  const originalAdd = dom.window.document.addEventListener.bind(dom.window.document);
+  dom.window.document.addEventListener = function addEventListener(type, listener, options) {
+    if (type !== "scroll") return originalAdd(type, listener, options);
+    return originalAdd(type, function onScroll(event) {
+      const seen = event?.detail === "scrollbar" ? new Proxy(event, {
+        get(target, prop) {
+          if (prop === "isTrusted") return true;
+          const value = Reflect.get(target, prop, target);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      }) : event;
+      return listener.call(this, seen);
+    }, options);
+  };
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe() {}
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  const appeared = new Promise((resolve) => {
+    const observer = new dom.window.MutationObserver(() => {
+      const card = document.querySelector("[aria-label=\"Today's Health Tip\"] .nh-modal-card");
+      if (card) resolve(card);
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+  });
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => { root.render(<App />); });
+  const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+  await act(async () => {
+    start.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const scroller = document.querySelector("[data-app-scroll]");
+  const steps = [...scroller.querySelectorAll("button")].find((button) => (button.textContent || "").includes("steps"));
+  const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
+  let stepsTop = 900;
+  let cardTop = 560;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this === scroller) return { x: 0, y: 80, top: 80, left: 0, right: 390, bottom: 720, width: 390, height: 640, toJSON() { return this; } };
+    if (this === steps) return { x: 16, y: stepsTop, top: stepsTop, left: 16, right: 200, bottom: stepsTop + 40, width: 184, height: 40, toJSON() { return this; } };
+    if (this.classList && this.classList.contains("nh-modal-card")) return { x: 0, y: cardTop, top: cardTop, left: 0, right: 390, bottom: cardTop + 140, width: 390, height: 140, toJSON() { return this; } };
+    return originalRect.call(this);
+  };
+  scroller.dispatchEvent(new dom.window.CustomEvent("scroll", { bubbles: true, detail: "scrollbar" }));
+  steps.focus();
+  const entering = await Promise.race([
+    appeared,
+    new Promise((resolve) => setTimeout(() => resolve(null), 2000)),
+  ]);
+  assert.equal(!!entering, true, "the modeless tip fades in above Voice");
+  assert.equal(entering.style.transform.indexOf("24") === -1, true, "the modeless tip fades in above Voice");
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 800));
+  });
+  const dialog = document.querySelector("[aria-label=\"Today's Health Tip\"]");
+  assert.equal(!!dialog && dialog.getAttribute("aria-modal") !== "true", true, "the idle scrollbar leaves the daily tip modeless");
+  assert.equal(scroller.scrollTop > 0, true, "focus during the scrollbar pause reveals the Home control");
+  const parked = scroller.scrollTop;
+  stepsTop = 640;
+  steps.blur();
+  await act(async () => { steps.focus(); });
+  assert.equal(scroller.scrollTop > parked, true, "a focused Home control clears the modeless tip card");
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("closing Voice returns focus while a modeless daily tip is open", async () => {
   const dom = installDom();
   delete dom.window.onscrollend;
