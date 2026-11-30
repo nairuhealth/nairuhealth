@@ -174,6 +174,7 @@ const pressInterrupts = new Set();
 const keyboardActivations = new Set();
 const keyboardActivationEnded = new Set();
 let deferredReveal = null;
+let screenReturnReveal = null;
 let gestureScrollOrigin = null;
 let deferredRevealWatch = null;
 let afterClickTasks = [];
@@ -548,7 +549,7 @@ function noteScrollerMovement(scroller) {
   if (!previous || (previous.top === top && previous.left === left)) return;
   if (!movementCountsForFocusedControl(scroller)) return;
   gestureScrollMovedFlag = true;
-  if (wheelScrollActive) deferredReveal = null;
+  if (wheelScrollActive && deferredReveal !== screenReturnReveal) deferredReveal = null;
 }
 
 function scrollEndSupported() {
@@ -866,7 +867,7 @@ function noteGestureScroll(scroller, fromWrite) {
   programmaticWrite = null;
   if (!movementCountsForFocusedControl(scroller)) return;
   gestureScrollMovedFlag = true;
-  if (wheelScrollActive) deferredReveal = null;
+  if (wheelScrollActive && deferredReveal !== screenReturnReveal) deferredReveal = null;
 }
 
 function releaseGestureScrollWatch() {
@@ -923,9 +924,11 @@ function cancelDeferredRevealWatch() {
 function settleDeferredReveal(moved, preserveOffset) {
   const queuedAfterSwipe = deferredRevealSealedSwipe;
   const swipeMoved = !!(moved || gestureScrollMoved());
+  const keepReturn = deferredReveal instanceof HTMLElement && deferredReveal === screenReturnReveal;
   cancelDeferredRevealWatch();
-  if (preserveOffset || (!queuedAfterSwipe && swipeMoved)) {
+  if (!keepReturn && (preserveOffset || (!queuedAfterSwipe && swipeMoved))) {
     deferredReveal = null;
+    screenReturnReveal = null;
     return;
   }
   flushDeferredReveal();
@@ -934,6 +937,7 @@ function settleDeferredReveal(moved, preserveOffset) {
 let deferredRevealSealedSwipe = false;
 
 function holdDeferredReveal(el) {
+  screenReturnReveal = null;
   deferredReveal = el;
   deferredRevealSealedSwipe = gestureOffsetSealed;
   if (!nativeScrollHeld() || deferredRevealWatch) return;
@@ -959,8 +963,10 @@ function settleNativeScroller(scroller) {
   nativeScrollers.delete(scroller);
   const gestureMoved = gestureScrollMoved();
   const moved = endingWheel && gestureMoved;
-  if (moved) {
+  const keepReturn = deferredReveal instanceof HTMLElement && deferredReveal === screenReturnReveal;
+  if (moved && !keepReturn) {
     deferredReveal = null;
+    screenReturnReveal = null;
     cancelDeferredRevealWatch();
   }
   if (wheelSurfaces.size === 0) {
@@ -4406,6 +4412,7 @@ function flushDeferredReveal() {
   if (scrollerPressHeld() || nativeScrollHeld() || scrollbarHeld()) return;
   const el = deferredReveal;
   deferredReveal = null;
+  if (screenReturnReveal === el) screenReturnReveal = null;
   if (!(el instanceof HTMLElement) || !el.isConnected || !deferredRevealStillCurrent(el)) return;
   revealControlNow(el);
 }
@@ -11784,6 +11791,7 @@ export default function App() {
         if (opener instanceof HTMLElement) {
           opener.focus({ preventScroll: true });
           revealControl(opener);
+          screenReturnReveal = deferredReveal === opener ? opener : null;
         }
         setRestoreCategoriesFocus(false);
       }
