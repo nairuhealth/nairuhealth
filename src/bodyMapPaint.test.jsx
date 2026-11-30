@@ -22088,6 +22088,41 @@ test("a fresh wheel on the final pixel of Home leaves the modeless daily tip ope
   }
 });
 
+test("a fresh wheel from a fractional offset to the bottom leaves the modeless daily tip open", async () => {
+  const dom = installDom();
+  delete dom.window.onscrollend;
+  listenForTrustedScrollbarScroll(dom);
+  const { root, scroller } = await openHomeForScrollbarTip(dom);
+  try {
+    scroller.dispatchEvent(new dom.window.CustomEvent("scroll", { bubbles: true, detail: "scrollbar" }));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 800));
+    });
+    const dialog = document.querySelector("[aria-label=\"Today's Health Tip\"]");
+    assert.equal(!!dialog && dialog.getAttribute("aria-modal") !== "true", true, "the idle scrollbar leaves the daily tip modeless");
+    Object.defineProperty(scroller, "scrollHeight", { configurable: true, get: () => 1000 });
+    Object.defineProperty(scroller, "clientHeight", { configurable: true, get: () => 640 });
+    let top = 359.5;
+    Object.defineProperty(scroller, "scrollTop", {
+      configurable: true,
+      get: () => top,
+      set(value) { top = Number(value) || 0; },
+    });
+    assert.equal(scroller.scrollTop === 359.5, true, "Home sits a fraction of a pixel short of the bottom");
+    await act(async () => {
+      scroller.dispatchEvent(new dom.window.WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 48 }));
+      top = 360;
+      scroller.dispatchEvent(new dom.window.CustomEvent("scroll", { bubbles: true, detail: "scrollbar" }));
+    });
+    assert.equal(scroller.scrollTop === 360, true, "the wheel advances Home to the bottom");
+    const during = document.querySelector("[aria-label=\"Today's Health Tip\"]");
+    assert.equal(!!during && during.getAttribute("aria-modal") !== "true", true, "the fractional wheel leaves the modeless daily tip open");
+  } finally {
+    await act(async () => { root.unmount(); });
+    dom.window.close();
+  }
+});
+
 test("a thumb scroll after a claimed wheel scroll closes the modeless daily tip", async () => {
   const dom = installDom();
   delete dom.window.onscrollend;
