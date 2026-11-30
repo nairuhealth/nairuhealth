@@ -1121,8 +1121,8 @@ function wheelMovesScroller(scroller, event) {
   const deltaX = event?.deltaX || 0;
   const unmeasured = scroller.scrollHeight <= scroller.clientHeight + 1 && scroller.scrollWidth <= scroller.clientWidth + 1;
   if (unmeasured && scroller.hasAttribute("data-app-scroll")) return deltaY > 0 || deltaX > 0;
-  const vertical = deltaY < 0 ? scroller.scrollTop > 0 : deltaY > 0 && scroller.scrollTop + scroller.clientHeight < scroller.scrollHeight - 1;
-  const horizontal = deltaX < 0 ? scroller.scrollLeft > 0 : deltaX > 0 && scroller.scrollLeft + scroller.clientWidth < scroller.scrollWidth - 1;
+  const vertical = deltaY < 0 ? scroller.scrollTop > 0 : deltaY > 0 && scroller.scrollTop + scroller.clientHeight <= scroller.scrollHeight - 1;
+  const horizontal = deltaX < 0 ? scroller.scrollLeft > 0 : deltaX > 0 && scroller.scrollLeft + scroller.clientWidth <= scroller.scrollWidth - 1;
   return vertical || horizontal;
 }
 
@@ -10142,7 +10142,7 @@ export function VoiceModal({ onClose, returnFocus }) {
                       </button>
                       <button
                         className="flex-1 rounded-xl py-2"
-                        style={{ background: C.marigold, fontFamily: FONT_BODY, color: "#FFFFFF", fontSize: 11.5, fontWeight: 600 }}
+                        style={{ background: C.marigold, fontFamily: FONT_BODY, color: C.onAccent, fontSize: 11.5, fontWeight: 600 }}
                       >
                         Mark Done
                       </button>

@@ -5457,6 +5457,29 @@ test("marigold actions keep a dark label that clears the gold background", async
   readable(close, "the summary Close control");
   document.dispatchEvent(new dom.window.MouseEvent("mouseup", { bubbles: true, button: 0, buttons: 0 }));
   await act(async () => { memberRoot.unmount(); });
+
+  const random = Math.random;
+  Math.random = () => 0.99;
+  document.body.innerHTML = "<div id=\"root\"></div><div id=\"nh-modal-root\"></div>";
+  const reminderRoot = createRoot(document.getElementById("root"));
+  await act(async () => {
+    reminderRoot.render(<VoiceModal onClose={() => {}} returnFocus={opener} />);
+  });
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 1600));
+  });
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 2300));
+  });
+  const markDone = [...document.querySelectorAll("button")].find((button) => button.textContent.trim() === "Mark Done");
+  const renderedColor = getComputedStyle(markDone).color;
+  const renderedBackground = getComputedStyle(markDone).backgroundColor;
+  assert.equal(renderedColor === onAccent, true, "Mark Done uses the dark on-gold label");
+  assert.equal(renderedBackground === marigold, true, "Mark Done sits on the gold background");
+  assert.equal(contrastRatio(renderedColor, renderedBackground) >= 4.5, true, "Mark Done stays readable on the gold background");
+  Math.random = random;
+  document.dispatchEvent(new dom.window.MouseEvent("mouseup", { bubbles: true, button: 0, buttons: 0 }));
+  await act(async () => { reminderRoot.unmount(); });
   dom.window.close();
 });
 
@@ -22031,6 +22054,34 @@ test("a multi-update wheel gesture keeps the modeless daily tip open", async () 
     });
     const during = document.querySelector("[aria-label=\"Today's Health Tip\"]");
     assert.equal(!!during && during.getAttribute("aria-modal") !== "true", true, "later updates from the same wheel leave the modeless daily tip open");
+  } finally {
+    await act(async () => { root.unmount(); });
+    dom.window.close();
+  }
+});
+
+test("a fresh wheel on the final pixel of Home leaves the modeless daily tip open", async () => {
+  const dom = installDom();
+  delete dom.window.onscrollend;
+  listenForTrustedScrollbarScroll(dom);
+  const { root, scroller } = await openHomeForScrollbarTip(dom);
+  try {
+    scroller.dispatchEvent(new dom.window.CustomEvent("scroll", { bubbles: true, detail: "scrollbar" }));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 800));
+    });
+    const dialog = document.querySelector("[aria-label=\"Today's Health Tip\"]");
+    assert.equal(!!dialog && dialog.getAttribute("aria-modal") !== "true", true, "the idle scrollbar leaves the daily tip modeless");
+    Object.defineProperty(scroller, "scrollHeight", { configurable: true, get: () => 1000 });
+    Object.defineProperty(scroller, "clientHeight", { configurable: true, get: () => 640 });
+    assignNativeScrollTop(scroller, 359, true);
+    assert.equal(scroller.scrollTop === 359, true, "Home sits one pixel short of the bottom");
+    await act(async () => {
+      scroller.dispatchEvent(new dom.window.WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 48 }));
+      scroller.dispatchEvent(new dom.window.CustomEvent("scroll", { bubbles: true, detail: "scrollbar" }));
+    });
+    const during = document.querySelector("[aria-label=\"Today's Health Tip\"]");
+    assert.equal(!!during && during.getAttribute("aria-modal") !== "true", true, "the final-pixel wheel leaves the modeless daily tip open");
   } finally {
     await act(async () => { root.unmount(); });
     dom.window.close();
