@@ -652,13 +652,17 @@ function noteScrollbarPointerDown(event) {
 
 function noteScrollbarPointerUp(event) {
   if (event?.pointerId == null || !scrollbarPointers.has(event.pointerId)) return;
-  const releasesHold = scrollbarGutterPointers.has(event.pointerId) || !scrollbarBrowserOwned;
+  const gutterPointer = scrollbarGutterPointers.has(event.pointerId);
   scrollbarPointers.delete(event.pointerId);
   scrollbarGutterPointers.delete(event.pointerId);
   if (scrollbarPointerHeld()) return;
   if (scrollbarAwaitingScrollEnd && scrollEndSupported()) return;
-  if (releasesHold && scrollbarSurface) releaseScrollbarHold();
-  else if (scrollbarSurface) scheduleScrollbarIdle();
+  if (!(scrollbarSurface instanceof HTMLElement)) return;
+  if (scrollbarBrowserOwned && !gutterPointer) {
+    scheduleScrollbarIdle();
+    return;
+  }
+  releaseScrollbarHold();
 }
 
 function releaseScrollbarOnFocusLoss() {
@@ -1609,11 +1613,39 @@ function retryScriptedReveal(scroller) {
   setTimeout(retry, 0);
 }
 
+function appliedScrollTop(scroller, top) {
+  const value = Number(top);
+  const requested = Number.isFinite(value) ? value : 0;
+  const floor = Math.max(0, requested);
+  const span = scroller.scrollHeight - scroller.clientHeight;
+  if (!(span > 0)) return floor;
+  return Math.min(span, floor);
+}
+
 function writeAppScrollTop(scroller, top) {
   if (!(scroller instanceof HTMLElement)) return;
-  const next = Number(top) || 0;
-  if ((scroller.scrollTop || 0) !== next) rememberScrollWrite(scroller, next, scroller.scrollLeft || 0);
-  scroller.scrollTop = next;
+  const current = scroller.scrollTop || 0;
+  const predicted = appliedScrollTop(scroller, top);
+  const left = scroller.scrollLeft || 0;
+  const pending = scriptedScroll && scriptedScroll.scroller === scroller ? scriptedScroll : null;
+  const requested = Number(top);
+  const sameRequest = Number.isFinite(requested) ? requested === current : current === 0;
+  if (predicted === current && (pending || sameRequest)) {
+    scroller.scrollTop = Number(top) || 0;
+    if (pending && scriptedScroll !== pending) scriptedScroll = pending;
+    return;
+  }
+  rememberScrollWrite(scroller, predicted, left);
+  const token = scriptedScroll;
+  scroller.scrollTop = Number(top) || 0;
+  const applied = scroller.scrollTop || 0;
+  if (scriptedScroll === token) {
+    if (applied !== predicted) rememberScrollWrite(scroller, applied, scroller.scrollLeft || 0);
+    return;
+  }
+  if (scriptedScroll && scriptedScroll.scroller === scroller && scriptedScroll.top === applied) return;
+  if (scriptedScroll == null && applied === predicted) return;
+  rememberScrollWrite(scroller, applied, scroller.scrollLeft || 0);
 }
 
 function rememberScrollWrite(scroller, top, left) {
@@ -3608,6 +3640,22 @@ function homeScrollRegion() {
   return region instanceof HTMLElement ? region : null;
 }
 
+function handoffModelessTipFocus(returnFocus) {
+  const active = document.activeElement;
+  const layer = active instanceof HTMLElement ? active.closest("[role='dialog'][aria-label=\"Today's Health Tip\"]") : null;
+  if (!(layer instanceof HTMLElement) || !layer.contains(active)) return;
+  const home = homeScrollRegion();
+  const opener = returnFocus instanceof HTMLElement && returnFocus.isConnected && !layer.contains(returnFocus) ? returnFocus : null;
+  const insideHome = !!(opener && home instanceof HTMLElement && (opener === home || home.contains(opener)));
+  const fallback = home instanceof HTMLElement
+    ? [...home.querySelectorAll("button, a, input, select, textarea")].find((el) => el instanceof HTMLElement && !el.disabled)
+    : null;
+  const destination = (insideHome ? opener : null) || fallback || home;
+  if (!(destination instanceof HTMLElement) || !destination.isConnected) return;
+  if (destination.tabIndex < 0) destination.tabIndex = -1;
+  destination.focus({ preventScroll: true });
+}
+
 function voiceBottomObstacle(view, box) {
   const voice = document.querySelector('button[aria-label="Voice assistant"]');
   if (!voice) return 0;
@@ -3857,6 +3905,7 @@ export function FrameLayer({ label, onClose, returnFocus, returnSystemKey, resto
       if (layerRef.current?.inert || modalRoot?.lastElementChild !== layerRef.current) return;
       if (event.key === "Escape") {
         event.preventDefault();
+        if (!modal) handoffModelessTipFocus(returnFocusRef.current);
         onCloseRef.current?.();
         return;
       }
@@ -4053,9 +4102,18 @@ function DailyTipModal({ tip, onClose, returnFocus, modal = true }) {
         </div>
 
         <button
-          onClick={onClose}
+          onClick={() => {
+            if (!presentedModal) handoffModelessTipFocus(returnFocus);
+            onClose();
+          }}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" && event.key !== " ") return;
+            event.preventDefault();
+            if (!presentedModal) handoffModelessTipFocus(returnFocus);
+            onClose();
+          }}
           className="w-full shrink-0 rounded-2xl py-3 mt-3"
-          style={{ background: C.teal }}
+          style={{ background: C.teal, pointerEvents: "auto" }}
         >
           <span style={{ fontFamily: FONT_BODY, color: "#FFFFFF", fontSize: 14, fontWeight: 600 }}>Got it</span>
         </button>
@@ -4140,6 +4198,9 @@ function HighAlertsModal({ onClose, returnFocus }) {
 }
 
 function HomeScreen({ goMember, goActivity, goCarePlans, goCommunity, goSurgical, goChat, goShareParents, showHighAlerts, setShowHighAlerts, openHighAlerts, showDailyTip, setShowDailyTip, setDailyTipSeen, setAlertsSeen, blockTimedSheets, todaysTip, tipReturnFocus, alertsReturnFocus }) {
+  const tipModalLock = useRef(null);
+  if (!showDailyTip) tipModalLock.current = null;
+  else if (tipModalLock.current == null) tipModalLock.current = !scrollbarTipStaysNonModal();
   const [tasks, setTasks] = useState(buildInitialTasks);
   const [taskViewOpen, setTaskViewOpen] = useState({ today: true, pending: false });
   const [attentionOpen, setAttentionOpen] = useState({ high: true, medium: false, low: false });
@@ -4613,7 +4674,7 @@ function HomeScreen({ goMember, goActivity, goCarePlans, goCommunity, goSurgical
         <DailyTipModal
           tip={todaysTip}
           returnFocus={tipReturnFocus}
-          modal={!scrollbarTipStaysNonModal()}
+          modal={tipModalLock.current !== false}
           onClose={() => {
             setShowDailyTip(false);
             setDailyTipSeen(true);
