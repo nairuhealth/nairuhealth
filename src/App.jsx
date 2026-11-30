@@ -387,6 +387,7 @@ let wheelScrollActive = false;
 let wheelScrollPending = false;
 let wheelClaimedScroll = false;
 let programmaticWrite = null;
+let scriptedScroll = null;
 const wheelOverlapContacts = new Set();
 const wheelSurfaces = new Set();
 const touchScrollers = new Set();
@@ -641,14 +642,14 @@ function releaseScrollbarOnFocusLoss() {
   scrollbarCandidate = null;
 }
 
-function noteScrollbarDrag(scroller, event) {
-  if (scrollbarPointerHeld() || event?.isTrusted) {
+function noteScrollbarDrag(scroller, event, browserOwned) {
+  if (scrollbarPointerHeld() || browserOwned || scrollbarGutterHeld()) {
     if (scrollbarCandidateTimer) clearTimeout(scrollbarCandidateTimer);
     scrollbarCandidateTimer = 0;
     scrollbarCandidate = null;
     holdScrollbarSurface(scroller, scrollbarGutterHeld());
-    if (event?.isTrusted && !scrollbarPointerHeld()) scrollbarBrowserOwned = true;
-    if (event?.isTrusted && scrollEndSupported()) scrollbarAwaitingScrollEnd = true;
+    if (browserOwned && !scrollbarPointerHeld()) scrollbarBrowserOwned = true;
+    if (browserOwned && scrollEndSupported()) scrollbarAwaitingScrollEnd = true;
     armScrollbarIdle();
     return;
   }
@@ -820,6 +821,7 @@ function settleNativeScroller(scroller) {
     wheelScrollActive = false;
     wheelScrollPending = false;
     programmaticWrite = null;
+    scriptedScroll = null;
   }
   if (nativeScrollers.size === 0 && nativeTouchContacts.size === 0) nativeScrollGesture = false;
   if (keyboardScrollEngaged && keyboardScrollOwns(scroller)) retireKeyboardScrollWindow();
@@ -893,6 +895,7 @@ function armScrollFallback(scroller) {
       wheelScrollActive = false;
       wheelScrollPending = false;
       programmaticWrite = null;
+      scriptedScroll = null;
     }
     releaseCancelledContacts();
     if (cancelledTouchContacts.size > 0 || nativeScrollers.size > 0 || nativeTouchContacts.size > 0) {
@@ -960,6 +963,8 @@ function wheelMovesScroller(scroller, event) {
   if (!(scroller instanceof HTMLElement)) return false;
   const deltaY = event?.deltaY || 0;
   const deltaX = event?.deltaX || 0;
+  const unmeasured = scroller.scrollHeight <= scroller.clientHeight + 1 && scroller.scrollWidth <= scroller.clientWidth + 1;
+  if (unmeasured && scroller.hasAttribute("data-app-scroll")) return deltaY > 0 || deltaX > 0;
   const vertical = deltaY < 0 ? scroller.scrollTop > 0 : deltaY > 0 && scroller.scrollTop + scroller.clientHeight < scroller.scrollHeight - 1;
   const horizontal = deltaX < 0 ? scroller.scrollLeft > 0 : deltaX > 0 && scroller.scrollLeft + scroller.clientWidth < scroller.scrollWidth - 1;
   return vertical || horizontal;
@@ -987,6 +992,7 @@ function noteUserWheel(event) {
   else if (scrollerPresses.size === 0) clearRevealKeepsOffset();
   rememberScrollOffset(scroller);
   programmaticWrite = null;
+  scriptedScroll = null;
   wheelScrollActive = true;
   wheelScrollPending = wheelMovesScroller(scroller, event);
   wheelSurfaces.add(scroller);
@@ -1198,15 +1204,19 @@ function noteNativeScroll(target, event) {
     if (wheelOwnedScroll) {
       wheelClaimedScroll = true;
       programmaticWrite = null;
+      scriptedScroll = null;
     }
     const matchingWrite = !wheelOwnedScroll && programmaticWriteMatches(scroller);
+    const scripted = !wheelOwnedScroll && scriptedScrollMatches(scroller);
+    if (!wheelOwnedScroll) scriptedScroll = null;
     const userWheeled = matchingWrite && !!programmaticWrite.userWheeled;
+    const scriptedTrusted = (matchingWrite || scripted) && !!event?.isTrusted;
     const programmatic = matchingWrite
-      ? (wheelClaimedScroll || event?.isTrusted) && !keyboardScrollOwns(scroller) && scroller.hasAttribute("data-app-scroll")
+      ? !keyboardScrollOwns(scroller) && scroller.hasAttribute("data-app-scroll")
       : !wheelOwnedScroll && !wheelClaimedScroll && event?.isTrusted && !keyboardScrollOwns(scroller) && scroller.hasAttribute("data-app-scroll");
     if (programmatic) {
       programmaticWrite = null;
-      if (!wheelClaimedScroll) noteScrollbarDrag(scroller, event);
+      if (!wheelClaimedScroll && !scriptedTrusted) noteScrollbarDrag(scroller, event, !!event?.isTrusted && !matchingWrite && !scripted);
       adoptProgrammaticOffset(scroller);
       if (userWheeled) gestureScrollMovedFlag = true;
       else if (!wheelClaimedScroll) gestureScrollMovedFlag = false;
@@ -1235,7 +1245,12 @@ function noteNativeScroll(target, event) {
   }
   const keptParent = !!(detachedParentSurface && detachedParentSurface.isConnected && scroller === detachedParentSurface);
   if (!nativeScrollGesture && scrollTakeovers === 0 && nativeTouchContacts.size === 0 && !keptParent) {
-    if (!wheelScrollActive && !keyboardScrollOwns(scroller) && scroller.hasAttribute("data-app-scroll")) noteScrollbarDrag(scroller, event);
+    if (!wheelScrollActive && !keyboardScrollOwns(scroller) && scroller.hasAttribute("data-app-scroll")) {
+      const scripted = scriptedScrollMatches(scroller);
+      scriptedScroll = null;
+      if (scripted && event?.isTrusted) retryScriptedReveal(scroller);
+      else noteScrollbarDrag(scroller, event, !!event?.isTrusted && !scripted);
+    }
     return;
   }
   noteGestureScroll(scroller);
@@ -1486,6 +1501,7 @@ function clearNativeScrollHold() {
   wheelScrollActive = false;
   wheelScrollPending = false;
   programmaticWrite = null;
+  scriptedScroll = null;
   cancelDeferredRevealWatch();
   releaseGestureScrollWatch();
   gestureScrollMovedFlag = false;
@@ -1539,6 +1555,59 @@ function interruptHeldPresses(scrolled) {
 
 const scrollerScrollWatches = new Map();
 
+function scriptedScrollMatches(scroller) {
+  const write = scriptedScroll;
+  if (!write || write.scroller !== scroller) return false;
+  return (scroller.scrollTop || 0) === write.top && (scroller.scrollLeft || 0) === write.left;
+}
+
+function retryScriptedReveal(scroller) {
+  if (!(deferredReveal instanceof HTMLElement)) return;
+  const retry = () => {
+    if (scrollbarHeld() || nativeScrollHeld() || scrollerPressHeld()) return;
+    flushDeferredReveal();
+  };
+  if (scrollEndSupported()) {
+    const onEnd = () => {
+      scroller.removeEventListener("scrollend", onEnd);
+      retry();
+    };
+    scroller.addEventListener("scrollend", onEnd);
+    return;
+  }
+  setTimeout(retry, 0);
+}
+
+function rememberScrollWrite(scroller, top, left) {
+  if (scroller instanceof HTMLElement && scroller.hasAttribute("data-app-scroll")) {
+    scriptedScroll = { scroller, top: Number(top) || 0, left: Number(left) || 0 };
+  }
+  if (!wheelScrollActive || !(scroller instanceof HTMLElement) || !scroller.hasAttribute("data-app-scroll")) return;
+  const movedBeforeWrite = gestureScrollMoved();
+  if (wheelScrollPending) {
+    if (movedBeforeWrite) gestureScrollMovedFlag = true;
+    return;
+  }
+  programmaticWrite = { scroller, top: Number(top) || 0, left: Number(left) || 0, userWheeled: wheelClaimedScroll && movedBeforeWrite };
+}
+
+function scrollDestination(name, args, scroller) {
+  const currentTop = scroller.scrollTop || 0;
+  const currentLeft = scroller.scrollLeft || 0;
+  let top = currentTop;
+  let left = currentLeft;
+  const [first, second] = args;
+  const relative = name === "scrollBy";
+  if (first && typeof first === "object") {
+    if (first.top != null) top = relative ? currentTop + Number(first.top) : Number(first.top) || 0;
+    if (first.left != null) left = relative ? currentLeft + Number(first.left) : Number(first.left) || 0;
+  } else {
+    if (first != null) left = relative ? currentLeft + Number(first) : Number(first) || 0;
+    if (second != null) top = relative ? currentTop + Number(second) : Number(second) || 0;
+  }
+  return { top, left };
+}
+
 function subscribeScrollerScroll(scroller, note) {
   let entry = scrollerScrollWatches.get(scroller);
   if (!entry) {
@@ -1559,16 +1628,9 @@ function subscribeScrollerScroll(scroller, note) {
         enumerable: true,
         get() { return desc.get.call(this); },
         set(value) {
-          if (wheelScrollActive && scroller.hasAttribute("data-app-scroll")) {
-            const movedBeforeWrite = gestureScrollMoved();
-            if (wheelScrollPending) {
-              if (movedBeforeWrite) gestureScrollMovedFlag = true;
-            } else {
-              const top = key === "scrollTop" ? Number(value) || 0 : scroller.scrollTop || 0;
-              const left = key === "scrollLeft" ? Number(value) || 0 : scroller.scrollLeft || 0;
-              programmaticWrite = { scroller, top, left, userWheeled: wheelClaimedScroll && movedBeforeWrite };
-            }
-          }
+          const top = key === "scrollTop" ? Number(value) || 0 : scroller.scrollTop || 0;
+          const left = key === "scrollLeft" ? Number(value) || 0 : scroller.scrollLeft || 0;
+          rememberScrollWrite(scroller, top, left);
           desc.set.call(this, value);
           notify();
         },
@@ -1579,6 +1641,8 @@ function subscribeScrollerScroll(scroller, note) {
       const original = scroller[name];
       if (typeof original !== "function") continue;
       scroller[name] = function noteScrolled(...args) {
+        const next = scrollDestination(name, args, scroller);
+        rememberScrollWrite(scroller, next.top, next.left);
         const result = original.apply(this, args);
         notify();
         return result;

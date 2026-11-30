@@ -8622,11 +8622,70 @@ test("a programmatic scroll keeps a queued focus reveal and runs it once the scr
     }
     return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
   };
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="more" onVoice={() => {}}>
+        <button type="button" aria-label="Medical Expenses">Medical Expenses</button>
+      </ScrollAndVoice>,
+    );
+  });
+  const row = document.querySelector('button[aria-label="Medical Expenses"]');
+  const scroller = document.querySelector("[data-app-scroll]");
+  assert.ok(row, "the row is on the page");
+  assert.ok(scroller, "the page has a scroll region");
+  const releaseScrollListeners = bindAppScrollListeners();
+  scroller.scrollTop = 0;
+  scroller.dispatchEvent(new dom.window.WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: -40 }));
+  scroller.scrollTop = 0;
+  scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+  await act(async () => {
+    row.focus();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.equal(document.activeElement, row, "the programmatic scroll leaves focus on the row");
+  assert.equal(scroller.scrollTop, 0, "the focus reveal waits while the programmatic scroll is held");
+  await act(async () => {
+    scroller.dispatchEvent(new dom.window.Event("scrollend", { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 160));
+  });
+  assert.ok(scroller.scrollTop > 0, "the focus reveal runs after the programmatic scroll settles");
+  assert.equal(overlaps(row.getBoundingClientRect(), document.querySelector('button[aria-label="Voice assistant"]').getBoundingClientRect()), false, "the settled reveal clears the floating Voice button");
+  releaseScrollListeners();
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("a trusted scroll from a scripted offset keeps the queued focus reveal", async () => {
+  const dom = installDom();
+  const scrollHeight = 200;
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe() {}
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.hasAttribute("data-app-scroll")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: scrollHeight, width: 320, height: scrollHeight, toJSON() { return this; } };
+    }
+    if (this.getAttribute("aria-label") === "Voice assistant") {
+      const top = scrollHeight - 70;
+      return { x: 250, y: top, top, left: 250, right: 304, bottom: top + 54, width: 54, height: 54, toJSON() { return this; } };
+    }
+    if (this.getAttribute("aria-label") === "Medical Expenses") {
+      const scroller = this.closest("[data-app-scroll]");
+      const top = 150 - (scroller?.scrollTop || 0);
+      return { x: 220, y: top, top, left: 220, right: 300, bottom: top + 40, width: 80, height: 40, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
   const originalAdd = dom.window.document.addEventListener.bind(dom.window.document);
   dom.window.document.addEventListener = function addEventListener(type, listener, options) {
     if (type !== "scroll") return originalAdd(type, listener, options);
     return originalAdd(type, function onScroll(event) {
-      const seen = event?.detail === "programmatic" ? new Proxy(event, {
+      const seen = event?.detail === "scripted" ? new Proxy(event, {
         get(target, prop) {
           if (prop === "isTrusted") return true;
           const value = Reflect.get(target, prop, target);
@@ -8650,18 +8709,16 @@ test("a programmatic scroll keeps a queued focus reveal and runs it once the scr
   assert.ok(row, "the row is on the page");
   assert.ok(scroller, "the page has a scroll region");
   const releaseScrollListeners = bindAppScrollListeners();
-  scroller.dispatchEvent(new dom.window.CustomEvent("scroll", { bubbles: true, detail: "programmatic" }));
   await act(async () => {
+    scroller.scrollTop = 0;
+    scroller.dispatchEvent(new dom.window.WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: -40 }));
     row.focus();
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    scroller.scrollTop = 48;
+    scroller.dispatchEvent(new dom.window.CustomEvent("scroll", { bubbles: true, detail: "scripted" }));
+    await new Promise((resolve) => setTimeout(resolve, 200));
   });
-  assert.equal(document.activeElement, row, "the programmatic scroll leaves focus on the row");
-  assert.equal(scroller.scrollTop, 0, "the focus reveal waits while the programmatic scroll is held");
-  await act(async () => {
-    scroller.dispatchEvent(new dom.window.Event("scrollend", { bubbles: true }));
-    await new Promise((resolve) => setTimeout(resolve, 160));
-  });
-  assert.ok(scroller.scrollTop > 0, "the focus reveal runs after the programmatic scroll settles");
+  assert.equal(document.activeElement === row, true, "the scripted scroll leaves focus on the row");
+  assert.equal(scroller.scrollTop > 48, true, "the queued reveal runs once the wheel settles");
   assert.equal(overlaps(row.getBoundingClientRect(), document.querySelector('button[aria-label="Voice assistant"]').getBoundingClientRect()), false, "the settled reveal clears the floating Voice button");
   releaseScrollListeners();
   await act(async () => { root.unmount(); });
@@ -12400,20 +12457,6 @@ test("a clamped wheel overlapping a programmatic scrollend still reveals the foc
   const dom = installDom();
   const frameHeight = 400;
   const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
-  const originalAdd = dom.window.document.addEventListener.bind(dom.window.document);
-  dom.window.document.addEventListener = function addEventListener(type, listener, options) {
-    if (type !== "scroll") return originalAdd(type, listener, options);
-    return originalAdd(type, function onScroll(event) {
-      const seen = event?.detail === "programmatic" ? new Proxy(event, {
-        get(target, prop) {
-          if (prop === "isTrusted") return true;
-          const value = Reflect.get(target, prop, target);
-          return typeof value === "function" ? value.bind(target) : value;
-        },
-      }) : event;
-      return listener.call(this, seen);
-    }, options);
-  };
   dom.window.ResizeObserver = class {
     constructor(callback) { this.callback = callback; }
     observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
@@ -12452,7 +12495,7 @@ test("a clamped wheel overlapping a programmatic scrollend still reveals the foc
       scroller.dispatchEvent(new dom.window.WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: -40 }));
       row.focus({ preventScroll: true });
       scroller.scrollTop = 48;
-      scroller.dispatchEvent(new dom.window.CustomEvent("scroll", { bubbles: true, detail: "programmatic" }));
+      scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
     });
     assert.equal(document.activeElement, row, "the overlapping scroll leaves focus on the clipped row");
     assert.equal(scroller.scrollTop, 48, "the queued reveal stays at the programmatic offset");
@@ -12474,20 +12517,6 @@ test("a programmatic scroll after a claimed wheel keeps the queued reveal", asyn
   const dom = installDom();
   const frameHeight = 400;
   const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
-  const originalAdd = dom.window.document.addEventListener.bind(dom.window.document);
-  dom.window.document.addEventListener = function addEventListener(type, listener, options) {
-    if (type !== "scroll") return originalAdd(type, listener, options);
-    return originalAdd(type, function onScroll(event) {
-      const seen = event?.detail === "programmatic" ? new Proxy(event, {
-        get(target, prop) {
-          if (prop === "isTrusted") return true;
-          const value = Reflect.get(target, prop, target);
-          return typeof value === "function" ? value.bind(target) : value;
-        },
-      }) : event;
-      return listener.call(this, seen);
-    }, options);
-  };
   dom.window.ResizeObserver = class {
     constructor(callback) { this.callback = callback; }
     observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
@@ -12527,7 +12556,7 @@ test("a programmatic scroll after a claimed wheel keeps the queued reveal", asyn
       scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
       row.focus({ preventScroll: true });
       scroller.scrollTop = 48;
-      scroller.dispatchEvent(new dom.window.CustomEvent("scroll", { bubbles: true, detail: "programmatic" }));
+      scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
     });
     assert.equal(document.activeElement, row, "the later programmatic scroll leaves focus on the clipped row");
     assert.equal(scroller.scrollTop, 48, "the queued reveal stays at the offset written after the claimed wheel");
@@ -12549,20 +12578,6 @@ test("a programmatic scroll after a wheel that already moved keeps the wheel off
   const dom = installDom();
   const frameHeight = 400;
   const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
-  const originalAdd = dom.window.document.addEventListener.bind(dom.window.document);
-  dom.window.document.addEventListener = function addEventListener(type, listener, options) {
-    if (type !== "scroll") return originalAdd(type, listener, options);
-    return originalAdd(type, function onScroll(event) {
-      const seen = event?.detail === "programmatic" ? new Proxy(event, {
-        get(target, prop) {
-          if (prop === "isTrusted") return true;
-          const value = Reflect.get(target, prop, target);
-          return typeof value === "function" ? value.bind(target) : value;
-        },
-      }) : event;
-      return listener.call(this, seen);
-    }, options);
-  };
   dom.window.ResizeObserver = class {
     constructor(callback) { this.callback = callback; }
     observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
@@ -12603,7 +12618,7 @@ test("a programmatic scroll after a wheel that already moved keeps the wheel off
       scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
       row.focus({ preventScroll: true });
       scroller.scrollTop = 80;
-      scroller.dispatchEvent(new dom.window.CustomEvent("scroll", { bubbles: true, detail: "programmatic" }));
+      scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
     });
     assert.equal(document.activeElement, row, "the programmatic scroll leaves focus on the clipped row");
     assert.equal(scroller.scrollTop, 80, "the programmatic scroll stays at the offset the wheel reached");
@@ -12641,6 +12656,25 @@ test("a wheel offset restored before the scroll notification keeps the queued re
     }
     return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
   };
+  if (typeof dom.window.HTMLElement.prototype.scrollTo !== "function") {
+    const descriptor = (key) => {
+      let host = dom.window.HTMLElement.prototype;
+      while (host) {
+        const desc = Object.getOwnPropertyDescriptor(host, key);
+        if (desc?.set) return desc;
+        host = Object.getPrototypeOf(host);
+      }
+      return null;
+    };
+    const nativeTop = descriptor("scrollTop");
+    const nativeLeft = descriptor("scrollLeft");
+    dom.window.HTMLElement.prototype.scrollTo = function scrollTo(options, y) {
+      const top = options && typeof options === "object" ? options.top : y;
+      const left = options && typeof options === "object" ? options.left : options;
+      if (top != null && nativeTop?.set) nativeTop.set.call(this, top);
+      if (left != null && typeof left !== "object" && nativeLeft?.set) nativeLeft.set.call(this, left);
+    };
+  }
   const releaseListeners = bindAppScrollListeners();
   const root = createRoot(document.getElementById("root"));
   const assignNativeScrollTop = (scroller, value) => {
@@ -12685,6 +12719,26 @@ test("a wheel offset restored before the scroll notification keeps the queued re
     });
     assert.equal(document.activeElement, row, "the settled wheel keeps focus on the clipped row");
     assert.equal(scroller.scrollTop, 0, "the settled wheel keeps the restored origin and leaves the queued reveal in place");
+    const elsewhere = document.createElement("button");
+    elsewhere.textContent = "Elsewhere";
+    document.body.appendChild(elsewhere);
+    await act(async () => {
+      elsewhere.focus();
+      scroller.scrollTop = 0;
+      scroller.dispatchEvent(new dom.window.WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 40 }));
+      assignNativeScrollTop(scroller, 80);
+      row.focus({ preventScroll: true });
+      scroller.scrollTo({ top: 0, left: 0 });
+    });
+    assert.equal(document.activeElement, row, "the scrollTo restore leaves focus on the clipped row");
+    assert.equal(scroller.scrollTop, 0, "scrollTo restores the wheel origin before the scroll arrives");
+    await act(async () => {
+      scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+      scroller.dispatchEvent(new dom.window.Event("scrollend", { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    });
+    assert.equal(document.activeElement, row, "the settled scrollTo keeps focus on the clipped row");
+    assert.equal(scroller.scrollTop, 0, "the settled scrollTo keeps the restored origin");
     await act(async () => { root.unmount(); });
   } finally {
     releaseListeners();
@@ -17680,6 +17734,8 @@ test("a moving wheel drops a deferred opener reveal and a clamped wheel keeps it
     await act(async () => { click(appa); });
     const scroller = document.querySelector("[data-app-scroll]");
     const vision = [...document.querySelectorAll("button")].find((button) => button.getAttribute("data-system-key") === "vision" && !button.closest("svg"));
+    Object.defineProperty(scroller, "clientHeight", { configurable: true, get() { return 300; } });
+    Object.defineProperty(scroller, "scrollHeight", { configurable: true, get() { return 2200; } });
     await act(async () => {
       vision.focus();
       click(vision);
