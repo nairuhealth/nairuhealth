@@ -467,8 +467,17 @@ function nativeScrollHeld() {
   return nativeScrollers.size > 0 || scrollTakeovers > 0 || nativeTouchContacts.size > 0 || !!detachedParentSurface;
 }
 
+function releaseKeyboardScrollAfterNativeHold() {
+  if (keyboardScrollKeys.size > 0 || keyboardScrollSettleTimer) return;
+  if (nativeScrollers.size > 0 || scrollTakeovers > 0 || nativeTouchContacts.size > 0 || detachedParentSurface) return;
+  if (!keyboardScrollSurfaceEl) return;
+  keyboardScrollSurfaceEl = null;
+  keyboardScrollEnded.forEach((notify) => notify());
+}
+
 function releaseNativeScrollHold(moved) {
   if (nativeScrollers.size > 0 || scrollTakeovers > 0 || nativeTouchContacts.size > 0 || detachedParentSurface) return;
+  releaseKeyboardScrollAfterNativeHold();
   nativeScrollEnded.forEach((notify) => notify(!!moved));
 }
 

@@ -15904,6 +15904,103 @@ test("dismissing the daily tip leaves Home at the settled offset when the opener
   dom.window.close();
 });
 
+test("a touch that outlasts a PageDown settle opens the daily tip when the finger lifts without scrolling", async () => {
+  const dom = installDom();
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) {
+      const box = target.getBoundingClientRect();
+      this.callback([{ target, contentRect: box }]);
+    }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => { root.render(<App />); });
+  const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+  await act(async () => {
+    start.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const scroller = document.querySelector("[data-app-scroll]");
+  const homeControl = scroller.querySelector("button, a, [tabindex]");
+  assert.ok(homeControl, "Home has a control inside the scroller");
+  const touch = (type, touches, changed = touches) => {
+    const event = new dom.window.Event(type, { bubbles: true });
+    Object.defineProperty(event, "touches", { value: touches });
+    Object.defineProperty(event, "changedTouches", { value: changed });
+    return event;
+  };
+  homeControl.focus();
+  await act(async () => {
+    scroller.dispatchEvent(touch("touchstart", [{ identifier: 4, target: scroller }]));
+    homeControl.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "PageDown", bubbles: true, cancelable: true }));
+  });
+  await new Promise((resolve) => setTimeout(resolve, 560));
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the tip stays closed while PageDown and the finger are both down");
+  await act(async () => {
+    homeControl.dispatchEvent(new dom.window.KeyboardEvent("keyup", { key: "PageDown", bubbles: true }));
+  });
+  await new Promise((resolve) => setTimeout(resolve, 160));
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the tip stays closed after the PageDown settle while the finger is still down");
+  assert.equal(!!document.querySelector("[role='dialog']"), false, "Home keeps the foreground while that finger is still down");
+  await act(async () => {
+    scroller.dispatchEvent(touch("touchend", [], [{ identifier: 4, target: scroller }]));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the tip opens when the finger lifts without scrolling");
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("a touch that lifts during a PageDown settle keeps the daily tip closed until that settle ends", async () => {
+  const dom = installDom();
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) {
+      const box = target.getBoundingClientRect();
+      this.callback([{ target, contentRect: box }]);
+    }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => { root.render(<App />); });
+  const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+  await act(async () => {
+    start.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const scroller = document.querySelector("[data-app-scroll]");
+  const homeControl = scroller.querySelector("button, a, [tabindex]");
+  assert.ok(homeControl, "Home has a control inside the scroller");
+  const touch = (type, touches, changed = touches) => {
+    const event = new dom.window.Event(type, { bubbles: true });
+    Object.defineProperty(event, "touches", { value: touches });
+    Object.defineProperty(event, "changedTouches", { value: changed });
+    return event;
+  };
+  homeControl.focus();
+  await act(async () => {
+    scroller.dispatchEvent(touch("touchstart", [{ identifier: 4, target: scroller }]));
+    homeControl.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "PageDown", bubbles: true, cancelable: true }));
+  });
+  await new Promise((resolve) => setTimeout(resolve, 560));
+  await act(async () => {
+    homeControl.dispatchEvent(new dom.window.KeyboardEvent("keyup", { key: "PageDown", bubbles: true }));
+    scroller.dispatchEvent(touch("touchend", [], [{ identifier: 4, target: scroller }]));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the tip stays closed when the finger lifts during the PageDown settle");
+  await new Promise((resolve) => setTimeout(resolve, 160));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the tip opens once the PageDown settle ends");
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("a wheel that ends during a touch leaves a later programmatic scroll free of a wheel hold", async () => {
   const dom = installDom();
   dom.window.ResizeObserver = class {
