@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { afterEach } from "node:test";
 import { StrictMode, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { act } from "react-dom/test-utils";
@@ -16,8 +16,39 @@ function tipReserve(scroller) {
   return baseline + Math.max(0, spacer);
 }
 
-function installDom() {
+const openDoms = [];
+
+function rememberResizeObserver() {
+  return {
+    present: Object.prototype.hasOwnProperty.call(globalThis, "ResizeObserver"),
+    value: globalThis.ResizeObserver,
+  };
+}
+
+function restoreResizeObserver(saved) {
+  if (saved.present) globalThis.ResizeObserver = saved.value;
+  else delete globalThis.ResizeObserver;
+}
+
+function applyResizeObserver(dom, resizeObserver) {
+  if (resizeObserver) {
+    dom.window.ResizeObserver = resizeObserver;
+    globalThis.ResizeObserver = resizeObserver;
+    return;
+  }
+  delete globalThis.ResizeObserver;
+}
+
+function releaseDom(record) {
+  if (!record || record.released) return;
+  record.released = true;
+  restoreResizeObserver(record.saved);
+  try { record.dom.window.close(); } catch { /* the test already closed this window */ }
+}
+
+function installDom(options = {}) {
   const dom = new JSDOM("<!doctype html><html><body><div id=\"root\"></div></body></html>");
+  const saved = rememberResizeObserver();
   globalThis.window = dom.window;
   globalThis.document = dom.window.document;
   globalThis.HTMLElement = dom.window.HTMLElement;
@@ -25,8 +56,43 @@ function installDom() {
   globalThis.Node = dom.window.Node;
   globalThis.getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  applyResizeObserver(dom, options.resizeObserver);
+  const record = { dom, saved, released: false };
+  openDoms.push(record);
+  dom.release = () => releaseDom(record);
   return dom;
 }
+
+afterEach(() => {
+  while (openDoms.length) releaseDom(openDoms.pop());
+});
+
+test("a paint fixture configures ResizeObserver and restores the previous global", () => {
+  const sentinel = class Sentinel {
+    observe() {}
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = sentinel;
+  const dom = installDom();
+  let stopped = false;
+  try {
+    assert.equal(Object.prototype.hasOwnProperty.call(globalThis, "ResizeObserver"), false);
+    globalThis.ResizeObserver = class Leak {
+      observe() {}
+      disconnect() {}
+    };
+    dom.window.ResizeObserver = globalThis.ResizeObserver;
+    stopped = true;
+    throw new Error("stop");
+  } catch (error) {
+    assert.equal(stopped, true);
+    assert.equal(error instanceof Error && error.message === "stop", true);
+  } finally {
+    dom.release();
+  }
+  assert.equal(globalThis.ResizeObserver === sentinel, true);
+  delete globalThis.ResizeObserver;
+});
 
 function coversCrossing(element) {
   const tag = element.tagName.toLowerCase();
@@ -1517,7 +1583,14 @@ test("a resized label press ignores a click on a different list row", async () =
 });
 
 test("a connector scroll that returns, or a release past the map edge, does not open it", async () => {
-  const dom = installDom();
+  const dom = installDom({
+    resizeObserver: class {
+      constructor(callback) { this.callback = callback; }
+      observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
+      disconnect() {}
+    },
+  });
+  try {
   dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
     if (this.hasAttribute("data-app-scroll")) {
       return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: 40, width: 320, height: 40, toJSON() { return this; } };
@@ -1612,7 +1685,9 @@ test("a connector scroll that returns, or a release past the map edge, does not 
   assert.deepEqual(opened, [], "a coalesced drag below the scrollport and back stays closed");
 
   await act(async () => { root.unmount(); });
-  dom.window.close();
+  } finally {
+    dom.release();
+  }
 });
 
 function MemberPage({ member }) {

@@ -1,10 +1,18 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import { build } from "esbuild";
 import { jsxTestBuildDefine, jsxTestProcessEnv } from "../scripts/jsx-test-build.mjs";
+
+test("the readme states where Chrome cases run", () => {
+  const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
+  assert.equal(readme.includes("`npm test` runs the jsdom suite and leaves the browser file unrun"), true);
+  assert.equal(readme.includes("Chrome-dependent cases skip when Chrome is unavailable"), true);
+  assert.equal(readme.includes("npm run test:browser"), true);
+  assert.equal(readme.includes("failing `npm test`"), false);
+});
 
 test("the rendered suite keeps React's development build when NODE_ENV is production", async () => {
   assert.equal(jsxTestBuildDefine["process.env.NODE_ENV"], '"development"');

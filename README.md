@@ -56,7 +56,7 @@ npm run dev
 ```
 Opens at `http://localhost:5173`. Confirms everything renders correctly — icons, charts, layout — before you deploy.
 
-`npm test` does not launch a browser. `npm run test:browser` is optional: it drives a real pointer press across the body-map breakpoint. Set `CHROME_PATH` when the browser is not on `PATH` as `google-chrome`, `google-chrome-stable`, `chromium`, `chromium-browser`, or `chrome`. Chrome’s sandbox stays enabled. Set `CHROME_NO_SANDBOX=1` when an isolated environment needs the sandbox turned off. The test skips, rather than failing `npm test`, when no browser is installed.
+`npm test` runs the jsdom suite and leaves the browser file unrun. `npm run test:browser` drives a real pointer press across the body-map breakpoint. Chrome-dependent cases skip when Chrome is unavailable. Set `CHROME_PATH` when Chrome is off `PATH`; the command looks for `google-chrome`, `google-chrome-stable`, `chromium`, `chromium-browser`, or `chrome`. Chrome’s sandbox stays enabled. Set `CHROME_NO_SANDBOX=1` when an isolated environment needs the sandbox turned off.
 
 ## About the phone-frame behavior
 
