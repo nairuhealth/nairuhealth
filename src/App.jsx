@@ -273,7 +273,7 @@ const nativeTouchContacts = new Set();
 let scrollTakeovers = 0;
 let nativeScrollGesture = false;
 let wheelScrollActive = false;
-let wheelCancelPending = false;
+const wheelOverlapContacts = new Set();
 const wheelSurfaces = new Set();
 const touchScrollers = new Set();
 let detachedParentSurface = null;
@@ -470,7 +470,9 @@ function settleNativeScroller(scroller) {
   nativeScrollTimers.delete(scroller);
   const settlingWheel = wheelScrollActive && wheelSurfaces.has(scroller);
   const endingWheel = settlingWheel && nativeScrollers.size === 1 && nativeScrollers.has(scroller);
-  if (settlingWheel && nativeTouchContacts.size > 0) wheelCancelPending = true;
+  if (settlingWheel) {
+    for (const id of nativeTouchContacts) wheelOverlapContacts.add(id);
+  }
   wheelSurfaces.delete(scroller);
   touchScrollers.delete(scroller);
   nativeScrollers.delete(scroller);
@@ -488,13 +490,7 @@ function settleNativeScroller(scroller) {
   if (!gestureHoldRemains()) clearReleaseKeepsOffset();
   sealOffsetFromCancelledContacts();
   if (nativeScrollers.size === 0) stopTouchTargetWatch();
-  if (nativeScrollers.size === 0 && wheelCancelPending) {
-    wheelCancelPending = false;
-    if (cancelledTouchContacts.size > 0) {
-      releaseCancelledContacts();
-      if (nativeTouchContacts.size > 0) armContactFallback();
-    }
-  }
+  retireSettledWheelOverlaps();
 }
 
 function nativeScrollStillHeld() {
@@ -704,8 +700,26 @@ function rememberTouch(touch, fallback) {
 function dropTouchContact(id) {
   nativeTouchContacts.delete(id);
   cancelledTouchContacts.delete(id);
+  wheelOverlapContacts.delete(id);
   touchTargets.delete(id);
   touchScrollSurfaces.delete(id);
+}
+
+function retireSettledWheelOverlaps() {
+  if (nativeScrollers.size > 0) return;
+  for (const id of [...wheelOverlapContacts]) {
+    if (!nativeTouchContacts.has(id)) wheelOverlapContacts.delete(id);
+  }
+  let overlappedCancel = false;
+  for (const id of wheelOverlapContacts) {
+    if (cancelledTouchContacts.has(id)) overlappedCancel = true;
+  }
+  if (!overlappedCancel) return;
+  releaseCancelledContacts();
+  for (const id of [...wheelOverlapContacts]) {
+    if (!nativeTouchContacts.has(id)) wheelOverlapContacts.delete(id);
+  }
+  if (nativeTouchContacts.size > 0) armContactFallback();
 }
 
 function watchTouchTargets() {
@@ -874,6 +888,7 @@ function noteTouchCancel(event) {
     for (const id of nativeTouchContacts) cancelledTouchContacts.add(id);
   }
   armContactFallback();
+  retireSettledWheelOverlaps();
 }
 
 function clearDetachedParentTakeover() {
@@ -979,7 +994,7 @@ function clearNativeScrollHold() {
   nativeScrollers.clear();
   wheelSurfaces.clear();
   touchScrollers.clear();
-  wheelCancelPending = false;
+  wheelOverlapContacts.clear();
   nativeScrollTimers.forEach((timer) => clearTimeout(timer));
   nativeScrollTimers.clear();
   scrollTakeoverTimers.forEach((timer) => clearTimeout(timer));
