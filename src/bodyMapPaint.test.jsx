@@ -10022,12 +10022,11 @@ test("a deferred modeless tip returns when the Home band can hold its reading", 
   assert.equal(!!shown && shown.hidden !== true && tipReserve(scroller) > 96, true, "the overlapping tip keeps extra scroll room while its reading fits");
   const held = scroller.scrollTop;
   cardBottom = limitTop + chrome;
-  steps.focus();
   await act(async () => {
-    scroller.dispatchEvent(new dom.window.Event("focusin", { bubbles: true }));
+    dom.window.dispatchEvent(new dom.window.Event("resize"));
   });
   const deferred = document.querySelector("[aria-label=\"Today's Health Tip\"]");
-  assert.equal(!deferred || deferred.hidden === true, true, "a modeless tip stays deferred when the open band matches the dismissal chrome");
+  assert.equal(!deferred, true, "shrinking Home defers the modeless tip");
   assert.equal(scroller.scrollTop === held, true, "deferring the tip keeps the Home offset");
   assert.equal(tipReserve(scroller) <= 96, true, "deferring the tip releases the extra scroll room");
   cardBottom = limitTop + chrome + body;
@@ -10046,6 +10045,167 @@ test("a deferred modeless tip returns when the Home band can hold its reading", 
     gotIt.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
   });
   assert.equal(!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "Got it dismisses the modeless tip after the Home page grows");
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("deferring a modeless tip keeps an offset inside its scroll room", async () => {
+  const dom = installDom();
+  delete dom.window.onscrollend;
+  const originalAdd = dom.window.document.addEventListener.bind(dom.window.document);
+  dom.window.document.addEventListener = function addEventListener(type, listener, options) {
+    if (type !== "scroll") return originalAdd(type, listener, options);
+    return originalAdd(type, function onScroll(event) {
+      const seen = event?.detail === "scrollbar" ? new Proxy(event, {
+        get(target, prop) {
+          if (prop === "isTrusted") return true;
+          const value = Reflect.get(target, prop, target);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      }) : event;
+      return listener.call(this, seen);
+    }, options);
+  };
+  dom.window.ResizeObserver = class {
+    observe() {}
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => { root.render(<App />); });
+  const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+  await act(async () => {
+    start.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const scroller = document.querySelector("[data-app-scroll]");
+  const steps = [...scroller.querySelectorAll("button")].find((button) => (button.textContent || "").includes("steps"));
+  scroller.dispatchEvent(new dom.window.CustomEvent("scroll", { bubbles: true, detail: "scrollbar" }));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 800));
+  });
+  const viewHeight = 640;
+  let cardBottom = 640;
+  let storedTop = 0;
+  let scrollEvent = false;
+  const emitScroll = () => {
+    if (scrollEvent) return;
+    scrollEvent = true;
+    scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+    scrollEvent = false;
+  };
+  Object.defineProperty(scroller, "clientHeight", { configurable: true, get() { return viewHeight; } });
+  Object.defineProperty(scroller, "scrollHeight", {
+    configurable: true,
+    get() {
+      const pad = Number.parseFloat(scroller.style.paddingBottom) || 96;
+      const room = Number.parseFloat(scroller.querySelector("[data-tip-room]")?.style.height) || 0;
+      return viewHeight + 500 + Math.max(0, pad - 96) + room;
+    },
+  });
+  Object.defineProperty(scroller, "scrollTop", {
+    configurable: true,
+    get() { return storedTop; },
+    set(value) {
+      const previous = storedTop;
+      const span = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+      const next = Number(value);
+      const floor = Number.isFinite(next) ? Math.max(0, next) : 0;
+      storedTop = Math.min(span, floor);
+      if (storedTop !== previous) emitScroll();
+    },
+  });
+  const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this === scroller || this === scroller.parentElement) return { x: 0, y: 0, top: 0, left: 0, right: 390, bottom: viewHeight, width: 390, height: viewHeight, toJSON() { return this; } };
+    if (this === steps) return { x: 16, y: 20, top: 20, left: 16, right: 200, bottom: 60, width: 184, height: 40, toJSON() { return this; } };
+    if (this.classList && this.classList.contains("nh-modal-card")) {
+      const cap = Number.parseFloat(this.style.maxHeight);
+      const height = Number.isFinite(cap) && cap > 0 ? cap : 400;
+      const top = cardBottom - height;
+      return { x: 0, y: top, top, left: 0, right: 390, bottom: cardBottom, width: 390, height, toJSON() { return this; } };
+    }
+    return originalRect.call(this);
+  };
+  steps.focus();
+  await act(async () => {
+    scroller.dispatchEvent(new dom.window.Event("focusin", { bubbles: true }));
+  });
+  scroller.scrollTop = 620;
+  cardBottom = 80;
+  await act(async () => {
+    dom.window.dispatchEvent(new dom.window.Event("resize"));
+  });
+  assert.equal(!document.querySelector("[aria-label=\"Today's Health Tip\"]") && scroller.scrollTop === 620 && tipReserve(scroller) > 96, true, "deferring the tip keeps an offset inside its scroll room");
+  scroller.scrollTop = 40;
+  assert.equal(scroller.scrollTop === 40 && tipReserve(scroller) <= 96, true, "scrolling back into Home releases the deferred tip's extra room");
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("a short Home page defers a modeless tip while focus is on Got it", async () => {
+  const dom = installDom();
+  delete dom.window.onscrollend;
+  const originalAdd = dom.window.document.addEventListener.bind(dom.window.document);
+  dom.window.document.addEventListener = function addEventListener(type, listener, options) {
+    if (type !== "scroll") return originalAdd(type, listener, options);
+    return originalAdd(type, function onScroll(event) {
+      const seen = event?.detail === "scrollbar" ? new Proxy(event, {
+        get(target, prop) {
+          if (prop === "isTrusted") return true;
+          const value = Reflect.get(target, prop, target);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      }) : event;
+      return listener.call(this, seen);
+    }, options);
+  };
+  dom.window.ResizeObserver = class {
+    observe() {}
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => { root.render(<App />); });
+  const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+  await act(async () => {
+    start.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const scroller = document.querySelector("[data-app-scroll]");
+  const steps = [...scroller.querySelectorAll("button")].find((button) => (button.textContent || "").includes("steps"));
+  scroller.dispatchEvent(new dom.window.CustomEvent("scroll", { bubbles: true, detail: "scrollbar" }));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 800));
+  });
+  const opened = document.querySelector("[aria-label=\"Today's Health Tip\"]");
+  const gotIt = [...opened.querySelectorAll("button")].find((button) => (button.textContent || "").includes("Got it"));
+  let cardBottom = 300;
+  const viewHeight = 360;
+  Object.defineProperty(scroller, "clientHeight", { configurable: true, get() { return viewHeight; } });
+  const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this === scroller || this === scroller.parentElement) return { x: 0, y: 0, top: 0, left: 0, right: 390, bottom: viewHeight, width: 390, height: viewHeight, toJSON() { return this; } };
+    if (this === steps) return { x: 16, y: 16, top: 16, left: 16, right: 200, bottom: 56, width: 184, height: 40, toJSON() { return this; } };
+    if (this.classList && this.classList.contains("nh-modal-card")) {
+      const cap = Number.parseFloat(this.style.maxHeight);
+      const height = Number.isFinite(cap) && cap > 0 ? cap : 220;
+      const top = cardBottom - height;
+      return { x: 0, y: top, top, left: 0, right: 390, bottom: cardBottom, width: 390, height, toJSON() { return this; } };
+    }
+    if ((this.textContent || "").includes("Got it") && this.closest(".nh-modal-card")) {
+      return { x: 16, y: cardBottom - 44, top: cardBottom - 44, left: 16, right: 200, bottom: cardBottom, width: 184, height: 44, toJSON() { return this; } };
+    }
+    return originalRect.call(this);
+  };
+  gotIt.focus();
+  cardBottom = 70;
+  await act(async () => {
+    dom.window.dispatchEvent(new dom.window.Event("resize"));
+  });
+  const active = document.activeElement;
+  assert.equal(!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "a short Home page defers the modeless tip while focus is on Got it");
+  assert.equal(active instanceof dom.window.HTMLElement && scroller.contains(active) && active !== scroller && !active.closest("[role='dialog']"), true, "deferring the tip moves focus to a visible Home control");
   await act(async () => { root.unmount(); });
   dom.window.close();
 });

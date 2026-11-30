@@ -3885,6 +3885,13 @@ function watchTipPad(scroller) {
   scroller.addEventListener("scroll", onTipPadScroll);
 }
 
+function tipFitView(scroller, card) {
+  const overlay = card.closest("#nh-modal-root");
+  const overlayBox = overlay instanceof HTMLElement ? overlay.getBoundingClientRect() : null;
+  if (overlayBox && overlayBox.height > 48) return overlayBox;
+  return usableScrollView(scroller);
+}
+
 function usableScrollView(scroller) {
   const own = scroller.getBoundingClientRect();
   const frame = scroller.parentElement instanceof HTMLElement ? scroller.parentElement.getBoundingClientRect() : null;
@@ -3893,6 +3900,7 @@ function usableScrollView(scroller) {
 }
 
 function modelessTipScrollPad(scroller) {
+  if (tipDeferred) return 0;
   const card = document.querySelector("[aria-label=\"Today's Health Tip\"] .nh-modal-card");
   const layer = card?.closest("[aria-label=\"Today's Health Tip\"]");
   if (!(scroller instanceof HTMLElement) || !(card instanceof HTMLElement) || layer?.hidden) return 0;
@@ -3971,6 +3979,7 @@ function recheckHomeFocusUnderTip() {
 }
 
 function tipCardObstacle(view, box) {
+  if (tipDeferred) return 0;
   const card = document.querySelector("[aria-label=\"Today's Health Tip\"] .nh-modal-card");
   const layer = card?.closest("[aria-label=\"Today's Health Tip\"]");
   if (!(card instanceof HTMLElement) || layer?.hidden) return 0;
@@ -4023,48 +4032,77 @@ function publishTipDefer(deferred) {
   tipDeferListeners.forEach((listener) => listener(next));
 }
 
-function releaseUnneededTipRoom(scroller) {
+let tipFitPass = 0;
+
+function focusVisibleHomeControl(scroller) {
   if (!(scroller instanceof HTMLElement)) return;
-  const top = scroller.scrollTop || 0;
-  publishTipPad(scroller, 0);
-  if ((scroller.scrollTop || 0) !== top) writeAppScrollTop(scroller, top);
+  const view = usableScrollView(scroller);
+  const visible = [...scroller.querySelectorAll("button, a")].find((node) => {
+    if (!(node instanceof HTMLElement)) return false;
+    const box = node.getBoundingClientRect();
+    return box.width > 0 && box.height > 0 && box.top >= view.top && box.bottom <= view.bottom && box.left < view.right && box.right > view.left;
+  });
+  const target = visible || scroller;
+  if (target === scroller && target.tabIndex < 0) target.tabIndex = -1;
+  target.focus({ preventScroll: true });
 }
 
 function deferModelessTip(card) {
   const layer = card.closest("[aria-label=\"Today's Health Tip\"]");
-  if (layer instanceof HTMLElement) {
-    layer.hidden = true;
-    layer.setAttribute("inert", "");
-  }
+  const tipOwnsFocus = layer instanceof HTMLElement && layer.contains(document.activeElement);
   publishTipCap(0);
   card.style.maxHeight = "";
-  releaseUnneededTipRoom(document.querySelector("[data-app-scroll]"));
+  releaseModelessTipScroll(document.querySelector("[data-app-scroll]"));
   publishTipDefer(true);
+  if (tipOwnsFocus) focusVisibleHomeControl(document.querySelector("[data-app-scroll]"));
 }
 
 function fitModelessTipBand(el) {
-  const scroller = el.closest("[data-app-scroll]");
+  const scroller = document.querySelector("[data-app-scroll]");
   const card = document.querySelector("[aria-label=\"Today's Health Tip\"] .nh-modal-card");
-  if (!(scroller instanceof HTMLElement) || !(card instanceof HTMLElement)) return;
-  if (!scroller.contains(el) || el === scroller) return;
+  if (!(scroller instanceof HTMLElement) || !(card instanceof HTMLElement)) return false;
+  const focusedHome = el instanceof HTMLElement && scroller.contains(el) && el !== scroller && !el.closest("[role='dialog']");
   if (tipCap !== 0) {
     publishTipCap(0);
     card.style.maxHeight = "";
   }
-  const view = usableScrollView(scroller);
-  const box = el.getBoundingClientRect();
+  const view = tipFitView(scroller, card);
   const cardBox = card.getBoundingClientRect();
-  if (view.height <= 0 || box.height <= 0 || cardBox.height <= 0) return;
+  if (view.height <= 0 || cardBox.height <= 0) return false;
   const edge = 8;
-  const limitTop = view.top + edge + box.height + edge;
-  if (cardBox.top + 0.5 >= limitTop) return;
-  const room = Math.floor(cardBox.bottom - limitTop);
-  if (room >= modelessTipMinimum(card)) {
-    publishTipCap(room);
-    card.style.maxHeight = `${Math.ceil(room)}px`;
-    return;
+  const laidOut = cardBox.width > 40 && cardBox.bottom > view.top + 48 && cardBox.top < view.bottom;
+  if (!laidOut) return false;
+  const controlHeight = focusedHome ? el.getBoundingClientRect().height : 0;
+  if (focusedHome && !(controlHeight > 0)) return false;
+  const usableTop = view.top + edge + (controlHeight > 0 ? controlHeight + edge : 0);
+  const openRoom = Math.floor(cardBox.bottom - usableTop);
+  const layer = card.closest("[aria-label=\"Today's Health Tip\"]");
+  const tipOwnsFocus = layer instanceof HTMLElement && layer.contains(document.activeElement);
+  if (openRoom < modelessTipMinimum(card) && (focusedHome || tipOwnsFocus)) {
+    deferModelessTip(card);
+    return true;
   }
-  deferModelessTip(card);
+  if (openRoom > edge && (cardBox.top + 0.5 < usableTop || openRoom < modelessTipMinimum(card))) {
+    publishTipCap(openRoom);
+    card.style.maxHeight = `${Math.ceil(openRoom)}px`;
+  }
+  return false;
+}
+
+function refitModelessTip() {
+  if (tipFitPass) return;
+  tipFitPass += 1;
+  try {
+    const scroller = document.querySelector("[data-app-scroll]");
+    const active = document.activeElement;
+    const homeAnchor = active instanceof HTMLElement && scroller instanceof HTMLElement && scroller.contains(active) && active !== scroller ? active : null;
+    fitModelessTipBand(homeAnchor);
+    if (tipDeferred) return;
+    const changed = reserveModelessTipScroll(scroller);
+    if (!changed) recheckHomeFocusUnderTip();
+  } finally {
+    tipFitPass -= 1;
+  }
 }
 
 function scrollClearance(scroller, box) {
@@ -4124,11 +4162,18 @@ function revealControlNow(el) {
     return;
   }
   if (tipDeferred) {
+    if (tipFitPass) return;
     publishTipDefer(false);
     return;
   }
-  fitModelessTipBand(el);
-  ensureModelessTipRoom(scroller);
+  const nestedFit = tipFitPass > 0;
+  if (!nestedFit) tipFitPass += 1;
+  try {
+    fitModelessTipBand(el);
+  } finally {
+    if (!nestedFit) tipFitPass -= 1;
+  }
+  if (!tipDeferred) ensureModelessTipRoom(scroller);
   const box = el.getBoundingClientRect();
   const { view, edge, bottomClearance } = scrollClearance(scroller, box);
   if (box.height <= 0 || view.height <= 0) return;
@@ -4522,33 +4567,24 @@ function DailyTipModal({ tip, onClose, returnFocus, modal = true }) {
   }, [presentedModal]);
   useLayoutEffect(() => {
     if (presentedModal) return undefined;
-    const fit = () => {
-      const scroller = document.querySelector("[data-app-scroll]");
-      const active = document.activeElement;
-      if (active instanceof HTMLElement && scroller instanceof HTMLElement && scroller.contains(active) && active !== scroller) {
-        fitModelessTipBand(active);
-      }
-      const changed = reserveModelessTipScroll(scroller);
-      if (!changed) recheckHomeFocusUnderTip();
-    };
     const onResize = () => {
       if (tipDeferred) {
         publishTipDefer(false);
         return;
       }
-      fit();
+      refitModelessTip();
     };
     if (tipDeferredNow) tipWasDeferred.current = true;
     else if (tipWasDeferred.current) {
       tipWasDeferred.current = false;
-      fit();
+      refitModelessTip();
     } else {
       const changed = reserveModelessTipScroll(document.querySelector("[data-app-scroll]"));
       if (!changed) recheckHomeFocusUnderTip();
     }
     const scroller = document.querySelector("[data-app-scroll]");
     const card = document.querySelector("[aria-label=\"Today's Health Tip\"] .nh-modal-card");
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(fit);
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => refitModelessTip());
     if (scroller instanceof HTMLElement && observer) observer.observe(scroller);
     if (card instanceof HTMLElement && observer) observer.observe(card);
     window.addEventListener("resize", onResize);
