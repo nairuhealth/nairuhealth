@@ -3240,6 +3240,11 @@ function focusedControl() {
   return el instanceof HTMLElement && el !== document.body && el !== document.documentElement ? el : null;
 }
 
+function homeScrollRegion() {
+  const region = document.querySelector("[data-app-scroll][aria-label='Home']");
+  return region instanceof HTMLElement ? region : null;
+}
+
 function scrollClearance(scroller, box) {
   const edge = 8;
   const scrollPadBottom = parseFloat(getComputedStyle(scroller).scrollPaddingBottom) || 0;
@@ -10386,7 +10391,7 @@ export default function App() {
       if (timedSheetHeld()) return;
       if (!gate.tipDue || gate.showDailyTip || gate.dailyTipSeen || !gate.homeVisible || gate.voiceOpen || userDialogRef.current > 0 || openSheetCount > 0) return;
       const carried = claimPendingSheetReturn();
-      const opener = sheetReturnControl(carried || focusedControl());
+      const opener = sheetReturnControl(carried || focusedControl()) || homeScrollRegion();
       tipReturnRef.current = opener;
       if (carried && opener) opener.focus({ preventScroll: true });
       setShowDailyTip(true);

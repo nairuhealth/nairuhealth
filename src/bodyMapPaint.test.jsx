@@ -16268,6 +16268,46 @@ test("dismissing the daily tip returns focus to the Home scroll region and keeps
   dom.window.close();
 });
 
+test("dismissing the daily tip returns focus to the Home scroll region when the page body had focus", async () => {
+  const dom = installDom();
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) {
+      const box = target.getBoundingClientRect();
+      this.callback([{ target, contentRect: box }]);
+    }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => { root.render(<App />); });
+  const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+  await act(async () => {
+    start.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const scroller = document.querySelector("[aria-label='Home'][data-app-scroll]");
+  assert.equal(!!scroller, true, "Home has a scroll region");
+  const active = document.activeElement;
+  if (active instanceof dom.window.HTMLElement && active !== document.body) active.blur();
+  assert.equal(document.activeElement === document.body, true, "the page body has focus when the tip is due");
+  scroller.scrollTop = 180;
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the tip opens while the page body has focus");
+  const settled = scroller.scrollTop;
+  const gotIt = [...document.querySelectorAll("button")].find((button) => (button.textContent || "").trim() === "Got it");
+  assert.ok(gotIt, "the tip has a dismiss control");
+  await act(async () => {
+    gotIt.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the tip closes from its dismiss control");
+  assert.equal(document.activeElement === scroller, true, "dismissing the tip returns focus to the Home scroll region");
+  assert.equal(scroller.scrollTop, settled, "dismissing the tip leaves the Home scroll region at its offset");
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("tabbing to a tall Home scroll region leaves the Voice button floating", async () => {
   const dom = installDom();
   const scrollHeight = 480;
