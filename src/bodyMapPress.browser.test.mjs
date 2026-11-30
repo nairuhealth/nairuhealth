@@ -996,7 +996,7 @@ try {
     const port = await listen(server);
     const profile = join(dir, "chrome");
     let spawnError = null;
-    chrome = spawn(chromeBin, chromeLaunchArgs(profile), { detached: true, stdio: "ignore" });
+    chrome = spawn(chromeBin, [...chromeLaunchArgs(profile), "--disable-features=OverlayScrollbar"], { detached: true, stdio: "ignore" });
     chrome.on("error", (error) => { spawnError = error; });
     const debugPort = await waitFor(async () => {
       if (spawnError) throw spawnError;
@@ -1080,31 +1080,34 @@ try {
       return "clicked";
     })()`), "welcome");
     assert.equal(started, "clicked");
-    const outside = await waitFor(async () => evaluate(`(() => {
+    const thumb = await waitFor(async () => evaluate(`(() => {
       const scroller = document.querySelector("[data-app-scroll]");
       if (!scroller) return null;
+      scroller.style.height = "640px";
+      scroller.style.overflowY = "scroll";
       const box = scroller.getBoundingClientRect();
-      const x = Math.max(2, Math.round(box.left - 30));
-      const y = Math.round(Math.min(box.bottom - 8, Math.max(box.top + 48, 8)));
-      const hit = document.elementFromPoint(x, y);
-      return { x, y, inside: !!(hit && scroller.contains(hit)), left: box.left, width: box.width };
-    })()`), "home outside the scroll region");
-    assert.equal(outside.inside, false, JSON.stringify(outside));
-    await c("Input.dispatchMouseEvent", { type: "mousePressed", x: outside.x, y: outside.y, button: "left", clickCount: 1 });
-    const dragged = await evaluate(`(() => {
-      const scroller = document.querySelector("[data-app-scroll]");
-      const before = scroller.scrollTop;
-      scroller.scrollTop = before + 40;
-      scroller.dispatchEvent(new Event("scroll", { bubbles: true }));
-      scroller.scrollTop = before + 80;
-      scroller.dispatchEvent(new Event("scroll", { bubbles: true }));
-      return scroller.scrollTop > before;
-    })()`);
-    assert.equal(dragged, true, "the Home scrollbar moves while the thumb is held");
+      const gutter = scroller.offsetWidth - scroller.clientWidth;
+      if (gutter < 8 || scroller.clientHeight < 200 || scroller.scrollHeight <= scroller.clientHeight + 40) return null;
+      const x = Math.round(box.right - gutter / 2);
+      let y = 0;
+      for (let sample = Math.round(box.top + 28); sample < box.bottom - 28; sample += 12) {
+        if (document.elementFromPoint(x, sample) === scroller) { y = sample; break; }
+      }
+      if (!y) return { x, gutter, height: box.height, miss: true };
+      return { x, y, top: scroller.scrollTop, gutter };
+    })()`), "scrollbar thumb");
+    assert.equal(!!thumb.y, true, JSON.stringify(thumb));
+    const before = thumb.top;
+    await c("Input.dispatchMouseEvent", { type: "mousePressed", x: thumb.x, y: thumb.y, button: "left", buttons: 1, clickCount: 1 });
+    for (let step = 1; step <= 8; step += 1) {
+      await c("Input.dispatchMouseEvent", { type: "mouseMoved", x: thumb.x, y: thumb.y + step * 18, button: "left", buttons: 1 });
+    }
+    const moved = await evaluate(`document.querySelector("[data-app-scroll]").scrollTop`);
+    assert.ok(moved > before, "dragging the scrollbar thumb moves Home");
     await new Promise((resolve) => setTimeout(resolve, 700));
     const duringHold = await evaluate(`!!document.querySelector("[aria-label=\\"Today's Health Tip\\"]")`);
     assert.equal(duringHold, false, "the daily tip stays closed while the scrollbar thumb is held still");
-    await c("Input.dispatchMouseEvent", { type: "mouseReleased", x: outside.x, y: outside.y, button: "left", clickCount: 1 });
+    await c("Input.dispatchMouseEvent", { type: "mouseReleased", x: thumb.x, y: thumb.y + 144, button: "left", buttons: 0, clickCount: 1 });
     const opened = await waitFor(async () => evaluate(`document.querySelector("[aria-label=\\"Today's Health Tip\\"]") ? "open" : null`), "daily tip after the thumb is released");
     assert.equal(opened, "open");
   } finally {

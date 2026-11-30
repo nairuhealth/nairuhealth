@@ -541,7 +541,26 @@ function noteScrollbarPointerUp(event) {
   if (scrollbarSurface) releaseScrollbarHold();
 }
 
+function releaseScrollbarOnFocusLoss() {
+  scrollbarPointers.clear();
+  if (scrollbarSurface) {
+    releaseScrollbarHold();
+    return;
+  }
+  if (scrollbarCandidateTimer) clearTimeout(scrollbarCandidateTimer);
+  scrollbarCandidateTimer = 0;
+  scrollbarCandidate = null;
+}
+
 function noteScrollbarDrag(scroller) {
+  if (scrollbarPointerHeld()) {
+    if (scrollbarCandidateTimer) clearTimeout(scrollbarCandidateTimer);
+    scrollbarCandidateTimer = 0;
+    scrollbarCandidate = null;
+    scrollbarSurface = scroller;
+    armScrollbarIdle();
+    return;
+  }
   if (scrollbarSurface === scroller) {
     armScrollbarIdle();
     return;
@@ -1237,11 +1256,13 @@ export function bindAppScrollListeners() {
   const onBlur = () => {
     cancelKeyboardScroll();
     cancelKeyboardActivations();
+    releaseScrollbarOnFocusLoss();
   };
   const onVisibility = () => {
     if (document.visibilityState !== "hidden") return;
     cancelKeyboardScroll();
     cancelKeyboardActivations();
+    releaseScrollbarOnFocusLoss();
   };
   const onScroll = (event) => noteNativeScroll(event.target);
   const onScrollEnd = (event) => noteNativeScrollEnd(event.target);
