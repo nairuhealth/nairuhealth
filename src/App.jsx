@@ -4044,7 +4044,7 @@ function focusVisibleHomeControl(scroller) {
   });
   const target = visible || scroller;
   if (target === scroller && target.tabIndex < 0) target.tabIndex = -1;
-  target.focus({ preventScroll: true });
+  focusWithoutScrolling(target);
 }
 
 function deferModelessTip(card) {
@@ -4076,13 +4076,11 @@ function fitModelessTipBand(el) {
   if (focusedHome && !(controlHeight > 0)) return false;
   const usableTop = view.top + edge + (controlHeight > 0 ? controlHeight + edge : 0);
   const openRoom = Math.floor(cardBox.bottom - usableTop);
-  const layer = card.closest("[aria-label=\"Today's Health Tip\"]");
-  const tipOwnsFocus = layer instanceof HTMLElement && layer.contains(document.activeElement);
-  if (openRoom < modelessTipMinimum(card) && (focusedHome || tipOwnsFocus)) {
+  if (openRoom < modelessTipMinimum(card)) {
     deferModelessTip(card);
     return true;
   }
-  if (openRoom > edge && (cardBox.top + 0.5 < usableTop || openRoom < modelessTipMinimum(card))) {
+  if (cardBox.top + 0.5 < usableTop) {
     publishTipCap(openRoom);
     card.style.maxHeight = `${Math.ceil(openRoom)}px`;
   }
@@ -4162,7 +4160,7 @@ function revealControlNow(el) {
     return;
   }
   if (tipDeferred) {
-    if (tipFitPass) return;
+    if (tipFitPass || focusRevealSuppressed()) return;
     publishTipDefer(false);
     return;
   }
@@ -4584,7 +4582,14 @@ function DailyTipModal({ tip, onClose, returnFocus, modal = true }) {
     }
     const scroller = document.querySelector("[data-app-scroll]");
     const card = document.querySelector("[aria-label=\"Today's Health Tip\"] .nh-modal-card");
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => refitModelessTip());
+    const onFrameResize = () => {
+      if (tipDeferred) {
+        publishTipDefer(false);
+        return;
+      }
+      refitModelessTip();
+    };
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(onFrameResize);
     if (scroller instanceof HTMLElement && observer) observer.observe(scroller);
     if (card instanceof HTMLElement && observer) observer.observe(card);
     window.addEventListener("resize", onResize);

@@ -1423,10 +1423,10 @@ try {
     const voiceProbe = `(() => {
       const voice = document.querySelector('button[aria-label="Voice assistant"]');
       const card = document.querySelector("[aria-label=\\"Today's Health Tip\\"] .nh-modal-card");
-      if (!voice || !card) return null;
+      if (!voice) return null;
       const voiceBox = voice.getBoundingClientRect();
-      const cardBox = card.getBoundingClientRect();
       if (voiceBox.width < 8 || voiceBox.height < 8) return null;
+      const cardBox = card ? card.getBoundingClientRect() : null;
       const x = Math.round(voiceBox.left + voiceBox.width / 2);
       const y = Math.round(Math.min(voiceBox.bottom - 2, window.innerHeight - 2));
       const upperY = Math.round(Math.min(Math.max(voiceBox.top + 1, 0), window.innerHeight - 2));
@@ -1436,7 +1436,7 @@ try {
         docked: voice.getAttribute("data-voice-docked") === "true",
         hit: !!(hit && (hit === voice || voice.contains(hit))),
         upper: !!(upperHit && (upperHit === voice || voice.contains(upperHit))),
-        clear: cardBox.bottom <= voiceBox.top + 0.5,
+        clear: cardBox ? cardBox.bottom <= voiceBox.top + 0.5 : true,
         focused: document.activeElement === voice,
         x,
         y,
@@ -1476,8 +1476,7 @@ try {
       await c("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
       const focused = await waitFor(async () => evaluate(`(() => {
         const voice = document.querySelector('button[aria-label="Voice assistant"]');
-        const tip = document.querySelector("[aria-label=\\"Today's Health Tip\\"]");
-        if (!tip || document.activeElement !== voice) return null;
+        if (document.activeElement !== voice) return null;
         const probe = ${voiceProbe};
         return probe && probe.docked === ${docked} && probe.clear && probe.hit && probe.focused ? probe : null;
       })()`), `${label} returns Voice focus`);
