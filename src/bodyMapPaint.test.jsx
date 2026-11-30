@@ -9242,6 +9242,89 @@ test("an idle scrollbar lets a focused Home control clear the modeless tip", asy
   dom.window.close();
 });
 
+test("a focused Home control stays above a modeless tip at the scroll limit", async () => {
+  const dom = installDom();
+  delete dom.window.onscrollend;
+  const originalAdd = dom.window.document.addEventListener.bind(dom.window.document);
+  dom.window.document.addEventListener = function addEventListener(type, listener, options) {
+    if (type !== "scroll") return originalAdd(type, listener, options);
+    return originalAdd(type, function onScroll(event) {
+      const seen = event?.detail === "scrollbar" ? new Proxy(event, {
+        get(target, prop) {
+          if (prop === "isTrusted") return true;
+          const value = Reflect.get(target, prop, target);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      }) : event;
+      return listener.call(this, seen);
+    }, options);
+  };
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe() {}
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => { root.render(<App />); });
+  const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+  await act(async () => {
+    start.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const scroller = document.querySelector("[data-app-scroll]");
+  const steps = [...scroller.querySelectorAll("button")].find((button) => (button.textContent || "").includes("steps"));
+  const baseSpan = 200;
+  let storedTop = 0;
+  Object.defineProperty(scroller, "clientHeight", { configurable: true, get() { return 640; } });
+  Object.defineProperty(scroller, "scrollHeight", {
+    configurable: true,
+    get() {
+      const pad = Number.parseFloat(scroller.style.paddingBottom) || 96;
+      return 640 + baseSpan + Math.max(0, pad - 96);
+    },
+  });
+  Object.defineProperty(scroller, "scrollTop", {
+    configurable: true,
+    get() { return storedTop; },
+    set(value) {
+      const span = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+      const next = Number(value);
+      const floor = Number.isFinite(next) ? Math.max(0, next) : 0;
+      storedTop = Math.min(span, floor);
+    },
+  });
+  const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
+  const cardTop = 400;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this === scroller) return { x: 0, y: 0, top: 0, left: 0, right: 390, bottom: 640, width: 390, height: 640, toJSON() { return this; } };
+    if (this === steps) {
+      const top = 700 - storedTop;
+      return { x: 16, y: top, top, left: 16, right: 200, bottom: top + 40, width: 184, height: 40, toJSON() { return this; } };
+    }
+    if (this.classList && this.classList.contains("nh-modal-card")) return { x: 0, y: cardTop, top: cardTop, left: 0, right: 390, bottom: 640, width: 390, height: 240, toJSON() { return this; } };
+    return originalRect.call(this);
+  };
+  scroller.dispatchEvent(new dom.window.CustomEvent("scroll", { bubbles: true, detail: "scrollbar" }));
+  steps.focus();
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 800));
+  });
+  const dialog = document.querySelector("[aria-label=\"Today's Health Tip\"]");
+  const card = dialog?.querySelector(".nh-modal-card");
+  const box = steps.getBoundingClientRect();
+  const view = scroller.getBoundingClientRect();
+  const cardBox = card?.getBoundingClientRect();
+  const limit = cardBox ? view.bottom - Math.max(0, view.bottom - cardBox.top + 8) : view.bottom;
+  const pad = Number.parseFloat(scroller.style.paddingBottom) || 0;
+  assert.equal(!!dialog && dialog.getAttribute("aria-modal") !== "true", true, "the idle scrollbar leaves the daily tip modeless");
+  assert.equal(document.activeElement === steps, true, "the Home control keeps focus while the tip is open");
+  assert.equal(pad + 0.5 >= view.bottom - cardBox.top + 8, true, "Home reserves scroll space for the modeless tip");
+  assert.equal(box.height > 0 && box.bottom <= limit, true, "the focused Home control stays above the modeless tip");
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("closing Voice returns focus while a modeless daily tip is open", async () => {
   const dom = installDom();
   delete dom.window.onscrollend;

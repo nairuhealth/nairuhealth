@@ -615,6 +615,7 @@ function scheduleScrollbarIdle() {
       scrollbarAwaitingScrollEnd = false;
       nativeScrollEnded.forEach((notify) => notify(false));
       flushDeferredReveal();
+      recheckHomeFocusUnderTip();
     }, 120);
     return;
   }
@@ -1293,7 +1294,8 @@ function noteNativeScroll(target, event) {
     if (!wheelScrollActive && !keyboardScrollOwns(scroller) && scroller.hasAttribute("data-app-scroll")) {
       const scripted = scriptedScrollMatches(scroller);
       scriptedScroll = null;
-      const appOwned = scripted || takeAppScroll(scroller);
+      const reserved = reservedScrollScroller === scroller;
+      const appOwned = scripted || reserved || takeAppScroll(scroller);
       if (appOwned && event?.isTrusted) retryScriptedReveal(scroller);
       else noteScrollbarDrag(scroller, event, !!event?.isTrusted && !appOwned);
     }
@@ -3695,6 +3697,67 @@ function voiceBottomObstacle(view, box) {
   return Math.max(0, view.bottom - voiceBox.top + VOICE_OUTLINE);
 }
 
+let reservedScrollScroller = null;
+let reservedScrollToken = null;
+
+function holdReservedScroll(scroller) {
+  reservedScrollScroller = scroller;
+  const token = {};
+  reservedScrollToken = token;
+  setTimeout(() => {
+    setTimeout(() => {
+      if (reservedScrollToken !== token) return;
+      reservedScrollScroller = null;
+      reservedScrollToken = null;
+    }, 0);
+  }, 0);
+}
+
+function modelessTipScrollPad(scroller) {
+  const card = document.querySelector("[aria-label=\"Today's Health Tip\"] .nh-modal-card");
+  if (!(scroller instanceof HTMLElement) || !(card instanceof HTMLElement)) return 0;
+  const view = scroller.getBoundingClientRect();
+  const cardBox = card.getBoundingClientRect();
+  if (view.height <= 0 || cardBox.height <= 0) return 0;
+  if (!(cardBox.top < view.bottom && cardBox.bottom > view.top)) return 0;
+  return Math.max(96, Math.ceil(view.bottom - cardBox.top + 8));
+}
+
+function reserveModelessTipScroll(scroller) {
+  if (!(scroller instanceof HTMLElement)) return;
+  const pad = modelessTipScrollPad(scroller);
+  if (!(pad > 0)) return;
+  const next = `${pad}px`;
+  if (scroller.style.paddingBottom === next && scroller.style.scrollPaddingBottom === next) return;
+  const before = scroller.scrollTop || 0;
+  holdReservedScroll(scroller);
+  scroller.style.paddingBottom = next;
+  scroller.style.scrollPaddingBottom = next;
+  const applied = scroller.scrollTop || 0;
+  if (applied !== before) rememberScrollWrite(scroller, applied, scroller.scrollLeft || 0);
+}
+
+function releaseModelessTipScroll(scroller) {
+  if (!(scroller instanceof HTMLElement)) return;
+  if (!scroller.style.paddingBottom && !scroller.style.scrollPaddingBottom) return;
+  const before = scroller.scrollTop || 0;
+  holdReservedScroll(scroller);
+  scroller.style.paddingBottom = "";
+  scroller.style.scrollPaddingBottom = "";
+  const applied = scroller.scrollTop || 0;
+  if (applied !== before) rememberScrollWrite(scroller, applied, scroller.scrollLeft || 0);
+}
+
+function recheckHomeFocusUnderTip() {
+  const active = document.activeElement;
+  if (!(active instanceof HTMLElement) || active === document.body || active === document.documentElement) return;
+  if (active.closest("[role='dialog']")) return;
+  const scroller = active.closest("[data-app-scroll]");
+  if (!(scroller instanceof HTMLElement)) return;
+  holdReservedScroll(scroller);
+  revealControl(active);
+}
+
 function tipCardObstacle(view, box) {
   const card = document.querySelector("[aria-label=\"Today's Health Tip\"] .nh-modal-card");
   if (!(card instanceof HTMLElement)) return 0;
@@ -4139,6 +4202,16 @@ function DailyTipModal({ tip, onClose, returnFocus, modal = true }) {
       watch?.disconnect();
       window.removeEventListener("resize", apply);
     };
+  }, [presentedModal]);
+  useLayoutEffect(() => {
+    if (presentedModal) return undefined;
+    reserveModelessTipScroll(document.querySelector("[data-app-scroll]"));
+    recheckHomeFocusUnderTip();
+    return undefined;
+  }, [presentedModal, voiceClearance]);
+  useLayoutEffect(() => {
+    if (presentedModal) return undefined;
+    return () => releaseModelessTipScroll(document.querySelector("[data-app-scroll]"));
   }, [presentedModal]);
   return (
     <FrameLayer label="Today's Health Tip" onClose={onClose} returnFocus={returnFocus} recheckReturn modal={presentedModal}>
