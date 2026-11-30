@@ -3986,6 +3986,8 @@ function measuredEdge(style, name, fallback) {
   return value > 0 ? value : fallback;
 }
 
+const MODELESS_TIP_BODY = 44;
+
 function modelessDismissChrome(card) {
   const dismiss = [...card.querySelectorAll("button")].find((button) => (button.textContent || "").includes("Got it"));
   const box = dismiss instanceof HTMLElement ? dismiss.getBoundingClientRect() : null;
@@ -3999,6 +4001,10 @@ function modelessDismissChrome(card) {
     + measuredEdge(cardStyle, "borderTopWidth", 1)
     + measuredEdge(buttonStyle, "marginTop", 12)
   );
+}
+
+function modelessTipMinimum(card) {
+  return modelessDismissChrome(card) + MODELESS_TIP_BODY;
 }
 
 let tipDeferred = false;
@@ -4017,6 +4023,13 @@ function publishTipDefer(deferred) {
   tipDeferListeners.forEach((listener) => listener(next));
 }
 
+function releaseUnneededTipRoom(scroller) {
+  if (!(scroller instanceof HTMLElement)) return;
+  const top = scroller.scrollTop || 0;
+  publishTipPad(scroller, 0);
+  if ((scroller.scrollTop || 0) !== top) writeAppScrollTop(scroller, top);
+}
+
 function deferModelessTip(card) {
   const layer = card.closest("[aria-label=\"Today's Health Tip\"]");
   if (layer instanceof HTMLElement) {
@@ -4024,6 +4037,8 @@ function deferModelessTip(card) {
     layer.setAttribute("inert", "");
   }
   publishTipCap(0);
+  card.style.maxHeight = "";
+  releaseUnneededTipRoom(document.querySelector("[data-app-scroll]"));
   publishTipDefer(true);
 }
 
@@ -4044,7 +4059,7 @@ function fitModelessTipBand(el) {
   const limitTop = view.top + edge + box.height + edge;
   if (cardBox.top + 0.5 >= limitTop) return;
   const room = Math.floor(cardBox.bottom - limitTop);
-  if (room >= modelessDismissChrome(card)) {
+  if (room >= modelessTipMinimum(card)) {
     publishTipCap(room);
     card.style.maxHeight = `${Math.ceil(room)}px`;
     return;
@@ -4106,6 +4121,10 @@ function revealControlNow(el) {
   const scroller = el.closest("[data-app-scroll]");
   if (!scroller || el === scroller) {
     if (el !== scroller && typeof el.scrollIntoView === "function") el.scrollIntoView({ block: "nearest", inline: "nearest" });
+    return;
+  }
+  if (tipDeferred) {
+    publishTipDefer(false);
     return;
   }
   fitModelessTipBand(el);
@@ -4468,6 +4487,7 @@ function DailyTipModal({ tip, onClose, returnFocus, modal = true }) {
   const [voiceClearance, setVoiceClearance] = useState(() => (modal ? 0 : modelessTipClearance()));
   const [tipCapPx, setTipCapPx] = useState(0);
   const [tipDeferredNow, setTipDeferredNow] = useState(false);
+  const tipWasDeferred = useRef(false);
   useLayoutEffect(() => subscribeTipCap((px) => {
     setTipCapPx((prev) => (prev === px ? prev : px));
   }), []);
@@ -4502,22 +4522,41 @@ function DailyTipModal({ tip, onClose, returnFocus, modal = true }) {
   }, [presentedModal]);
   useLayoutEffect(() => {
     if (presentedModal) return undefined;
-    const apply = () => {
-      const changed = reserveModelessTipScroll(document.querySelector("[data-app-scroll]"));
+    const fit = () => {
+      const scroller = document.querySelector("[data-app-scroll]");
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && scroller instanceof HTMLElement && scroller.contains(active) && active !== scroller) {
+        fitModelessTipBand(active);
+      }
+      const changed = reserveModelessTipScroll(scroller);
       if (!changed) recheckHomeFocusUnderTip();
     };
-    apply();
+    const onResize = () => {
+      if (tipDeferred) {
+        publishTipDefer(false);
+        return;
+      }
+      fit();
+    };
+    if (tipDeferredNow) tipWasDeferred.current = true;
+    else if (tipWasDeferred.current) {
+      tipWasDeferred.current = false;
+      fit();
+    } else {
+      const changed = reserveModelessTipScroll(document.querySelector("[data-app-scroll]"));
+      if (!changed) recheckHomeFocusUnderTip();
+    }
     const scroller = document.querySelector("[data-app-scroll]");
     const card = document.querySelector("[aria-label=\"Today's Health Tip\"] .nh-modal-card");
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(apply);
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(fit);
     if (scroller instanceof HTMLElement && observer) observer.observe(scroller);
     if (card instanceof HTMLElement && observer) observer.observe(card);
-    window.addEventListener("resize", apply);
+    window.addEventListener("resize", onResize);
     return () => {
       observer?.disconnect();
-      window.removeEventListener("resize", apply);
+      window.removeEventListener("resize", onResize);
     };
-  }, [presentedModal, voiceClearance]);
+  }, [presentedModal, voiceClearance, tipDeferredNow]);
   useLayoutEffect(() => {
     if (presentedModal) return undefined;
     return () => {
@@ -4556,6 +4595,7 @@ function DailyTipModal({ tip, onClose, returnFocus, modal = true }) {
           role="region"
           aria-label="Health tip"
           onKeyDown={scrollRegionKeyDown}
+          style={presentedModal ? undefined : { minHeight: MODELESS_TIP_BODY }}
         >
         <div className="w-9 h-1 rounded-full mx-auto mb-4" style={{ background: C.borderSoft }} />
 
