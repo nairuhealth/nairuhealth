@@ -485,6 +485,10 @@ function settleNativeScroller(scroller) {
   if (!gestureHoldRemains()) clearReleaseKeepsOffset();
   sealOffsetFromCancelledContacts();
   if (nativeScrollers.size === 0) stopTouchTargetWatch();
+  if (endingWheel && nativeScrollers.size === 0 && cancelledTouchContacts.size > 0) {
+    releaseCancelledContacts();
+    if (nativeTouchContacts.size > 0) armContactFallback();
+  }
 }
 
 function nativeScrollStillHeld() {
