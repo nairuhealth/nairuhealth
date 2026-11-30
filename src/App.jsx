@@ -3245,19 +3245,20 @@ function homeScrollRegion() {
   return region instanceof HTMLElement ? region : null;
 }
 
+function voiceBottomObstacle(view, box) {
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  if (!voice) return 0;
+  const voiceBox = voice.getBoundingClientRect();
+  const overlapsX = box.right > voiceBox.left && box.left < voiceBox.right;
+  if (!(overlapsX && voiceBox.top < view.bottom && voiceBox.bottom > view.top)) return 0;
+  return Math.max(0, view.bottom - voiceBox.top + VOICE_OUTLINE);
+}
+
 function scrollClearance(scroller, box) {
   const edge = 8;
   const scrollPadBottom = parseFloat(getComputedStyle(scroller).scrollPaddingBottom) || 0;
   const view = scroller.getBoundingClientRect();
-  let obstacle = scrollPadBottom;
-  const voice = document.querySelector('button[aria-label="Voice assistant"]');
-  if (voice) {
-    const voiceBox = voice.getBoundingClientRect();
-    const overlapsX = box.right > voiceBox.left && box.left < voiceBox.right;
-    if (overlapsX && voiceBox.top < view.bottom && voiceBox.bottom > view.top) {
-      obstacle = Math.max(obstacle, view.bottom - voiceBox.top + VOICE_OUTLINE);
-    }
-  }
+  const obstacle = Math.max(scrollPadBottom, voiceBottomObstacle(view, box));
   const available = view.height - box.height - edge;
   const bottomClearance = Math.max(edge, Math.min(obstacle || edge, Math.max(edge, available)));
   return { view, edge, bottomClearance };
@@ -3286,8 +3287,10 @@ function controlInView(el) {
   if (!scroller) return true;
   const box = el.getBoundingClientRect();
   if (box.width <= 0 || box.height <= 0) return false;
-  const { view, edge, bottomClearance } = scrollClearance(scroller, box);
-  const vertically = box.top >= view.top + edge - 1 && box.bottom <= view.bottom - bottomClearance + 1;
+  const view = scroller.getBoundingClientRect();
+  const edge = 8;
+  const voiceClearance = voiceBottomObstacle(view, box);
+  const vertically = box.top >= view.top + edge - 1 && box.bottom <= view.bottom - Math.max(edge, voiceClearance) + 1;
   const horizontally = box.left >= view.left - 1 && box.right <= view.right + 1;
   return vertically && horizontally;
 }

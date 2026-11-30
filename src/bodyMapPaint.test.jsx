@@ -16422,6 +16422,66 @@ test("dismissing the daily tip rechecks a family control that becomes clipped wh
   dom.window.close();
 });
 
+test("closing a report preview keeps the opener that sits in the padded part of the scrollport", async () => {
+  const dom = installDom();
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) {
+      const box = target.getBoundingClientRect();
+      this.callback([{ target, contentRect: box }]);
+    }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => { root.render(<App />); });
+  const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+  await act(async () => {
+    start.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const reports = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Reports"));
+  await act(async () => {
+    reports.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const scroller = document.querySelector("[data-app-scroll]");
+  const opener = [...scroller.querySelectorAll("button")].find((button) => button.textContent.trim() === "View" && button.parentElement?.textContent.includes("ECG Report"));
+  const heading = [...scroller.querySelectorAll("h1")].find((node) => node.textContent.includes("Reports"));
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  assert.ok(opener, "ECG Report has a View control");
+  assert.ok(heading, "Reports has a heading");
+  assert.ok(voice, "Voice is on the page");
+  scroller.style.scrollPaddingBottom = "120px";
+  const box = (left, top, width, height) => ({
+    x: left, y: top, left, right: left + width, top, bottom: top + height, width, height, toJSON() { return this; },
+  });
+  const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this === scroller) return box(0, 0, 390, 700);
+    if (this === opener) return box(16, 620, 72, 36);
+    if (this === heading) return box(16, 24, 160, 32);
+    if (this === voice) return box(280, 640, 54, 54);
+    return originalRect.call(this);
+  };
+  await act(async () => {
+    opener.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  assert.equal(!!document.querySelector("[aria-label='ECG Report']"), true, "the report preview opens from its View control");
+  const settled = scroller.scrollTop;
+  const close = [...document.querySelectorAll("[role='dialog'] button")].find((button) => button.textContent.trim() === "Close");
+  assert.ok(close, "the preview has a close control");
+  await act(async () => {
+    close.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.equal(!!document.querySelector("[aria-label='ECG Report']"), false, "the report preview closes");
+  assert.equal(document.activeElement === opener, true, "closing the preview keeps the View control that sits in the padded scrollport");
+  assert.equal(scroller.scrollTop >= settled, true, "closing the preview keeps the settled offset or reveals that same View control");
+  dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("tabbing to a tall Home scroll region leaves the Voice button floating", async () => {
   const dom = installDom();
   const scrollHeight = 480;
