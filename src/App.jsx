@@ -11062,7 +11062,10 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       if (scroller.scrollTop === pressOriginTop && scroller.scrollLeft === pressOriginLeft) return;
       pressScrolled = true;
       pendingReveal.current = false;
+      const opener = screenReturnReveal;
+      if (opener instanceof HTMLElement && deferredReveal === opener && opener.isConnected && document.activeElement === opener) return;
       deferredReveal = null;
+      if (screenReturnReveal === opener) screenReturnReveal = null;
     };
     const clearPressScroll = () => {
       releasePressScroll();
