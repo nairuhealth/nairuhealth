@@ -617,7 +617,8 @@ function scheduleScrollbarIdle() {
 }
 
 function armScrollbarIdle() {
-  if (scrollbarBrowserOwned && !scrollEndSupported() && scrollbarIdleNonModal) {
+  const tipOpen = typeof document !== "undefined" && !!document.querySelector("[aria-label=\"Today's Health Tip\"]");
+  if (scrollbarBrowserOwned && !scrollEndSupported() && (scrollbarIdleNonModal || tipOpen)) {
     scrollbarIdleNonModal = false;
     notifyScrollbarHoldStarted();
   }
@@ -4083,13 +4084,45 @@ function UploadSourceSheet({ onClose, onSelect, returnFocus, restoreFocusRef }) 
 /* ---------------------------------------------------------------
    DAILY HEALTH TIP POPUP
 ----------------------------------------------------------------*/
+function modelessTipClearance() {
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  const root = document.getElementById("nh-modal-root");
+  if (!(voice instanceof HTMLElement) || !(root instanceof HTMLElement)) return 0;
+  const voiceBox = voice.getBoundingClientRect();
+  const rootBox = root.getBoundingClientRect();
+  if (voiceBox.height <= 0 || rootBox.height <= 0) return VOICE_SIZE + VOICE_GAP + VOICE_EDGE;
+  return Math.max(0, Math.round(rootBox.bottom - voiceBox.top + VOICE_GAP));
+}
+
 function DailyTipModal({ tip, onClose, returnFocus, modal = true }) {
   const [presentedModal] = useState(modal);
   const [entered, setEntered] = useState(false);
+  const [voiceClearance, setVoiceClearance] = useState(() => (modal ? 0 : modelessTipClearance()));
   useEffect(() => {
     const t = setTimeout(() => setEntered(true), 20);
     return () => clearTimeout(t);
   }, []);
+  useLayoutEffect(() => {
+    if (presentedModal) return undefined;
+    const apply = () => {
+      const next = modelessTipClearance();
+      setVoiceClearance((prev) => (prev === next ? prev : next));
+    };
+    apply();
+    const voice = document.querySelector('button[aria-label="Voice assistant"]');
+    const footer = voice?.closest("[data-app-footer]");
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(apply);
+    if (voice instanceof HTMLElement && observer) observer.observe(voice);
+    if (footer instanceof HTMLElement && observer) observer.observe(footer);
+    const watch = typeof MutationObserver === "undefined" ? null : new MutationObserver(apply);
+    if (voice instanceof HTMLElement && watch) watch.observe(voice, { attributes: true, attributeFilter: ["data-voice-docked", "style", "class"] });
+    window.addEventListener("resize", apply);
+    return () => {
+      observer?.disconnect();
+      watch?.disconnect();
+      window.removeEventListener("resize", apply);
+    };
+  }, [presentedModal]);
   return (
     <FrameLayer label="Today's Health Tip" onClose={onClose} returnFocus={returnFocus} recheckReturn modal={presentedModal}>
     <div
@@ -4103,7 +4136,8 @@ function DailyTipModal({ tip, onClose, returnFocus, modal = true }) {
         style={{
           background: C.surfaceAlt,
           borderTop: `1px solid ${C.border}`,
-          maxHeight: "100%",
+          maxHeight: presentedModal ? "100%" : `calc(100% - ${voiceClearance}px)`,
+          marginBottom: presentedModal ? 0 : voiceClearance,
           overflow: "hidden",
           pointerEvents: "auto",
           transform: entered ? "translateY(0)" : "translateY(24px)",

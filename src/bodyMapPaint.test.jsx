@@ -9109,6 +9109,68 @@ test("Escape on a modeless daily tip leaves focus on Home", async () => {
   dom.window.close();
 });
 
+test("a modeless daily tip stays clear of the Voice button", async () => {
+  const dom = installDom();
+  delete dom.window.onscrollend;
+  const originalAdd = dom.window.document.addEventListener.bind(dom.window.document);
+  dom.window.document.addEventListener = function addEventListener(type, listener, options) {
+    if (type !== "scroll") return originalAdd(type, listener, options);
+    return originalAdd(type, function onScroll(event) {
+      const seen = event?.detail === "scrollbar" ? new Proxy(event, {
+        get(target, prop) {
+          if (prop === "isTrusted") return true;
+          const value = Reflect.get(target, prop, target);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      }) : event;
+      return listener.call(this, seen);
+    }, options);
+  };
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe() {}
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
+  let voiceTop = 620;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.getAttribute && this.getAttribute("aria-label") === "Voice assistant" && this.tagName === "BUTTON") {
+      return { x: 300, y: voiceTop, top: voiceTop, left: 300, right: 354, bottom: voiceTop + 54, width: 54, height: 54, toJSON() { return this; } };
+    }
+    if (this.id === "nh-modal-root") {
+      return { x: 0, y: 0, top: 0, left: 0, right: 390, bottom: 800, width: 390, height: 800, toJSON() { return this; } };
+    }
+    return originalRect.call(this);
+  };
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => { root.render(<App />); });
+  const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+  await act(async () => {
+    start.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const scroller = document.querySelector("[data-app-scroll]");
+  scroller.dispatchEvent(new dom.window.CustomEvent("scroll", { bubbles: true, detail: "scrollbar" }));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 800));
+  });
+  const card = document.querySelector("[aria-label=\"Today's Health Tip\"] .nh-modal-card");
+  assert.equal(!!card, true, "the modeless tip card is open");
+  const floatingClear = 800 - voiceTop + 16;
+  assert.equal(Number.parseFloat(card.style.marginBottom) >= floatingClear, true, "the floating Voice button stays above the modeless tip");
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  voice.setAttribute("data-voice-docked", "true");
+  voiceTop = 700;
+  await act(async () => {
+    dom.window.dispatchEvent(new dom.window.Event("resize"));
+  });
+  const dockedClear = 800 - voiceTop + 16;
+  assert.equal(Number.parseFloat(card.style.marginBottom) >= dockedClear, true, "the docked Voice button stays above the modeless tip");
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("closing Voice returns focus while a modeless daily tip is open", async () => {
   const dom = installDom();
   delete dom.window.onscrollend;

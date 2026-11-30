@@ -1348,6 +1348,7 @@ try {
       scroller.addEventListener("scroll", () => { window.__scrollbarScrolls += 1; });
       scroller.addEventListener("wheel", () => { window.__wheels += 1; }, true);
       const swallow = (event) => {
+        if (window.__allowPointers) return;
         if (!event.isTrusted || event.pointerType === "touch") return;
         event.stopImmediatePropagation();
       };
@@ -1406,7 +1407,8 @@ try {
       if (resumed.top > resumedTop) break;
     }
     assert.ok(resumed.top > resumedTop, "the browser-owned thumb moves Home again");
-    assert.equal(resumed.open, false, "the daily tip closes while the browser-owned thumb moves again");
+    const closedAgain = await waitFor(async () => evaluate(`document.querySelector("[aria-label=\\"Today's Health Tip\\"]") ? null : "closed"`), "daily tip closes while the thumb moves");
+    assert.equal(closedAgain, "closed", "the daily tip closes while the browser-owned thumb moves again");
     const reopened = await waitFor(async () => evaluate(`document.querySelector("[aria-label=\\"Today's Health Tip\\"]") ? "open" : null`), "daily tip after the later pause");
     assert.equal(reopened, "open");
     const resting = await evaluate(`(() => {
@@ -1416,6 +1418,79 @@ try {
       return !!background && background.inert === true;
     })()`);
     assert.equal(resting, false, "the later pause leaves Home active");
+    await evaluate("window.__allowPointers = true");
+    await c("Input.dispatchMouseEvent", { type: "mouseReleased", x: thumb.x, y: releaseY, button: "left", buttons: 0, clickCount: 1 });
+    const voiceProbe = `(() => {
+      const voice = document.querySelector('button[aria-label="Voice assistant"]');
+      const card = document.querySelector("[aria-label=\\"Today's Health Tip\\"] .nh-modal-card");
+      if (!voice || !card) return null;
+      const voiceBox = voice.getBoundingClientRect();
+      const cardBox = card.getBoundingClientRect();
+      if (voiceBox.width < 8 || voiceBox.height < 8) return null;
+      const x = Math.round(voiceBox.left + voiceBox.width / 2);
+      const y = Math.round(Math.min(voiceBox.bottom - 2, window.innerHeight - 2));
+      const hit = document.elementFromPoint(x, y);
+      return {
+        docked: voice.getAttribute("data-voice-docked") === "true",
+        hit: !!(hit && (hit === voice || voice.contains(hit))),
+        clear: cardBox.bottom <= voiceBox.top + 0.5,
+        focused: document.activeElement === voice,
+        x,
+        y,
+      };
+    })()`;
+    const placeVoice = (docked) => evaluate(`(() => {
+      const scroller = document.querySelector("[data-app-scroll]");
+      const frame = scroller.parentElement;
+      const phone = frame.parentElement && frame.parentElement.parentElement;
+      if (!frame.dataset.voiceFrame) frame.dataset.voiceFrame = frame.style.cssText;
+      if (!scroller.dataset.voiceHeight) scroller.dataset.voiceHeight = scroller.style.height;
+      if (phone && !phone.dataset.voicePhone) phone.dataset.voicePhone = phone.style.cssText;
+      if (phone) {
+        phone.style.width = "390px";
+        phone.style.height = "720px";
+      }
+      frame.style.flex = ${docked} ? "0 0 100px" : "1 1 auto";
+      frame.style.height = ${docked} ? "100px" : "520px";
+      scroller.style.height = "auto";
+      return "placed";
+    })()`);
+    const checkVoice = async (docked, label) => {
+      await placeVoice(docked);
+      const probe = await waitFor(async () => evaluate(`(() => {
+        const probe = ${voiceProbe};
+        return probe && probe.docked === ${docked} && probe.clear && probe.hit ? probe : null;
+      })()`), label);
+      assert.equal(probe.docked, docked, `${label} uses the ${docked ? "docked" : "floating"} Voice button`);
+      assert.equal(probe.clear, true, `${label} keeps the modeless tip clear of Voice`);
+      assert.equal(probe.hit, true, `${label} leaves Voice as the pointer target`);
+      await c("Input.dispatchMouseEvent", { type: "mousePressed", x: probe.x, y: probe.y, button: "left", buttons: 1, clickCount: 1 });
+      await c("Input.dispatchMouseEvent", { type: "mouseReleased", x: probe.x, y: probe.y, button: "left", buttons: 0, clickCount: 1 });
+      const opened = await waitFor(async () => evaluate(`document.querySelector('[role="dialog"][aria-label="Voice assistant"]') ? "open" : null`), `${label} opens Voice`);
+      assert.equal(opened, "open");
+      await c("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+      await c("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+      const focused = await waitFor(async () => evaluate(`(() => {
+        const voice = document.querySelector('button[aria-label="Voice assistant"]');
+        const tip = document.querySelector("[aria-label=\\"Today's Health Tip\\"]");
+        if (!tip || document.activeElement !== voice) return null;
+        const probe = ${voiceProbe};
+        return probe && probe.docked === ${docked} && probe.clear && probe.hit && probe.focused ? probe : null;
+      })()`), `${label} returns Voice focus`);
+      assert.equal(focused.focused, true, `${label} leaves Voice focused`);
+      assert.equal(focused.clear, true, `${label} keeps the focused Voice button clear of the tip`);
+      assert.equal(focused.hit, true, `${label} keeps the focused Voice button as the pointer target`);
+    };
+    await checkVoice(false, "a tall scrollport");
+    await checkVoice(true, "a short scrollport");
+    await evaluate(`(() => {
+      const scroller = document.querySelector("[data-app-scroll]");
+      const frame = scroller.parentElement;
+      const phone = frame.parentElement && frame.parentElement.parentElement;
+      frame.style.cssText = frame.dataset.voiceFrame || "";
+      scroller.style.height = scroller.dataset.voiceHeight || "";
+      if (phone) phone.style.cssText = phone.dataset.voicePhone || "";
+    })()`);
     const released = await evaluate(`(() => {
       const dialog = document.querySelector("[aria-label=\\"Today's Health Tip\\"]");
       const scroller = document.querySelector("[data-app-scroll]");
