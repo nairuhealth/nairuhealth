@@ -3383,7 +3383,7 @@ function focusReturnTarget(target, systemKey) {
     return;
   }
   if (target instanceof HTMLElement && target.isConnected) {
-    place(target);
+    place(sheetReturnControl(target) || target);
     return;
   }
   const candidates = [...document.querySelectorAll("[data-app-scroll] button, [data-app-scroll] a, [data-app-scroll] input, [data-app-scroll] h1")];
