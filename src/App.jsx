@@ -10243,6 +10243,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
   }, [keptClearance, scrollKey]);
   const docked = heldDock == null ? scrollLayout.docked : heldDock;
   const reservedClearance = docked ? keptClearance : 0;
+  const regionLabel = TABS.find((item) => item.key === scrollKey)?.label || "Page";
   return (
     <>
       <div className="relative flex-1 min-h-0">
@@ -10250,6 +10251,9 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
           ref={scrollRef}
           data-app-scroll
           key={scrollKey}
+          tabIndex={0}
+          role="region"
+          aria-label={regionLabel}
           className={className}
           onClickCapture={onClickCapture}
           style={{

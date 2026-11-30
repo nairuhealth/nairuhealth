@@ -16187,9 +16187,16 @@ test("Shift+Space on the Home scroll region keeps the daily tip closed until the
     start.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
   });
   const scroller = document.querySelector("[data-app-scroll]");
-  scroller.tabIndex = 0;
-  scroller.focus();
-  assert.equal(document.activeElement === scroller, true, "the Home scroll region can take focus");
+  assert.equal(scroller.getAttribute("role"), "region", "the Home scroll region is a named region");
+  assert.equal(scroller.getAttribute("aria-label"), "Home", "the Home scroll region carries the Home name");
+  assert.equal(scroller.tabIndex >= 0, true, "the Home scroll region is in the tab order");
+  const tabOrder = [...document.querySelectorAll("a[href], button, input, select, textarea, [tabindex]")].filter((el) => !el.disabled && el.tabIndex >= 0);
+  assert.equal(tabOrder[0] === scroller, true, "Tab reaches the Home scroll region before the controls inside it");
+  await act(async () => {
+    document.body.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }));
+    tabOrder[0].focus();
+  });
+  assert.equal(document.activeElement === scroller, true, "the Home scroll region has focus after Tab");
   await act(async () => {
     scroller.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: " ", shiftKey: true, bubbles: true, cancelable: true }));
   });
