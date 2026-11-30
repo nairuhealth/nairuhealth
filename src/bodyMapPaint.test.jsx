@@ -22703,6 +22703,59 @@ test("a blur clears a held mouse button so the next scrollbar drag opens the dai
   }
 });
 
+test("a blur retires a touch scroll that never reaches scrollend and the daily tip opens", async () => {
+  const dom = installDom();
+  if (!("onscrollend" in dom.window)) dom.window.onscrollend = null;
+  const { root, scroller } = await openHomeForScrollbarTip(dom);
+  const touch = new dom.window.Event("touchstart", { bubbles: true, cancelable: true });
+  Object.defineProperty(touch, "changedTouches", { value: [{ identifier: 7, target: scroller }] });
+  Object.defineProperty(touch, "touches", { value: [{ identifier: 7, target: scroller }] });
+  try {
+    scroller.dispatchEvent(touch);
+    scroller.scrollTop = 48;
+    scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 700));
+    });
+    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the touch scroll keeps the daily tip closed");
+    dom.window.dispatchEvent(new dom.window.Event("blur"));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    });
+    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the daily tip opens after the abandoned touch scroll settles");
+  } finally {
+    await act(async () => { root.unmount(); });
+    dom.release();
+  }
+});
+
+test("hiding the page retires a touch scroll that never reaches scrollend and the daily tip opens", async () => {
+  const dom = installDom();
+  if (!("onscrollend" in dom.window)) dom.window.onscrollend = null;
+  const { root, scroller } = await openHomeForScrollbarTip(dom);
+  const touch = new dom.window.Event("touchstart", { bubbles: true, cancelable: true });
+  Object.defineProperty(touch, "changedTouches", { value: [{ identifier: 9, target: scroller }] });
+  Object.defineProperty(touch, "touches", { value: [{ identifier: 9, target: scroller }] });
+  try {
+    scroller.dispatchEvent(touch);
+    scroller.scrollTop = 48;
+    scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 700));
+    });
+    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the touch scroll keeps the daily tip closed");
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+    document.dispatchEvent(new dom.window.Event("visibilitychange"));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    });
+    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the daily tip opens after the hidden page settles the abandoned touch scroll");
+  } finally {
+    await act(async () => { root.unmount(); });
+    dom.release();
+  }
+});
+
 test("a blur retires a touch that never ends and the next wheel opens the daily tip", async () => {
   const dom = installDom();
   const { root, scroller } = await openHomeForScrollbarTip(dom);

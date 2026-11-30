@@ -1496,6 +1496,8 @@ function retireAbandonedTouchContacts() {
   for (const id of [...cancelledTouchContacts]) dropTouchContact(id);
   stopTouchTargetWatch();
   finishTouchContacts();
+  if (nativeTouchContacts.size > 0) return;
+  for (const scroller of [...nativeScrollers]) armScrollFallback(scroller);
 }
 
 function finishTouchContacts() {
