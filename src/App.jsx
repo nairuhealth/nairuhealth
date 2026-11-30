@@ -1382,7 +1382,7 @@ function noteNativeScroll(target, event) {
 
 function noteNativeScrollEnd(target) {
   const scroller = scrollingHoldTarget(target);
-  if (scroller && scrollbarSurface === scroller) releaseScrollbarHold();
+  if (scrollEndSupported() && scroller && scrollbarSurface === scroller) releaseScrollbarHold();
   if (!scroller || !nativeScrollers.has(scroller)) return;
   if (touchScrollers.has(scroller) && wheelSurfaces.has(scroller)) {
     touchScrollers.delete(scroller);
@@ -4591,6 +4591,26 @@ function UploadSourceSheet({ onClose, onSelect, returnFocus, restoreFocusRef }) 
 /* ---------------------------------------------------------------
    DAILY HEALTH TIP POPUP
 ----------------------------------------------------------------*/
+function publishModelessGutter(clipCard) {
+  const inset = modelessCardGutterInset();
+  if (!clipCard) return;
+  const card = document.querySelector("[aria-label=\"Today's Health Tip\"] .nh-modal-card");
+  if (!(card instanceof HTMLElement)) return;
+  const next = inset > 0 ? `inset(0px ${inset}px 0px 0px)` : "";
+  if (card.style.clipPath !== next) card.style.clipPath = next;
+}
+
+function modelessCardGutterInset() {
+  const scroller = document.querySelector("[data-app-scroll]");
+  const root = document.getElementById("nh-modal-root");
+  if (!(scroller instanceof HTMLElement) || !(root instanceof HTMLElement)) return 0;
+  const gutter = scroller.offsetWidth - scroller.clientWidth;
+  if (!(gutter > 0.5)) return 0;
+  const contentRight = scroller.getBoundingClientRect().right - gutter;
+  const inset = root.getBoundingClientRect().right - contentRight;
+  return inset > 0.5 ? Math.round(inset) : 0;
+}
+
 function modelessTipClearance() {
   const voice = document.querySelector('button[aria-label="Voice assistant"]');
   const root = document.getElementById("nh-modal-root");
@@ -4619,6 +4639,30 @@ function DailyTipModal({ tip, onClose, returnFocus, modal = true }) {
     const t = setTimeout(() => setEntered(true), 20);
     return () => clearTimeout(t);
   }, []);
+  useLayoutEffect(() => {
+    if (presentedModal) return undefined;
+    if (typeof requestAnimationFrame !== "function") {
+      publishModelessGutter(true);
+      return undefined;
+    }
+    let ready = false;
+    const clip = () => {
+      if (ready) publishModelessGutter(true);
+    };
+    const timer = setTimeout(() => {
+      ready = true;
+      publishModelessGutter(true);
+    }, 400);
+    const scroller = document.querySelector("[data-app-scroll]");
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(clip);
+    if (scroller instanceof HTMLElement && observer) observer.observe(scroller);
+    window.addEventListener("resize", clip);
+    return () => {
+      clearTimeout(timer);
+      observer?.disconnect();
+      window.removeEventListener("resize", clip);
+    };
+  }, [presentedModal]);
   useLayoutEffect(() => {
     if (presentedModal) return undefined;
     const apply = () => {

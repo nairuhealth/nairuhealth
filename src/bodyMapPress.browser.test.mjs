@@ -1331,7 +1331,17 @@ try {
     const thumb = await waitFor(async () => evaluate(`(() => {
       const scroller = document.querySelector("[data-app-scroll]");
       if (!scroller) return null;
-      scroller.style.height = "640px";
+      const frame = scroller.parentElement;
+      const phone = frame && frame.parentElement && frame.parentElement.parentElement;
+      if (phone) {
+        phone.style.width = "390px";
+        phone.style.height = "780px";
+      }
+      if (frame) {
+        frame.style.flex = "1 1 auto";
+        frame.style.height = "700px";
+      }
+      scroller.style.height = "760px";
       scroller.style.overflowY = "scroll";
       const box = scroller.getBoundingClientRect();
       const gutter = scroller.offsetWidth - scroller.clientWidth;
@@ -1402,6 +1412,35 @@ try {
     assert.equal(paused.inert, false, "a paused browser-owned thumb leaves Home active");
     assert.equal(paused.scrollbarFree, true, "a paused browser-owned thumb leaves the scrollbar available");
     assert.equal(paused.focusOutside, true, "a paused browser-owned thumb leaves focus on the page");
+    await c("Input.dispatchMouseEvent", { type: "mouseReleased", x: thumb.x, y: releaseY, button: "left", buttons: 0, clickCount: 1 });
+    const aligned = await waitFor(async () => evaluate(`(() => {
+      const scroller = document.querySelector("[data-app-scroll]");
+      const dialog = document.querySelector("[aria-label=\\"Today's Health Tip\\"]");
+      const card = dialog ? dialog.querySelector(".nh-modal-card") : null;
+      if (!scroller || !dialog || dialog.getAttribute("aria-modal") !== "false" || !card || !card.style.clipPath) return null;
+      const box = scroller.getBoundingClientRect();
+      const cardBox = card.getBoundingClientRect();
+      const gutter = scroller.offsetWidth - scroller.clientWidth;
+      if (gutter < 8 || cardBox.height < 40) return null;
+      const x = Math.round(box.right - gutter / 2);
+      const bandTop = Math.max(box.top + 8, cardBox.top + 8);
+      const bandBottom = Math.min(box.bottom - 8, cardBox.bottom - 8);
+      if (!(bandBottom > bandTop)) return null;
+      const y = Math.round((bandTop + bandBottom) / 2);
+      if (document.elementFromPoint(x, y) !== scroller) return null;
+      return { x, y, top: scroller.scrollTop };
+    })()`), "scrollbar beside the settled modeless tip");
+    assert.equal(!!aligned && aligned.y > 0, true, "the modeless tip leaves the scrollbar beside the card pressable");
+    const beforeFresh = aligned.top;
+    await c("Input.dispatchMouseEvent", { type: "mousePressed", x: aligned.x, y: aligned.y, button: "left", buttons: 1, clickCount: 1 });
+    let fresh = null;
+    for (let step = 1; step <= 8; step += 1) {
+      releaseY = aligned.y + step * 24;
+      await c("Input.dispatchMouseEvent", { type: "mouseMoved", x: aligned.x, y: releaseY, button: "left", buttons: 1 });
+      fresh = await evaluate(`({ top: document.querySelector("[data-app-scroll]").scrollTop })`);
+      if (fresh.top !== beforeFresh) break;
+    }
+    assert.equal(fresh.top !== beforeFresh, true, "a fresh press on the thumb beside the tip starts another drag");
     const resumedTop = await evaluate(`document.querySelector("[data-app-scroll]").scrollTop`);
     let resumed = null;
     for (let step = 1; step <= 8; step += 1) {
@@ -1460,6 +1499,7 @@ try {
       frame.style.flex = ${docked} ? "0 0 100px" : "1 1 auto";
       frame.style.height = ${docked} ? "100px" : "520px";
       scroller.style.height = "auto";
+      window.dispatchEvent(new Event("resize"));
       return "placed";
     })()`);
     const checkVoice = async (docked, label) => {

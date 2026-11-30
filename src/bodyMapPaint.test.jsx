@@ -21506,3 +21506,45 @@ test("a resumed scrollbar returns tip focus to Home and leaves the page still", 
   await act(async () => { root.unmount(); });
   dom.window.close();
 });
+
+test("a modeless tip card stays out of the Home scrollbar gutter", async () => {
+  const dom = installDom();
+  delete dom.window.onscrollend;
+  const originalAdd = dom.window.document.addEventListener.bind(dom.window.document);
+  dom.window.document.addEventListener = function addEventListener(type, listener, options) {
+    if (type !== "scroll") return originalAdd(type, listener, options);
+    return originalAdd(type, function onScroll(event) {
+      const seen = event?.detail === "scrollbar" ? new Proxy(event, {
+        get(target, prop) {
+          if (prop === "isTrusted") return true;
+          const value = Reflect.get(target, prop, target);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      }) : event;
+      return listener.call(this, seen);
+    }, options);
+  };
+  dom.window.ResizeObserver = class {
+    observe() {}
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => { root.render(<App />); });
+  const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+  await act(async () => {
+    start.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const scroller = document.querySelector("[data-app-scroll]");
+  Object.defineProperty(scroller, "offsetWidth", { configurable: true, get: () => 390 });
+  Object.defineProperty(scroller, "clientWidth", { configurable: true, get: () => 375 });
+  scroller.dispatchEvent(new dom.window.CustomEvent("scroll", { bubbles: true, detail: "scrollbar" }));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 800));
+  });
+  const card = document.querySelector("[aria-label=\"Today's Health Tip\"] .nh-modal-card");
+  assert.equal(!!card && card.style.pointerEvents === "auto" && card.style.clipPath === "inset(0px 15px 0px 0px)", true, "the modeless tip card leaves the scrollbar gutter");
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
