@@ -9622,7 +9622,13 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       clearPressScroll();
       pressOriginTop = scroller.scrollTop;
       pressOriginLeft = scroller.scrollLeft;
+      const preservedWheelMove = wheelScrollActive && gestureScrollMoved();
+      const preservedWheelOrigin = gestureScrollOrigin;
       noteGestureOrigin(scroller);
+      if (preservedWheelMove) {
+        if (preservedWheelOrigin) gestureScrollOrigin = preservedWheelOrigin;
+        gestureScrollMovedFlag = true;
+      }
       pressScrolled = false;
       scrollKeep.current = false;
       clearReleaseKeepsOffset();
