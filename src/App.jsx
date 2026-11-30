@@ -4096,9 +4096,15 @@ function fitModelessTipBand(el) {
   const cardBox = card.getBoundingClientRect();
   if (view.height <= 0 || cardBox.height <= 0) return false;
   const edge = 8;
-  const intersects = cardBox.width > 40 && cardBox.height > 0 && cardBox.bottom > view.top && cardBox.top < view.bottom;
-  const settled = intersects && (cardBox.height >= MODELESS_TIP_BODY || cardBox.bottom > view.top + 48);
-  if (!settled) return false;
+  const measured = cardBox.width > 40 && cardBox.height > 0 && cardBox.bottom > view.top && cardBox.top < view.bottom;
+  if (!measured) return false;
+  const frames = readModelessFrames();
+  const settling = cardBox.height < 16 && cardBox.bottom <= view.top + 16 && frames.overlay > cardBox.bottom + 80;
+  if (settling) return false;
+  if (cardBox.bottom <= view.top + 48) {
+    deferModelessTip(card);
+    return true;
+  }
   const controlHeight = focusedHome ? el.getBoundingClientRect().height : 0;
   if (focusedHome && !(controlHeight > 0)) return false;
   const usableTop = view.top + edge + (controlHeight > 0 ? controlHeight + edge : 0);
@@ -4188,8 +4194,10 @@ function revealControlNow(el) {
   }
   if (tipDeferred) {
     if (tipFitPass || focusRevealSuppressed()) return;
-    publishTipDefer(false);
-    return;
+    if (tipDeferFrameGrew()) {
+      publishTipDefer(false);
+      return;
+    }
   }
   const nestedFit = tipFitPass > 0;
   if (!nestedFit) tipFitPass += 1;
@@ -4608,7 +4616,7 @@ function DailyTipModal({ tip, onClose, returnFocus, modal = true }) {
     if (presentedModal) return undefined;
     const onResize = () => {
       if (tipDeferred) {
-        publishTipDefer(false);
+        if (tipDeferFrameGrew()) publishTipDefer(false);
         return;
       }
       refitModelessTip();

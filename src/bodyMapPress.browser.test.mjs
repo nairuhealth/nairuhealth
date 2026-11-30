@@ -1495,6 +1495,8 @@ try {
       scroller.style.height = scroller.dataset.voiceHeight || "";
       if (phone) phone.style.cssText = phone.dataset.voicePhone || "";
     })()`);
+    const restored = await waitFor(async () => evaluate(`document.querySelector("[aria-label=\\"Today's Health Tip\\"]") ? "open" : null`), "the taller frame brings the modeless tip back");
+    assert.equal(restored, "open");
     const released = await evaluate(`(() => {
       const dialog = document.querySelector("[aria-label=\\"Today's Health Tip\\"]");
       const scroller = document.querySelector("[data-app-scroll]");
