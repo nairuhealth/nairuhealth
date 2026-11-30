@@ -4018,7 +4018,9 @@ function modelessTipMinimum(card) {
 
 let tipDeferred = false;
 let tipDeferScrollFrame = 0;
+let tipDeferScrollWidth = 0;
 let tipDeferOverlayFrame = 0;
+let tipDeferOverlayWidth = 0;
 const tipDeferListeners = new Set();
 
 function subscribeTipDefer(listener) {
@@ -4029,21 +4031,31 @@ function subscribeTipDefer(listener) {
 
 function readModelessFrames() {
   const scroller = document.querySelector("[data-app-scroll]");
-  const scroll = scroller instanceof HTMLElement ? (usableScrollView(scroller).height || 0) : 0;
+  const scrollBox = scroller instanceof HTMLElement ? usableScrollView(scroller) : null;
   const overlay = document.getElementById("nh-modal-root");
   const overlayBox = overlay instanceof HTMLElement ? overlay.getBoundingClientRect() : null;
-  return { scroll, overlay: overlayBox?.height || 0 };
+  return {
+    scroll: scrollBox?.height || 0,
+    scrollWidth: scrollBox?.width || 0,
+    overlay: overlayBox?.height || 0,
+    overlayWidth: overlayBox?.width || 0,
+  };
 }
 
 function rememberTipDeferFrame() {
   const frame = readModelessFrames();
   tipDeferScrollFrame = frame.scroll;
+  tipDeferScrollWidth = frame.scrollWidth;
   tipDeferOverlayFrame = frame.overlay;
+  tipDeferOverlayWidth = frame.overlayWidth;
 }
 
 function tipDeferFrameGrew() {
   const frame = readModelessFrames();
-  return frame.scroll > tipDeferScrollFrame + 0.5 || frame.overlay > tipDeferOverlayFrame + 0.5;
+  return frame.scroll > tipDeferScrollFrame + 0.5
+    || frame.overlay > tipDeferOverlayFrame + 0.5
+    || Math.abs(frame.scrollWidth - tipDeferScrollWidth) > 0.5
+    || Math.abs(frame.overlayWidth - tipDeferOverlayWidth) > 0.5;
 }
 
 function publishTipDefer(deferred) {
@@ -4052,7 +4064,9 @@ function publishTipDefer(deferred) {
   tipDeferred = next;
   if (!next) {
     tipDeferScrollFrame = 0;
+    tipDeferScrollWidth = 0;
     tipDeferOverlayFrame = 0;
+    tipDeferOverlayWidth = 0;
   }
   tipDeferListeners.forEach((listener) => listener(next));
 }
@@ -10081,10 +10095,12 @@ function voiceCoversScrollport(height, controlHeight = VOICE_CONTROL) {
 
 function clearanceThatKeepsOffset(scroller) {
   const padding = parseFloat(getComputedStyle(scroller).paddingBottom) || 0;
-  if (padding <= 0) return 0;
-  const limit = scroller.scrollHeight - padding - scroller.clientHeight;
+  const kept = parseFloat(scroller.querySelector("[data-kept-room]")?.style.height) || 0;
+  const clearance = padding > 0 ? padding : kept;
+  if (clearance <= 0) return 0;
+  const limit = scroller.scrollHeight - clearance - scroller.clientHeight;
   if (scroller.scrollTop <= Math.max(0, limit) + 0.5) return 0;
-  return padding;
+  return clearance;
 }
 
 function focusedControlHeight(scroller, rect) {
@@ -11337,7 +11353,8 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
   const padFloor = voiceDockPad;
   const activeTipPad = scrollKey === "home" && homeTipScreen(screenKey) ? tipPad : 0;
   const tipRoom = activeTipPad > padFloor ? Math.ceil(activeTipPad - padFloor) : 0;
-  const renderedPad = docked ? reservedClearance : undefined;
+  const keptRoom = reservedClearance > 0 ? Math.ceil(reservedClearance) : 0;
+  const renderedPad = docked ? 0 : undefined;
   const regionLabel = TABS.find((item) => item.key === scrollKey)?.label || "Page";
   return (
     <>
@@ -11361,6 +11378,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
         >
           {children}
           <div data-tip-room aria-hidden="true" style={{ height: tipRoom }} />
+          <div data-kept-room aria-hidden="true" style={{ height: keptRoom }} />
         </div>
       </div>
       <div

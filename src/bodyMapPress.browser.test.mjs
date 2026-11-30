@@ -814,10 +814,12 @@ test("a real pointer press across the map breakpoint opens the system detail", {
           top: scroller.scrollTop,
           docked: voice.getAttribute("data-voice-docked"),
           padding: parseFloat(getComputedStyle(scroller).paddingBottom) || 0,
+          room: parseFloat(scroller.querySelector("[data-kept-room]")?.style.height) || 0,
+          bounds: scroller.getBoundingClientRect().height <= scroller.parentElement.getBoundingClientRect().height + 0.5,
         };
       })()`);
       assert.equal(settled.docked, "true", "the queued dock applies when the swipe settles");
-      assert.ok(settled.padding >= 90, "the settled dock keeps the clearance under the swipe");
+      assert.equal(settled.padding === 0 && settled.room >= 90 && settled.bounds, true, "the settled dock keeps the clearance inside the wrapper");
       assert.ok(Math.abs(settled.top - beforeSettle) < 1, `the swipe that ends in the floating clearance keeps its offset (${settled.top} from ${beforeSettle}, docked ${settled.docked}, padding ${settled.padding})`);
       const opensBefore = await evaluate("window.__voiceOpens || 0");
       const tapPoint = await evaluate(`(() => {
@@ -839,12 +841,13 @@ test("a real pointer press across the map breakpoint opens the system detail", {
           top: scroller.scrollTop,
           docked: voice.getAttribute("data-voice-docked"),
           padding: parseFloat(getComputedStyle(scroller).paddingBottom) || 0,
+          room: parseFloat(scroller.querySelector("[data-kept-room]")?.style.height) || 0,
           dialog: !!document.querySelector('[role="dialog"][aria-label="Voice dialog"]'),
         };
       })()`);
       assert.equal(whileOpen.dialog, true, "the Voice dialog stays open");
       assert.equal(whileOpen.docked, "true", "Voice stays docked while its dialog is open");
-      assert.ok(whileOpen.padding >= 90, "the open dialog keeps the retained clearance");
+      assert.equal(whileOpen.padding === 0 && whileOpen.room >= 90, true, "the open dialog keeps the retained clearance");
       assert.ok(Math.abs(whileOpen.top - beforeSettle) < 1, `the open dialog keeps the swipe offset (${whileOpen.top} from ${beforeSettle})`);
       await evaluate(`document.querySelector('[aria-label="Close voice"]').click()`);
       await waitFor(async () => evaluate(`document.querySelector('[role="dialog"][aria-label="Voice dialog"]') ? null : "closed"`), "voice dialog closed");
@@ -855,10 +858,11 @@ test("a real pointer press across the map breakpoint opens the system detail", {
           top: scroller.scrollTop,
           docked: voice.getAttribute("data-voice-docked"),
           padding: parseFloat(getComputedStyle(scroller).paddingBottom) || 0,
+          room: parseFloat(scroller.querySelector("[data-kept-room]")?.style.height) || 0,
         };
       })()`);
       assert.equal(afterClose.docked, "true", "Voice stays docked after its dialog closes");
-      assert.ok(afterClose.padding >= 90, "closing the dialog keeps the retained clearance");
+      assert.equal(afterClose.padding === 0 && afterClose.room >= 90, true, "closing the dialog keeps the retained clearance");
       assert.ok(Math.abs(afterClose.top - beforeSettle) < 1, `closing the dialog keeps the swipe offset (${afterClose.top} from ${beforeSettle})`);
     });
     await t.test("a native wheel that crosses the docking line keeps its offset through the voice assistant", async () => {

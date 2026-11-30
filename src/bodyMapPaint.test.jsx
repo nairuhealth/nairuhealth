@@ -10637,6 +10637,70 @@ test("a Home focus reveal keeps a deferred tip down and scrolls the focused cont
   dom.window.close();
 });
 
+test("a wider Home page brings a deferred modeless tip back when the focused control gets shorter", async () => {
+  const dom = installDom();
+  delete dom.window.onscrollend;
+  const originalAdd = dom.window.document.addEventListener.bind(dom.window.document);
+  dom.window.document.addEventListener = function addEventListener(type, listener, options) {
+    if (type !== "scroll") return originalAdd(type, listener, options);
+    return originalAdd(type, function onScroll(event) {
+      const seen = event?.detail === "scrollbar" ? new Proxy(event, {
+        get(target, prop) {
+          if (prop === "isTrusted") return true;
+          const value = Reflect.get(target, prop, target);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      }) : event;
+      return listener.call(this, seen);
+    }, options);
+  };
+  dom.window.ResizeObserver = class {
+    observe() {}
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => { root.render(<App />); });
+  const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+  await act(async () => {
+    start.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const scroller = document.querySelector("[data-app-scroll]");
+  const steps = [...scroller.querySelectorAll("button")].find((button) => (button.textContent || "").includes("steps"));
+  scroller.dispatchEvent(new dom.window.CustomEvent("scroll", { bubbles: true, detail: "scrollbar" }));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 800));
+  });
+  const opened = document.querySelector("[aria-label=\"Today's Health Tip\"]");
+  assert.equal(!!opened && opened.getAttribute("aria-modal") !== "true", true, "the idle scrollbar leaves the daily tip modeless");
+  let viewWidth = 180;
+  let controlHeight = 80;
+  const viewHeight = 360;
+  Object.defineProperty(scroller, "clientHeight", { configurable: true, get() { return viewHeight; } });
+  const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this === scroller || this === scroller.parentElement) return { x: 0, y: 0, top: 0, left: 0, right: viewWidth, bottom: viewHeight, width: viewWidth, height: viewHeight, toJSON() { return this; } };
+    if (this === steps) return { x: 16, y: 16, top: 16, left: 16, right: 160, bottom: 16 + controlHeight, width: 144, height: controlHeight, toJSON() { return this; } };
+    if (this.classList && this.classList.contains("nh-modal-card")) return { x: 0, y: 0, top: 0, left: 0, right: viewWidth, bottom: 220, width: viewWidth, height: 220, toJSON() { return this; } };
+    return originalRect.call(this);
+  };
+  steps.focus();
+  await act(async () => {
+    dom.window.dispatchEvent(new dom.window.Event("resize"));
+  });
+  assert.equal(!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the tall focused control defers the modeless tip");
+  viewWidth = 390;
+  controlHeight = 40;
+  await act(async () => {
+    dom.window.dispatchEvent(new dom.window.Event("resize"));
+  });
+  const returned = document.querySelector("[aria-label=\"Today's Health Tip\"]");
+  assert.equal(!!returned && returned.getAttribute("aria-modal") !== "true", true, "a wider Home page brings the deferred tip back");
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("a tall modeless tip keeps the Home scrollport inside its frame", async () => {
   const dom = installDom();
   delete dom.window.onscrollend;
@@ -11929,6 +11993,72 @@ test("a scrollport with no room stays docked after the floating padding drops aw
   assert.equal(voice.getAttribute("data-voice-docked"), "true", "the zero height left after the padding drops stays docked");
   assert.equal(scroller.style.paddingBottom, "0px");
 
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("a short docked scrollport keeps its offset inside the wrapper", async () => {
+  const dom = installDom();
+  const style = document.createElement("style");
+  style.textContent = ".nh-app-scroll { box-sizing: border-box; padding-bottom: 96px; }";
+  document.head.appendChild(style);
+  const observers = [];
+  dom.window.ResizeObserver = class {
+    constructor(callback) {
+      this.callback = callback;
+      observers.push(this);
+    }
+    observe(target) { this.target = target; }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  let wrapperHeight = 400;
+  let storedTop = 0;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.hasAttribute("data-app-scroll")) {
+      const padding = parseFloat(getComputedStyle(this).paddingBottom) || 0;
+      const height = Math.max(wrapperHeight, padding);
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: height, width: 320, height, toJSON() { return this; } };
+    }
+    if (this.querySelector && this.querySelector("[data-app-scroll]")) return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: wrapperHeight, width: 320, height: wrapperHeight, toJSON() { return this; } };
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="home" className="nh-app-scroll" onVoice={() => {}}>
+        <button type="button">Home row</button>
+      </ScrollAndVoice>,
+    );
+  });
+  const scroller = document.querySelector("[data-app-scroll]");
+  const extra = () => {
+    const padding = parseFloat(getComputedStyle(scroller).paddingBottom) || 0;
+    const kept = parseFloat(scroller.querySelector("[data-kept-room]")?.style.height) || 0;
+    return padding + kept;
+  };
+  Object.defineProperty(scroller, "clientHeight", { configurable: true, get() { return scroller.getBoundingClientRect().height; } });
+  Object.defineProperty(scroller, "scrollHeight", { configurable: true, get() { return wrapperHeight + 500 + extra(); } });
+  Object.defineProperty(scroller, "scrollTop", {
+    configurable: true,
+    get() { return storedTop; },
+    set(value) {
+      const span = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+      const next = Number(value);
+      storedTop = Math.min(span, Number.isFinite(next) ? Math.max(0, next) : 0);
+    },
+  });
+  scroller.scrollTop = scroller.scrollHeight - scroller.clientHeight;
+  const parked = scroller.scrollTop;
+  wrapperHeight = 40;
+  await act(async () => {
+    observers.forEach((observer) => observer.callback());
+  });
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  assert.equal(voice.getAttribute("data-voice-docked"), "true", "the short wrapper docks Voice");
+  assert.equal(scroller.getBoundingClientRect().height <= wrapperHeight, true, "the docked scrollport stays inside its wrapper");
+  assert.equal(scroller.scrollTop === parked && parked <= scroller.scrollHeight - scroller.clientHeight + 0.5, true, "the docked scrollport keeps the offset from the floating clearance");
   await act(async () => { root.unmount(); });
   dom.window.close();
 });
@@ -14290,17 +14420,20 @@ test("a moving swipe keeps the floating clearance until the touch settles and a 
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
     assert.equal(voice.getAttribute("data-voice-docked"), "true", "the dock applies when the touch settles");
-    assert.equal(scroller.style.paddingBottom, "96px", "the settled dock keeps the clearance under the swipe");
+    assert.equal(scroller.style.paddingBottom, "0px", "the settled dock keeps the scrollport inside its wrapper");
+    assert.equal(scroller.querySelector("[data-kept-room]")?.style.height, "96px", "the settled dock keeps the clearance under the swipe");
     assert.equal(scroller.scrollTop, beforeSettle, "settling keeps the swipe offset");
     await act(async () => {
       voice.dispatchEvent(at("pointerdown", 8));
       voice.dispatchEvent(at("pointerup", 8));
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
-    assert.equal(scroller.style.paddingBottom, "96px", "the Voice tap keeps the retained clearance");
+    assert.equal(scroller.style.paddingBottom, "0px", "the Voice tap keeps the scrollport inside its wrapper");
+    assert.equal(scroller.querySelector("[data-kept-room]")?.style.height, "96px", "the Voice tap keeps the retained clearance");
     assert.equal(scroller.scrollTop, beforeSettle, "the Voice tap keeps the swipe offset");
     await act(async () => { window.__setScreen("records"); });
     assert.equal(scroller.style.paddingBottom, "0px", "the next screen clears the retained clearance");
+    assert.equal(scroller.querySelector("[data-kept-room]")?.style.height, "0px", "the next screen drops the retained room");
     await act(async () => {
       frameHeight = 400;
       notify();
@@ -14324,7 +14457,8 @@ test("a moving swipe keeps the floating clearance until the touch settles and a 
       scroller.dispatchEvent(touch("touchend", [], [{ identifier: 9, target: scroller }]));
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
-    assert.equal(scroller.style.paddingBottom, "96px", "a later swipe retains the clearance when it settles");
+    assert.equal(scroller.style.paddingBottom, "0px", "a later swipe keeps the scrollport inside its wrapper");
+    assert.equal(scroller.querySelector("[data-kept-room]")?.style.height, "96px", "a later swipe retains the clearance when it settles");
     await act(async () => {
       scroller.scrollTop = 0;
       frameHeight = 400;
@@ -14338,6 +14472,7 @@ test("a moving swipe keeps the floating clearance until the touch settles and a 
     });
     assert.equal(voice.getAttribute("data-voice-docked"), "true", "the short screen docks the voice button again");
     assert.equal(scroller.style.paddingBottom, "0px", "the redock at the top of the page drops the empty clearance");
+    assert.equal(scroller.querySelector("[data-kept-room]")?.style.height, "0px", "the redock at the top of the page drops the retained room");
     await act(async () => { root.unmount(); });
   } finally {
     releaseListeners();
@@ -14414,7 +14549,8 @@ test("a tall focused row keeps the voice button docked through a Voice press and
     await act(async () => { row.focus({ preventScroll: true }); });
     const placed = scroller.scrollTop;
     assert.equal(voice.getAttribute("data-voice-docked"), "true", "the tall row docks the voice button");
-    assert.equal(scroller.style.paddingBottom, "96px", "the tall row keeps the clearance under its offset");
+    assert.equal(scroller.style.paddingBottom, "0px", "the tall row keeps the scrollport inside its wrapper");
+    assert.equal(scroller.querySelector("[data-kept-room]")?.style.height, "96px", "the tall row keeps the clearance under its offset");
     assert.ok(placed > 0, "the tall row keeps a nonzero offset");
     await act(async () => {
       voice.dispatchEvent(new dom.window.PointerEvent("pointerdown", point));
@@ -14426,7 +14562,8 @@ test("a tall focused row keeps the voice button docked through a Voice press and
     const dialog = document.querySelector('[role="dialog"][aria-label="Voice assistant"]');
     assert.ok(dialog, "the Voice press opens the assistant dialog");
     assert.equal(voice.getAttribute("data-voice-docked"), "true", "the voice button stays docked through the Voice press");
-    assert.equal(scroller.style.paddingBottom, "96px", "the Voice press keeps the retained clearance");
+    assert.equal(scroller.style.paddingBottom, "0px", "the Voice press keeps the scrollport inside its wrapper");
+    assert.equal(scroller.querySelector("[data-kept-room]")?.style.height, "96px", "the Voice press keeps the retained clearance");
     assert.equal(scroller.scrollTop, placed, "the Voice press keeps the tall row offset");
     await act(async () => {
       document.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
@@ -14434,7 +14571,8 @@ test("a tall focused row keeps the voice button docked through a Voice press and
     });
     assert.equal(document.querySelector('[role="dialog"][aria-label="Voice assistant"]'), null, "Escape closes the assistant dialog");
     assert.equal(voice.getAttribute("data-voice-docked"), "true", "the voice button stays docked after the assistant closes");
-    assert.equal(scroller.style.paddingBottom, "96px", "closing the assistant keeps the retained clearance");
+    assert.equal(scroller.style.paddingBottom, "0px", "closing the assistant keeps the scrollport inside its wrapper");
+    assert.equal(scroller.querySelector("[data-kept-room]")?.style.height, "96px", "closing the assistant keeps the retained clearance");
     assert.equal(scroller.scrollTop, placed, "closing the assistant keeps the tall row offset");
     await act(async () => { root.unmount(); });
   } finally {
@@ -14504,7 +14642,8 @@ test("a wheel scroll keeps the queued dock while focus moves to a tall row and d
       await new Promise((resolve) => setTimeout(resolve, 200));
     });
     assert.equal(voice.getAttribute("data-voice-docked"), "true", "the voice button docks when the wheel scroll settles");
-    assert.equal(scroller.style.paddingBottom, "96px", "the settled wheel dock keeps the clearance");
+    assert.equal(scroller.style.paddingBottom, "0px", "the settled wheel dock keeps the scrollport inside its wrapper");
+    assert.equal(scroller.querySelector("[data-kept-room]")?.style.height, "96px", "the settled wheel dock keeps the clearance");
     assert.equal(scroller.scrollTop, placed, "the settled wheel dock keeps the offset");
     await act(async () => { root.unmount(); });
   } finally {
