@@ -3713,39 +3713,99 @@ function holdReservedScroll(scroller) {
   }, 0);
 }
 
+const BASE_TIP_PAD = 96;
+let tipPadScroll = null;
+
+function stopTipPadWatch() {
+  if (tipPadScroll instanceof HTMLElement) tipPadScroll.removeEventListener("scroll", onTipPadScroll);
+  tipPadScroll = null;
+}
+
+function tipPadMetrics(scroller) {
+  const inline = Number.parseFloat(scroller.style.paddingBottom);
+  const pad = Number.isFinite(inline) ? inline : BASE_TIP_PAD;
+  const span = Math.max(0, (scroller.scrollHeight || 0) - (scroller.clientHeight || 0));
+  const extra = Math.max(0, pad - BASE_TIP_PAD);
+  return { pad, baseSpan: Math.max(0, span - extra) };
+}
+
+function applyTipPad(scroller, pad) {
+  const next = pad > BASE_TIP_PAD ? `${Math.ceil(pad)}px` : "";
+  if ((scroller.style.paddingBottom || "") === next && (scroller.style.scrollPaddingBottom || "") === next) return;
+  const before = scroller.scrollTop || 0;
+  holdReservedScroll(scroller);
+  scroller.style.paddingBottom = next;
+  scroller.style.scrollPaddingBottom = next;
+  const span = Math.max(0, (scroller.scrollHeight || 0) - (scroller.clientHeight || 0));
+  const clamped = span > 0 ? Math.min(before, span) : before;
+  if (clamped === before) return;
+  scroller.scrollTop = clamped;
+  const applied = scroller.scrollTop || 0;
+  if (applied !== before) rememberScrollWrite(scroller, applied, scroller.scrollLeft || 0);
+}
+
+function settleTipPad(scroller) {
+  if (!(scroller instanceof HTMLElement) || !scroller.isConnected) {
+    stopTipPadWatch();
+    return;
+  }
+  const { baseSpan } = tipPadMetrics(scroller);
+  const top = scroller.scrollTop || 0;
+  if (top <= baseSpan + 0.5) {
+    applyTipPad(scroller, BASE_TIP_PAD);
+    stopTipPadWatch();
+    return;
+  }
+  applyTipPad(scroller, BASE_TIP_PAD + (top - baseSpan));
+}
+
+function onTipPadScroll() {
+  settleTipPad(tipPadScroll);
+}
+
+function watchTipPad(scroller) {
+  if (tipPadScroll === scroller) return;
+  stopTipPadWatch();
+  tipPadScroll = scroller;
+  scroller.addEventListener("scroll", onTipPadScroll);
+}
+
 function modelessTipScrollPad(scroller) {
   const card = document.querySelector("[aria-label=\"Today's Health Tip\"] .nh-modal-card");
   if (!(scroller instanceof HTMLElement) || !(card instanceof HTMLElement)) return 0;
   const view = scroller.getBoundingClientRect();
   const cardBox = card.getBoundingClientRect();
   if (view.height <= 0 || cardBox.height <= 0) return 0;
-  if (!(cardBox.top < view.bottom && cardBox.bottom > view.top)) return 0;
-  return Math.max(96, Math.ceil(view.bottom - cardBox.top + 8));
+  const cardOverlap = cardBox.top < view.bottom && cardBox.bottom > view.top ? Math.max(0, view.bottom - cardBox.top + 8) : 0;
+  const voice = voiceBottomObstacle(view, { left: view.left, right: view.right, top: view.top, bottom: view.bottom });
+  const needed = Math.max(cardOverlap, voice);
+  if (!(needed > 0)) return 0;
+  return Math.max(BASE_TIP_PAD, Math.ceil(needed));
 }
 
 function reserveModelessTipScroll(scroller) {
   if (!(scroller instanceof HTMLElement)) return;
   const pad = modelessTipScrollPad(scroller);
   if (!(pad > 0)) return;
-  const next = `${pad}px`;
-  if (scroller.style.paddingBottom === next && scroller.style.scrollPaddingBottom === next) return;
-  const before = scroller.scrollTop || 0;
-  holdReservedScroll(scroller);
-  scroller.style.paddingBottom = next;
-  scroller.style.scrollPaddingBottom = next;
-  const applied = scroller.scrollTop || 0;
-  if (applied !== before) rememberScrollWrite(scroller, applied, scroller.scrollLeft || 0);
+  stopTipPadWatch();
+  applyTipPad(scroller, pad);
 }
 
 function releaseModelessTipScroll(scroller) {
   if (!(scroller instanceof HTMLElement)) return;
-  if (!scroller.style.paddingBottom && !scroller.style.scrollPaddingBottom) return;
-  const before = scroller.scrollTop || 0;
-  holdReservedScroll(scroller);
-  scroller.style.paddingBottom = "";
-  scroller.style.scrollPaddingBottom = "";
-  const applied = scroller.scrollTop || 0;
-  if (applied !== before) rememberScrollWrite(scroller, applied, scroller.scrollLeft || 0);
+  if (!scroller.style.paddingBottom && !scroller.style.scrollPaddingBottom) {
+    stopTipPadWatch();
+    return;
+  }
+  const { baseSpan } = tipPadMetrics(scroller);
+  const top = scroller.scrollTop || 0;
+  if (top <= baseSpan + 0.5) {
+    applyTipPad(scroller, BASE_TIP_PAD);
+    stopTipPadWatch();
+    return;
+  }
+  applyTipPad(scroller, BASE_TIP_PAD + (top - baseSpan));
+  watchTipPad(scroller);
 }
 
 function recheckHomeFocusUnderTip() {
@@ -4205,9 +4265,21 @@ function DailyTipModal({ tip, onClose, returnFocus, modal = true }) {
   }, [presentedModal]);
   useLayoutEffect(() => {
     if (presentedModal) return undefined;
-    reserveModelessTipScroll(document.querySelector("[data-app-scroll]"));
-    recheckHomeFocusUnderTip();
-    return undefined;
+    const apply = () => {
+      reserveModelessTipScroll(document.querySelector("[data-app-scroll]"));
+      recheckHomeFocusUnderTip();
+    };
+    apply();
+    const scroller = document.querySelector("[data-app-scroll]");
+    const card = document.querySelector("[aria-label=\"Today's Health Tip\"] .nh-modal-card");
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(apply);
+    if (scroller instanceof HTMLElement && observer) observer.observe(scroller);
+    if (card instanceof HTMLElement && observer) observer.observe(card);
+    window.addEventListener("resize", apply);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", apply);
+    };
   }, [presentedModal, voiceClearance]);
   useLayoutEffect(() => {
     if (presentedModal) return undefined;

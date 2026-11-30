@@ -9295,7 +9295,7 @@ test("a focused Home control stays above a modeless tip at the scroll limit", as
     },
   });
   const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
-  const cardTop = 400;
+  let cardTop = 400;
   dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
     if (this === scroller) return { x: 0, y: 0, top: 0, left: 0, right: 390, bottom: 640, width: 390, height: 640, toJSON() { return this; } };
     if (this === steps) {
@@ -9321,6 +9321,32 @@ test("a focused Home control stays above a modeless tip at the scroll limit", as
   assert.equal(document.activeElement === steps, true, "the Home control keeps focus while the tip is open");
   assert.equal(pad + 0.5 >= view.bottom - cardBox.top + 8, true, "Home reserves scroll space for the modeless tip");
   assert.equal(box.height > 0 && box.bottom <= limit, true, "the focused Home control stays above the modeless tip");
+  cardTop = 280;
+  await act(async () => {
+    window.dispatchEvent(new dom.window.Event("resize"));
+  });
+  const grown = steps.getBoundingClientRect();
+  const grownCard = card.getBoundingClientRect();
+  const grownLimit = view.bottom - Math.max(0, view.bottom - grownCard.top + 8);
+  const grownPad = Number.parseFloat(scroller.style.paddingBottom) || 0;
+  assert.equal(grownPad + 0.5 >= view.bottom - grownCard.top + 8, true, "Home reserves scroll space when the modeless tip grows");
+  assert.equal(document.activeElement === steps, true, "the Home control keeps focus while the taller tip is open");
+  assert.equal(grown.height > 0 && grown.bottom <= grownLimit, true, "the focused Home control stays above the taller modeless tip");
+  const parked = scroller.scrollTop;
+  const gotIt = [...dialog.querySelectorAll("button")].find((button) => (button.textContent || "").includes("Got it"));
+  gotIt.focus();
+  await act(async () => {
+    gotIt.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  });
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "Got it dismisses the modeless tip");
+  assert.equal(scroller.scrollTop === parked, true, "dismissing the tip keeps the reserved scroll offset");
+  scroller.scrollTop = Math.min(scroller.scrollTop, 80);
+  scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.equal(scroller.scrollTop === 80, true, "scrolling back within the page keeps that offset");
+  assert.equal((Number.parseFloat(scroller.style.paddingBottom) || 96) <= 96, true, "Home releases the reserved scroll space after the page returns");
   await act(async () => { root.unmount(); });
   dom.window.close();
 });
