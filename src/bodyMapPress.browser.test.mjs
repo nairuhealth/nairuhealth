@@ -1389,7 +1389,11 @@ try {
     assert.ok(dragged.top > before, "the browser-owned thumb moves Home");
     const whileMoving = await evaluate(`!!document.querySelector("[aria-label=\\"Today's Health Tip\\"]")`);
     assert.equal(whileMoving, false, "the daily tip stays closed while the browser-owned thumb is moving");
-    const opened = await waitFor(async () => evaluate(`document.querySelector("[aria-label=\\"Today's Health Tip\\"]") ? "open" : null`), "daily tip after the browser-owned scroll settles");
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    const heldClosed = await evaluate(`!!document.querySelector("[aria-label=\\"Today's Health Tip\\"]")`);
+    assert.equal(heldClosed, false, "a held browser-owned thumb leaves the daily tip closed");
+    await c("Input.dispatchMouseEvent", { type: "mouseReleased", x: thumb.x, y: releaseY, button: "left", buttons: 0, clickCount: 1 });
+    const opened = await waitFor(async () => evaluate(`document.querySelector("[aria-label=\\"Today's Health Tip\\"]") ? "open" : null`), "daily tip after the browser-owned thumb is released");
     assert.equal(opened, "open");
     const paused = await evaluate(`(() => {
       const dialog = document.querySelector("[aria-label=\\"Today's Health Tip\\"]");
@@ -1412,7 +1416,6 @@ try {
     assert.equal(paused.inert, false, "a paused browser-owned thumb leaves Home active");
     assert.equal(paused.scrollbarFree, true, "a paused browser-owned thumb leaves the scrollbar available");
     assert.equal(paused.focusOutside, true, "a paused browser-owned thumb leaves focus on the page");
-    await c("Input.dispatchMouseEvent", { type: "mouseReleased", x: thumb.x, y: releaseY, button: "left", buttons: 0, clickCount: 1 });
     const aligned = await waitFor(async () => evaluate(`(() => {
       const scroller = document.querySelector("[data-app-scroll]");
       const dialog = document.querySelector("[aria-label=\\"Today's Health Tip\\"]");
@@ -1472,7 +1475,8 @@ try {
     assert.ok(resumed.top > resumedTop, "the browser-owned thumb moves Home again");
     const closedAgain = await waitFor(async () => evaluate(`document.querySelector("[aria-label=\\"Today's Health Tip\\"]") ? null : "closed"`), "daily tip closes while the thumb moves");
     assert.equal(closedAgain, "closed", "the daily tip closes while the browser-owned thumb moves again");
-    const reopened = await waitFor(async () => evaluate(`document.querySelector("[aria-label=\\"Today's Health Tip\\"]") ? "open" : null`), "daily tip after the later pause");
+    await c("Input.dispatchMouseEvent", { type: "mouseReleased", x: thumb.x, y: releaseY, button: "left", buttons: 0, clickCount: 1 });
+    const reopened = await waitFor(async () => evaluate(`document.querySelector("[aria-label=\\"Today's Health Tip\\"]") ? "open" : null`), "daily tip after the later thumb release");
     assert.equal(reopened, "open");
     const resting = await evaluate(`(() => {
       const scroller = document.querySelector("[data-app-scroll]");

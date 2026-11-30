@@ -11064,21 +11064,30 @@ test("a scrollbar scrollend opens the daily tip while the pointer stays down and
     scroller.dispatchEvent(new dom.window.Event("scrollend", { bubbles: true }));
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
-  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the daily tip opens when the scrollbar scroll ends while the pointer stays down");
-  scroller.scrollTop = 320;
-  await act(async () => {
-    scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  });
-  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the next scrollbar movement closes the daily tip");
-  assert.equal(scroller.scrollTop, 320, "closing the tip from the scrollbar keeps the dragged offset");
-  dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "scrollend leaves the daily tip closed while the pointer stays down");
   await act(async () => {
     scroller.dispatchEvent(new dom.window.PointerEvent("pointerup", {
       bubbles: true, button: 0, buttons: 0, pointerId: 11, pointerType: "mouse", clientX: 392, clientY: 200,
     }));
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "releasing the pointer lets the daily tip open");
+  scroller.scrollTop = 320;
+  await act(async () => {
+    scroller.dispatchEvent(new dom.window.PointerEvent("pointerdown", {
+      bubbles: true, button: 0, buttons: 1, pointerId: 12, pointerType: "mouse", clientX: 392, clientY: 200,
+    }));
+    scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the next gutter press closes the daily tip");
+  assert.equal(scroller.scrollTop, 320, "closing the tip from the scrollbar keeps the dragged offset");
+  await act(async () => {
+    scroller.dispatchEvent(new dom.window.PointerEvent("pointerup", {
+      bubbles: true, button: 0, buttons: 0, pointerId: 12, pointerType: "mouse", clientX: 392, clientY: 200,
+    }));
+  });
+  dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
   await act(async () => { root.unmount(); });
   dom.window.close();
 });
@@ -21608,6 +21617,117 @@ test("a still press on the Home scrollbar keeps the modeless tip closed", async 
     await new Promise((resolve) => setTimeout(resolve, 800));
   });
   assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "releasing the gutter lets the modeless tip open");
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("a held mouse leaves the modeless tip closed until the thumb is released", async () => {
+  const dom = installDom();
+  delete dom.window.onscrollend;
+  const originalAdd = dom.window.document.addEventListener.bind(dom.window.document);
+  dom.window.document.addEventListener = function addEventListener(type, listener, options) {
+    if (type !== "scroll") return originalAdd(type, listener, options);
+    return originalAdd(type, function onScroll(event) {
+      const seen = event?.detail === "scrollbar" ? new Proxy(event, {
+        get(target, prop) {
+          if (prop === "isTrusted") return true;
+          const value = Reflect.get(target, prop, target);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      }) : event;
+      return listener.call(this, seen);
+    }, options);
+  };
+  dom.window.ResizeObserver = class {
+    observe() {}
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => { root.render(<App />); });
+  const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+  await act(async () => {
+    start.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const scroller = document.querySelector("[data-app-scroll]");
+  document.dispatchEvent(new dom.window.MouseEvent("mousedown", { bubbles: true, button: 0, buttons: 1 }));
+  scroller.dispatchEvent(new dom.window.CustomEvent("scroll", { bubbles: true, detail: "scrollbar" }));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 700));
+  });
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "a held thumb leaves the daily tip closed");
+  await act(async () => {
+    document.dispatchEvent(new dom.window.MouseEvent("mouseup", { bubbles: true, button: 0, buttons: 0 }));
+    await new Promise((resolve) => setTimeout(resolve, 800));
+  });
+  const dialog = document.querySelector("[aria-label=\"Today's Health Tip\"]");
+  assert.equal(!!dialog && dialog.getAttribute("aria-modal") !== "true", true, "releasing the thumb opens the modeless tip");
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("a gutter press keeps the daily tip closed through scrollend until the pointer releases", async () => {
+  const dom = installDom();
+  if (!("onscrollend" in dom.window)) dom.window.onscrollend = null;
+  const originalAdd = dom.window.document.addEventListener.bind(dom.window.document);
+  dom.window.document.addEventListener = function addEventListener(type, listener, options) {
+    if (type !== "scroll") return originalAdd(type, listener, options);
+    return originalAdd(type, function onScroll(event) {
+      const seen = event?.detail === "scrollbar" ? new Proxy(event, {
+        get(target, prop) {
+          if (prop === "isTrusted") return true;
+          const value = Reflect.get(target, prop, target);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      }) : event;
+      return listener.call(this, seen);
+    }, options);
+  };
+  dom.window.ResizeObserver = class {
+    observe() {}
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => { root.render(<App />); });
+  const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+  await act(async () => {
+    start.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+    await new Promise((resolve) => setTimeout(resolve, 600));
+  });
+  const scroller = document.querySelector("[data-app-scroll]");
+  Object.defineProperty(scroller, "offsetWidth", { configurable: true, get: () => 390 });
+  Object.defineProperty(scroller, "clientWidth", { configurable: true, get: () => 375 });
+  scroller.getBoundingClientRect = () => ({ x: 0, y: 0, top: 0, left: 0, right: 390, bottom: 640, width: 390, height: 640, toJSON() { return this; } });
+  const press = (type, pointerId) => scroller.dispatchEvent(new dom.window.PointerEvent(type, {
+    bubbles: true, cancelable: true, button: 0, buttons: type === "pointerdown" ? 1 : 0, pointerId, pointerType: "mouse", clientX: 383, clientY: 120,
+  }));
+  await act(async () => { press("pointerdown", 9); });
+  scroller.dispatchEvent(new dom.window.CustomEvent("scroll", { bubbles: true, detail: "scrollbar" }));
+  scroller.dispatchEvent(new dom.window.Event("scrollend", { bubbles: true }));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  });
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "scrollend leaves the daily tip closed while the gutter pointer is held");
+  await act(async () => {
+    press("pointerup", 9);
+    await new Promise((resolve) => setTimeout(resolve, 800));
+  });
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "releasing the gutter pointer lets the daily tip open");
+  await act(async () => { press("pointerdown", 10); });
+  scroller.dispatchEvent(new dom.window.CustomEvent("scroll", { bubbles: true, detail: "scrollbar" }));
+  scroller.dispatchEvent(new dom.window.Event("scrollend", { bubbles: true }));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  });
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "a later scrollend leaves the daily tip closed while the gutter pointer is held");
+  await act(async () => {
+    press("pointercancel", 10);
+    await new Promise((resolve) => setTimeout(resolve, 800));
+  });
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "cancelling the gutter pointer lets the daily tip open");
   await act(async () => { root.unmount(); });
   dom.window.close();
 });

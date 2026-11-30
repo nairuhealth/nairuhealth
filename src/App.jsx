@@ -565,6 +565,8 @@ let scrollbarAwaitingScrollEnd = false;
 let scrollbarBrowserOwned = false;
 let scrollbarIdleNonModal = false;
 let scrollbarConfirmed = false;
+let scrollbarMouseDown = false;
+let scrollbarScrollSettled = false;
 const scrollbarPointers = new Set();
 const scrollbarGutterPointers = new Set();
 let scrollbarSkipsFocusRestore = false;
@@ -642,6 +644,7 @@ function clearScrollbarHold() {
   scrollbarBrowserOwned = false;
   scrollbarIdleNonModal = false;
   scrollbarConfirmed = false;
+  scrollbarScrollSettled = false;
 }
 
 function releaseScrollbarHold() {
@@ -658,26 +661,43 @@ function releaseScrollbarHold() {
   flushDeferredReveal();
 }
 
+function settleBrowserOwnedScrollbar() {
+  if (scrollbarTimer) clearTimeout(scrollbarTimer);
+  scrollbarTimer = 0;
+  if (scrollbarPointerHeld() || scrollbarMouseDown || scrollEndSupported() || !scrollbarBrowserOwned) return;
+  scrollbarIdleNonModal = true;
+  scrollbarSurface = null;
+  scrollbarConfirmed = false;
+  scrollbarAwaitingScrollEnd = false;
+  scrollbarScrollSettled = false;
+  nativeScrollEnded.forEach((notify) => notify(false));
+  flushDeferredReveal();
+  recheckHomeFocusUnderTip();
+}
+
 function scheduleScrollbarIdle() {
   if (scrollbarTimer) clearTimeout(scrollbarTimer);
   scrollbarTimer = 0;
-  if (scrollbarPointerHeld()) return;
+  if (scrollbarPointerHeld() || scrollbarMouseDown) return;
   if (scrollEndSupported() && (scrollbarBrowserOwned || scrollbarAwaitingScrollEnd)) return;
   if (scrollbarBrowserOwned && !scrollEndSupported()) {
-    scrollbarTimer = setTimeout(() => {
-      scrollbarTimer = 0;
-      if (scrollbarPointerHeld() || scrollEndSupported() || !scrollbarBrowserOwned) return;
-      scrollbarIdleNonModal = true;
-      scrollbarSurface = null;
-      scrollbarConfirmed = false;
-      scrollbarAwaitingScrollEnd = false;
-      nativeScrollEnded.forEach((notify) => notify(false));
-      flushDeferredReveal();
-      recheckHomeFocusUnderTip();
-    }, 120);
+    scrollbarTimer = setTimeout(settleBrowserOwnedScrollbar, 120);
     return;
   }
   scrollbarTimer = setTimeout(releaseScrollbarHold, 120);
+}
+
+function noteScrollbarMouseDown(event) {
+  if (event?.button != null && event.button !== 0) return;
+  scrollbarMouseDown = true;
+  if (scrollbarTimer) clearTimeout(scrollbarTimer);
+  scrollbarTimer = 0;
+}
+
+function noteScrollbarMouseUp(event) {
+  if (event?.button != null && event.button !== 0) return;
+  scrollbarMouseDown = false;
+  settleBrowserOwnedScrollbar();
 }
 
 function armScrollbarIdle() {
@@ -725,7 +745,7 @@ function noteScrollbarPointerUp(event) {
   scrollbarPointers.delete(event.pointerId);
   scrollbarGutterPointers.delete(event.pointerId);
   if (scrollbarPointerHeld()) return;
-  if (scrollbarAwaitingScrollEnd && scrollEndSupported()) return;
+  if (scrollbarAwaitingScrollEnd && scrollEndSupported() && !scrollbarScrollSettled) return;
   if (!(scrollbarSurface instanceof HTMLElement)) return;
   if (scrollbarBrowserOwned && !gutterPointer) {
     scheduleScrollbarIdle();
@@ -1385,7 +1405,10 @@ function noteNativeScroll(target, event) {
 
 function noteNativeScrollEnd(target) {
   const scroller = scrollingHoldTarget(target);
-  if (scrollEndSupported() && scroller && scrollbarSurface === scroller) releaseScrollbarHold();
+  if (scrollEndSupported() && scroller && scrollbarSurface === scroller) {
+    scrollbarScrollSettled = true;
+    if (!scrollbarGutterHeld()) releaseScrollbarHold();
+  }
   if (!scroller || !nativeScrollers.has(scroller)) return;
   if (touchScrollers.has(scroller) && wheelSurfaces.has(scroller)) {
     touchScrollers.delete(scroller);
@@ -1559,6 +1582,8 @@ export function bindAppScrollListeners() {
   document.addEventListener("pointerdown", onScrollbarPointerDown, true);
   document.addEventListener("pointerup", onScrollbarPointerUp, true);
   document.addEventListener("pointercancel", onScrollbarPointerUp, true);
+  document.addEventListener("mousedown", noteScrollbarMouseDown, true);
+  document.addEventListener("mouseup", noteScrollbarMouseUp, true);
   document.addEventListener("wheel", onWheel, { capture: true, passive: true });
   document.addEventListener("touchstart", onTouchStart, true);
   document.addEventListener("touchend", onTouchEnd, true);
@@ -1573,6 +1598,9 @@ export function bindAppScrollListeners() {
     document.removeEventListener("pointerdown", onScrollbarPointerDown, true);
     document.removeEventListener("pointerup", onScrollbarPointerUp, true);
     document.removeEventListener("pointercancel", onScrollbarPointerUp, true);
+    document.removeEventListener("mousedown", noteScrollbarMouseDown, true);
+    document.removeEventListener("mouseup", noteScrollbarMouseUp, true);
+    scrollbarMouseDown = false;
     scrollbarPointers.clear();
     scrollbarGutterPointers.clear();
     document.removeEventListener("wheel", onWheel, true);
