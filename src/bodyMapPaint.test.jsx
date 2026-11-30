@@ -11724,6 +11724,77 @@ test("a page wheel that goes idle before a touch cancel keeps the other finger o
   }
 });
 
+test("a page wheel that goes idle before pointercancel keeps the takeover until the first scroll", async () => {
+  const dom = installDom();
+  const frameHeight = 400;
+  const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    const label = this.getAttribute?.("aria-label") || "";
+    if (label === "Clipped row") {
+      return { x: 16, y: 520, top: 520, left: 16, right: 220, bottom: 560, width: 204, height: 40, toJSON() { return this; } };
+    }
+    if (this.hasAttribute("data-app-scroll") || this.querySelector?.("[data-app-scroll]")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: frameHeight, width: 320, height: frameHeight, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  const touch = (type, touches, changed = touches) => {
+    const event = new dom.window.Event(type, { bubbles: true });
+    Object.defineProperty(event, "touches", { value: touches });
+    Object.defineProperty(event, "changedTouches", { value: changed });
+    return event;
+  };
+  const pointer = (type) => new dom.window.PointerEvent(type, { bubbles: true, button: 0, pointerId: 7, isPrimary: true, pointerType: "touch" });
+  const releaseListeners = bindAppScrollListeners();
+  const root = createRoot(document.getElementById("root"));
+  try {
+    await act(async () => {
+      root.render(
+        <div style={{ height: frameHeight, display: "flex", flexDirection: "column" }}>
+          <ScrollAndVoice className="nh-app-scroll" scrollKey="member" onVoice={() => {}}>
+            <button type="button" aria-label="Clipped row">Records</button>
+            <div style={{ height: 1800 }} />
+          </ScrollAndVoice>
+        </div>,
+      );
+    });
+    const scroller = document.querySelector("[data-app-scroll]");
+    const row = document.querySelector('button[aria-label="Clipped row"]');
+    Object.defineProperty(scroller, "clientHeight", { configurable: true, get() { return frameHeight; } });
+    Object.defineProperty(scroller, "scrollHeight", { configurable: true, get() { return 2200; } });
+    await act(async () => {
+      scroller.scrollTop = 0;
+      scroller.dispatchEvent(pointer("pointerdown"));
+      scroller.dispatchEvent(new dom.window.WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 40 }));
+      scroller.dispatchEvent(touch("touchstart", [{ identifier: 7, target: scroller }]));
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      scroller.dispatchEvent(pointer("pointercancel"));
+      scroller.dispatchEvent(touch("touchcancel", [], [{ identifier: 7, target: scroller }]));
+      row.focus({ preventScroll: true });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    assert.equal(scroller.scrollTop, 0, "the queued focus reveal waits while the pointercancel takeover is pending");
+    await act(async () => {
+      scroller.scrollTop = 40;
+      scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+      scroller.dispatchEvent(new dom.window.Event("scrollend", { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    });
+    assert.equal(scroller.scrollTop, 40, "the first scroll after pointercancel keeps the queued focus reveal at that offset");
+    await act(async () => { root.unmount(); });
+  } finally {
+    releaseListeners();
+    dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
+    dom.window.close();
+  }
+});
+
 test("a wheel scroll that crosses the docking line docks the voice button when the wheel settles", async () => {
   const dom = installDom();
   const style = document.createElement("style");

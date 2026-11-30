@@ -715,6 +715,12 @@ function retireSettledWheelOverlaps() {
     if (cancelledTouchContacts.has(id)) overlappedCancel = true;
   }
   if (!overlappedCancel) return;
+  if (scrollTakeovers > 0) {
+    for (const id of [...wheelOverlapContacts]) {
+      if (cancelledTouchContacts.has(id)) dropTouchContact(id);
+    }
+    return;
+  }
   releaseCancelledContacts();
   for (const id of [...wheelOverlapContacts]) {
     if (!nativeTouchContacts.has(id)) wheelOverlapContacts.delete(id);
