@@ -385,11 +385,14 @@ function releaseNativeScrollHold(moved) {
 let gestureScrollMovedFlag = false;
 let pointerPressKeepsMove = false;
 let revealKeepsOffset = false;
-let revealKeptTarget = null;
+let revealReturnTarget = null;
+let revealReturnDepth = 0;
+let revealReturnAwaitingLayout = false;
 
 function clearRevealKeepsOffset() {
   revealKeepsOffset = false;
-  revealKeptTarget = null;
+  revealReturnTarget = null;
+  revealReturnAwaitingLayout = false;
 }
 let gestureScrollUnwatch = null;
 
@@ -520,10 +523,7 @@ function releaseGestureTrackingIfIdle() {
   releaseGestureScrollWatch();
   gestureScrollOrigin = null;
   gestureScrollMovedFlag = false;
-  if (pointerPressKeepsMove) {
-    revealKeepsOffset = true;
-    revealKeptTarget = null;
-  }
+  if (pointerPressKeepsMove) revealKeepsOffset = true;
   pointerPressKeepsMove = false;
   gestureOffsetSealed = false;
 }
@@ -3115,14 +3115,24 @@ function revealControl(el) {
     else deferredReveal = el;
     return;
   }
-  if (revealKeepsOffset) {
-    if (revealKeptTarget == null || revealKeptTarget === el) {
-      revealKeptTarget = el;
-      return;
-    }
-    clearRevealKeepsOffset();
-  }
+  if (revealKeepsOffset && revealReturnTarget === el) return;
+  if (revealKeepsOffset) clearRevealKeepsOffset();
   revealControlNow(el);
+}
+
+function revealReturnedControl(el) {
+  if (!(el instanceof HTMLElement)) return;
+  revealReturnTarget = el;
+  revealReturnDepth += 1;
+  revealReturnAwaitingLayout = true;
+  try {
+    if (el.tabIndex < 0) el.tabIndex = -1;
+    el.focus({ preventScroll: true });
+    revealControl(el);
+  } finally {
+    revealReturnDepth -= 1;
+    if (revealReturnDepth === 0 && !revealReturnAwaitingLayout) clearRevealKeepsOffset();
+  }
 }
 
 function deferredRevealStillCurrent(el) {
@@ -3149,9 +3159,7 @@ function currentSystemButton(systemKey) {
 
 function focusReturnTarget(target, systemKey) {
   const place = (el) => {
-    if (el.tabIndex < 0) el.tabIndex = -1;
-    el.focus({ preventScroll: true });
-    revealControl(el);
+    revealReturnedControl(el);
   };
   const key = systemKey || (target instanceof HTMLElement ? target.getAttribute("data-system-key") : "");
   if (key) {
@@ -3308,8 +3316,7 @@ export function FrameLayer({ label, onClose, returnFocus, returnSystemKey, resto
           const opener = triggerSnapshot instanceof HTMLElement && triggerSnapshot.isConnected ? triggerSnapshot : null;
           const top = document.getElementById("nh-modal-root")?.lastElementChild;
           if (opener && top instanceof HTMLElement && !top.inert && top.contains(opener)) {
-            opener.focus({ preventScroll: true });
-            revealControl(opener);
+            revealReturnedControl(opener);
             return;
           }
           if (openSheetCount > 0) return;
@@ -10000,6 +10007,11 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
     const scroller = scrollRef.current;
     const active = document.activeElement;
     if (!(active instanceof HTMLElement) || !scroller?.contains(active)) return;
+    if (revealKeepsOffset && active === revealReturnTarget) {
+      revealReturnAwaitingLayout = false;
+      if (revealReturnDepth === 0) clearRevealKeepsOffset();
+      return;
+    }
     revealControl(active);
   }, [scrollLayout]);
   useLayoutEffect(() => {

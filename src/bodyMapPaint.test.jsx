@@ -2155,11 +2155,140 @@ test("a second clamped wheel during a pointer press keeps the swipe offset when 
     assert.equal(document.querySelector("[role='dialog']"), null, "Escape closes the detail during the second wheel");
     assert.equal(document.activeElement, vision, "focus returns to the opener");
     assert.equal(scroller.scrollTop, 80, "focus returns at the swipe offset after the clamped second wheel settles");
+    await act(async () => { vision.blur(); });
+    scroller.scrollTop = 80;
+    await act(async () => { vision.focus(); });
+    assert.equal(document.activeElement, vision, "a later focus lands on the opener again");
+    assert.notEqual(scroller.scrollTop, 80, "a later focus of the opener reveals it");
+    scroller.scrollTop = 80;
     const hearing = [...document.querySelectorAll("button")].find((button) => button.getAttribute("data-system-key") === "hearing" && !button.closest("svg"));
     assert.ok(hearing, "Hearing is on the member page");
     await act(async () => { hearing.focus(); });
     assert.equal(document.activeElement, hearing, "a later focus lands on Hearing");
     assert.notEqual(scroller.scrollTop, 80, "a later focus reveals Hearing");
+    await act(async () => { root.unmount(); });
+  } finally {
+    restoreClock();
+    dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
+    delete dom.window.SVGElement.prototype.getBoundingClientRect;
+    dom.window.close();
+  }
+});
+
+test("a clamped wheel that ends with no focus return still reveals the next focused control", async () => {
+  const dom = installDom();
+  const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: 0, top: 0, left: 0, right: 320, bottom: 300, width: 320, height: 300, toJSON() { return this; },
+  });
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.hasAttribute("data-app-scroll")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: 300, width: 320, height: 300, toJSON() { return this; } };
+    }
+    if (this.tagName === "BUTTON" && this.getAttribute("data-system-key") && !this.closest("svg")) {
+      return { x: 20, y: 500, top: 500, left: 20, right: 200, bottom: 540, width: 180, height: 40, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  const at = (type) => new dom.window.PointerEvent(type, { bubbles: true, button: 0, pointerId: 4, isPrimary: true, pointerType: "touch" });
+  const click = (el) => el.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  const originals = {
+    setTimeout: globalThis.setTimeout,
+    clearTimeout: globalThis.clearTimeout,
+    setInterval: globalThis.setInterval,
+    clearInterval: globalThis.clearInterval,
+    windowSetTimeout: dom.window.setTimeout,
+    windowClearTimeout: dom.window.clearTimeout,
+    windowSetInterval: dom.window.setInterval,
+    windowClearInterval: dom.window.clearInterval,
+  };
+  let now = 0;
+  let nextId = 1;
+  const timers = new Map();
+  const schedule = (fn, delay, repeat) => {
+    const id = nextId++;
+    const wait = Math.max(0, Number(delay) || 0);
+    timers.set(id, { id, fn, repeat, wait, at: now + wait });
+    return id;
+  };
+  const clockSetTimeout = (fn, delay, ...args) => schedule(() => fn(...args), delay, false);
+  const clockClearTimeout = (id) => { timers.delete(id); };
+  const clockSetInterval = (fn, delay, ...args) => schedule(() => fn(...args), delay, true);
+  const clockClearInterval = (id) => { timers.delete(id); };
+  const advance = (ms) => {
+    const target = now + ms;
+    for (;;) {
+      let soonest = null;
+      for (const timer of timers.values()) {
+        if (timer.at > target) continue;
+        if (!soonest || timer.at < soonest.at || (timer.at === soonest.at && timer.id < soonest.id)) soonest = timer;
+      }
+      if (!soonest) break;
+      now = soonest.at;
+      if (soonest.repeat) soonest.at = now + soonest.wait;
+      else timers.delete(soonest.id);
+      soonest.fn();
+    }
+    now = target;
+  };
+  const restoreClock = () => {
+    globalThis.setTimeout = originals.setTimeout;
+    globalThis.clearTimeout = originals.clearTimeout;
+    globalThis.setInterval = originals.setInterval;
+    globalThis.clearInterval = originals.clearInterval;
+    dom.window.setTimeout = originals.windowSetTimeout;
+    dom.window.clearTimeout = originals.windowClearTimeout;
+    dom.window.setInterval = originals.windowSetInterval;
+    dom.window.clearInterval = originals.windowClearInterval;
+  };
+  try {
+    await act(async () => { root.render(<App />); });
+    const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+    await act(async () => { click(start); });
+    const appa = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Appa"));
+    await act(async () => { click(appa); });
+    const scroller = document.querySelector("[data-app-scroll]");
+    const hearing = [...document.querySelectorAll("button")].find((button) => button.getAttribute("data-system-key") === "hearing" && !button.closest("svg"));
+    assert.ok(hearing, "Hearing is on the member page");
+    scroller.scrollTop = 0;
+    globalThis.setTimeout = clockSetTimeout;
+    globalThis.clearTimeout = clockClearTimeout;
+    globalThis.setInterval = clockSetInterval;
+    globalThis.clearInterval = clockClearInterval;
+    dom.window.setTimeout = clockSetTimeout;
+    dom.window.clearTimeout = clockClearTimeout;
+    dom.window.setInterval = clockSetInterval;
+    dom.window.clearInterval = clockClearInterval;
+    const wheel = () => scroller.dispatchEvent(new dom.window.WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 40 }));
+    await act(async () => {
+      wheel();
+      scroller.scrollTop = 80;
+      scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+      scroller.dispatchEvent(at("pointerdown"));
+      advance(120);
+      wheel();
+      scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+      scroller.dispatchEvent(at("pointerup"));
+      advance(120);
+    });
+    assert.equal(scroller.scrollTop, 80, "the clamped wheel leaves the page at the swipe offset");
+    await act(async () => { hearing.focus(); });
+    assert.equal(document.activeElement, hearing, "the next focus lands on Hearing");
+    assert.notEqual(scroller.scrollTop, 80, "the next focus reveals Hearing");
+    scroller.scrollTop = 80;
+    await act(async () => { hearing.blur(); });
+    scroller.scrollTop = 80;
+    await act(async () => { hearing.focus(); });
+    assert.equal(document.activeElement, hearing, "Hearing takes focus again");
+    assert.notEqual(scroller.scrollTop, 80, "focusing Hearing again reveals it");
     await act(async () => { root.unmount(); });
   } finally {
     restoreClock();
