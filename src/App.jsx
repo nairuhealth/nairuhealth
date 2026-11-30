@@ -539,8 +539,10 @@ function noteScrollbarPointerDown(event) {
 }
 
 function noteScrollbarPointerUp(event) {
-  if (event?.pointerId != null) scrollbarPointers.delete(event.pointerId);
+  if (event?.pointerId == null || !scrollbarPointers.has(event.pointerId)) return;
+  scrollbarPointers.delete(event.pointerId);
   if (scrollbarPointerHeld()) return;
+  if (scrollbarAwaitingScrollEnd && scrollEndSupported()) return;
   if (scrollbarSurface) releaseScrollbarHold();
 }
 
@@ -1066,6 +1068,7 @@ function noteNativeScroll(target, event) {
   const scroller = scrollingHoldTarget(target);
   if (!scroller) return;
   if (wheelScrollActive && nativeTouchContacts.size === 0 && !nativeScrollGesture && scrollTakeovers === 0) {
+    if (event?.isTrusted && !keyboardScrollOwns(scroller) && scroller.hasAttribute("data-app-scroll")) noteScrollbarDrag(scroller, event);
     noteGestureScroll(scroller);
     noteScrollerMovement(scroller);
     wheelSurfaces.add(scroller);

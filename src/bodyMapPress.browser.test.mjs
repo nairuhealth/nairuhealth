@@ -1102,7 +1102,10 @@ try {
       window.__documentPointers = 0;
       const scroller = document.querySelector("[data-app-scroll]");
       scroller.addEventListener("scroll", () => { window.__scrollbarScrolls += 1; });
-      const swallow = (event) => event.stopImmediatePropagation();
+      const swallow = (event) => {
+        if (!event.isTrusted || event.pointerType === "touch") return;
+        event.stopImmediatePropagation();
+      };
       window.addEventListener("pointerdown", swallow, true);
       window.addEventListener("pointerup", swallow, true);
       window.addEventListener("pointercancel", swallow, true);
@@ -1110,11 +1113,19 @@ try {
       return true;
     })()`);
     const before = thumb.top;
+    const clamped = await evaluate(`(() => {
+      const scroller = document.querySelector("[data-app-scroll]");
+      const top = scroller.scrollTop;
+      scroller.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: -40 }));
+      return scroller.scrollTop === top;
+    })()`);
+    assert.equal(clamped, true, "a wheel at the top of Home stays clamped");
     await c("Input.dispatchMouseEvent", { type: "mousePressed", x: thumb.x, y: thumb.y, button: "left", buttons: 1, clickCount: 1 });
     let dragged = null;
     let releaseY = thumb.y;
     for (let step = 1; step <= 8; step += 1) {
       releaseY = thumb.y + step * 18;
+      await evaluate(`document.querySelector("[data-app-scroll]").dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: -40 }))`);
       await c("Input.dispatchMouseEvent", { type: "mouseMoved", x: thumb.x, y: releaseY, button: "left", buttons: 1 });
       dragged = await evaluate(`({ top: document.querySelector("[data-app-scroll]").scrollTop, scrolls: window.__scrollbarScrolls, pointers: window.__documentPointers })`);
       if (dragged.top > before) break;
@@ -1122,6 +1133,17 @@ try {
     assert.equal(dragged.pointers, 0, "the scrollbar press stays with the browser");
     assert.equal(dragged.scrolls, 1, "the thumb produces a single scroll");
     assert.ok(dragged.top > before, "one movement of the scrollbar thumb moves Home");
+    const wheelUntil = Date.now() + 700;
+    while (Date.now() < wheelUntil) {
+      await evaluate(`document.querySelector("[data-app-scroll]").dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: -40 }))`);
+      await new Promise((resolve) => setTimeout(resolve, 40));
+    }
+    await evaluate(`(() => {
+      document.body.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 9, pointerType: "mouse", button: 0 }));
+      document.body.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 3, pointerType: "touch", button: 0 }));
+      document.body.dispatchEvent(new PointerEvent("pointercancel", { bubbles: true, pointerId: 3, pointerType: "touch" }));
+      return true;
+    })()`);
     await new Promise((resolve) => setTimeout(resolve, 700));
     const duringHold = await evaluate(`!!document.querySelector("[aria-label=\\"Today's Health Tip\\"]")`);
     assert.equal(duringHold, false, "the daily tip stays closed while the scrollbar thumb is held still");
