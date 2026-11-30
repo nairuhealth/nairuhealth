@@ -1814,6 +1814,55 @@ test("a page wheel that settles after pointercancel keeps the swipe offset when 
     Object.defineProperty(event, "changedTouches", { value: changed });
     return event;
   };
+  const originals = {
+    setTimeout: globalThis.setTimeout,
+    clearTimeout: globalThis.clearTimeout,
+    setInterval: globalThis.setInterval,
+    clearInterval: globalThis.clearInterval,
+    windowSetTimeout: dom.window.setTimeout,
+    windowClearTimeout: dom.window.clearTimeout,
+    windowSetInterval: dom.window.setInterval,
+    windowClearInterval: dom.window.clearInterval,
+  };
+  let now = 0;
+  let nextId = 1;
+  const timers = new Map();
+  const schedule = (fn, delay, repeat) => {
+    const id = nextId++;
+    const wait = Math.max(0, Number(delay) || 0);
+    timers.set(id, { id, fn, repeat, wait, at: now + wait });
+    return id;
+  };
+  const clockSetTimeout = (fn, delay, ...args) => schedule(() => fn(...args), delay, false);
+  const clockClearTimeout = (id) => { timers.delete(id); };
+  const clockSetInterval = (fn, delay, ...args) => schedule(() => fn(...args), delay, true);
+  const clockClearInterval = (id) => { timers.delete(id); };
+  const advance = (ms) => {
+    const target = now + ms;
+    for (;;) {
+      let soonest = null;
+      for (const timer of timers.values()) {
+        if (timer.at > target) continue;
+        if (!soonest || timer.at < soonest.at || (timer.at === soonest.at && timer.id < soonest.id)) soonest = timer;
+      }
+      if (!soonest) break;
+      now = soonest.at;
+      if (soonest.repeat) soonest.at = now + soonest.wait;
+      else timers.delete(soonest.id);
+      soonest.fn();
+    }
+    now = target;
+  };
+  const restoreClock = () => {
+    globalThis.setTimeout = originals.setTimeout;
+    globalThis.clearTimeout = originals.clearTimeout;
+    globalThis.setInterval = originals.setInterval;
+    globalThis.clearInterval = originals.clearInterval;
+    dom.window.setTimeout = originals.windowSetTimeout;
+    dom.window.clearTimeout = originals.windowClearTimeout;
+    dom.window.setInterval = originals.windowSetInterval;
+    dom.window.clearInterval = originals.windowClearInterval;
+  };
   try {
     await act(async () => { root.render(<App />); });
     const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
@@ -1829,28 +1878,37 @@ test("a page wheel that settles after pointercancel keeps the swipe offset when 
     });
     assert.ok(document.querySelector("[role='dialog']"), "the system detail opens");
     scroller.scrollTop = 0;
+    globalThis.setTimeout = clockSetTimeout;
+    globalThis.clearTimeout = clockClearTimeout;
+    globalThis.setInterval = clockSetInterval;
+    globalThis.clearInterval = clockClearInterval;
+    dom.window.setTimeout = clockSetTimeout;
+    dom.window.clearTimeout = clockClearTimeout;
+    dom.window.setInterval = clockSetInterval;
+    dom.window.clearInterval = clockClearInterval;
     await act(async () => {
       scroller.dispatchEvent(at("pointerdown"));
       scroller.dispatchEvent(new dom.window.WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 40 }));
       scroller.scrollTop = 80;
       scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
       scroller.dispatchEvent(touch("touchstart", [{ identifier: 4 }]));
-      await new Promise((resolve) => setTimeout(resolve, 70));
+      advance(119);
       scroller.dispatchEvent(at("pointercancel"));
       scroller.dispatchEvent(touch("touchcancel", [], [{ identifier: 4 }]));
-      await new Promise((resolve) => setTimeout(resolve, 60));
+      advance(1);
       document.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await Promise.resolve();
     });
     assert.equal(document.querySelector("[role='dialog']"), null, "Escape closes the detail after the wheel settles");
     assert.equal(scroller.scrollTop, 80, "the swipe offset stays while the pointercancel takeover is still pending");
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 150));
+      advance(100);
     });
     assert.equal(document.activeElement, vision, "focus returns to the opener");
     assert.equal(scroller.scrollTop, 80, "focus returns at the swipe offset");
     await act(async () => { root.unmount(); });
   } finally {
+    restoreClock();
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
     delete dom.window.SVGElement.prototype.getBoundingClientRect;
     dom.window.close();
