@@ -576,7 +576,12 @@ function releaseScrollbarHold() {
   clearScrollbarHold();
   if (!held) return;
   nativeScrollEnded.forEach((notify) => notify(false));
-  if (retryReveal) flushDeferredReveal();
+  if (!retryReveal) return;
+  if (scrollerPressHeld() || nativeScrollHeld()) {
+    if (deferredReveal instanceof HTMLElement) holdDeferredReveal(deferredReveal);
+    return;
+  }
+  flushDeferredReveal();
 }
 
 function armScrollbarIdle() {
@@ -3521,7 +3526,7 @@ function revealControl(el) {
       dropDeferredRevealForScrollbar();
       return;
     }
-    deferredReveal = el;
+    holdDeferredReveal(el);
     return;
   }
   if (inScrollSurface && (scrollerPressHeld() || nativeScrollHeld())) {
