@@ -4107,7 +4107,9 @@ function fitModelessTipBand(el) {
   }
   const controlHeight = focusedHome ? el.getBoundingClientRect().height : 0;
   if (focusedHome && !(controlHeight > 0)) return false;
-  const usableTop = view.top + edge + (controlHeight > 0 ? controlHeight + edge : 0);
+  const scrollView = usableScrollView(scroller);
+  const bandTop = (focusedHome ? Math.max(view.top, scrollView.top) : view.top) + edge;
+  const usableTop = bandTop + (controlHeight > 0 ? controlHeight + edge : 0);
   const openRoom = Math.floor(cardBox.bottom - usableTop);
   if (openRoom < modelessTipMinimum(card)) {
     deferModelessTip(card);

@@ -10395,6 +10395,75 @@ test("a measured modeless tip steps aside when its card is below 44 pixels", asy
   dom.window.close();
 });
 
+test("a focused Home control keeps the modeless tip inside the scrollport below the status band", async () => {
+  const dom = installDom();
+  delete dom.window.onscrollend;
+  const originalAdd = dom.window.document.addEventListener.bind(dom.window.document);
+  dom.window.document.addEventListener = function addEventListener(type, listener, options) {
+    if (type !== "scroll") return originalAdd(type, listener, options);
+    return originalAdd(type, function onScroll(event) {
+      const seen = event?.detail === "scrollbar" ? new Proxy(event, {
+        get(target, prop) {
+          if (prop === "isTrusted") return true;
+          const value = Reflect.get(target, prop, target);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      }) : event;
+      return listener.call(this, seen);
+    }, options);
+  };
+  dom.window.ResizeObserver = class {
+    observe() {}
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => { root.render(<App />); });
+  const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+  await act(async () => {
+    start.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const scroller = document.querySelector("[data-app-scroll]");
+  const steps = [...scroller.querySelectorAll("button")].find((button) => (button.textContent || "").includes("steps"));
+  scroller.dispatchEvent(new dom.window.CustomEvent("scroll", { bubbles: true, detail: "scrollbar" }));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 800));
+  });
+  const opened = document.querySelector("[aria-label=\"Today's Health Tip\"]");
+  assert.equal(!!opened && opened.getAttribute("aria-modal") !== "true", true, "the idle scrollbar leaves the daily tip modeless");
+  const scrollTopEdge = 34;
+  const scrollBottom = 234;
+  let storedTop = 0;
+  Object.defineProperty(scroller, "clientHeight", { configurable: true, get() { return scrollBottom - scrollTopEdge; } });
+  Object.defineProperty(scroller, "scrollTop", {
+    configurable: true,
+    get() { return storedTop; },
+    set(value) { storedTop = Number(value) || 0; },
+  });
+  const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.id === "nh-modal-root") return { x: 0, y: 0, top: 0, left: 0, right: 390, bottom: 400, width: 390, height: 400, toJSON() { return this; } };
+    if (this === scroller || this === scroller.parentElement) return { x: 0, y: scrollTopEdge, top: scrollTopEdge, left: 0, right: 390, bottom: scrollBottom, width: 390, height: scrollBottom - scrollTopEdge, toJSON() { return this; } };
+    if (this === steps) {
+      const top = 400 - storedTop;
+      return { x: 16, y: top, top, left: 16, right: 200, bottom: top + 48, width: 184, height: 48, toJSON() { return this; } };
+    }
+    if (this.classList && this.classList.contains("nh-modal-card")) return { x: 0, y: -31, top: -31, left: 0, right: 390, bottom: 189, width: 390, height: 220, toJSON() { return this; } };
+    return originalRect.call(this);
+  };
+  steps.focus();
+  await act(async () => {
+    dom.window.dispatchEvent(new dom.window.Event("resize"));
+    scroller.dispatchEvent(new dom.window.Event("focusin", { bubbles: true }));
+  });
+  const box = steps.getBoundingClientRect();
+  assert.equal(!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the scrollport below the status band defers the modeless tip");
+  assert.equal(box.top + 0.5 >= scrollTopEdge && box.bottom <= scrollBottom + 0.5, true, "the focused Home control stays inside the scrollport");
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("a deferred modeless tip stays down while the Home frame keeps its size", async () => {
   const dom = installDom();
   delete dom.window.onscrollend;
