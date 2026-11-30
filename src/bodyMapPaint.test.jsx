@@ -16118,6 +16118,56 @@ test("a wheel still settling at the PageDown deadline keeps the daily tip closed
   dom.window.close();
 });
 
+test("a clamped wheel during PageDown keeps the daily tip closed until that wheel settles after the keyboard scrollend", async () => {
+  const dom = installDom();
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) {
+      const box = target.getBoundingClientRect();
+      this.callback([{ target, contentRect: box }]);
+    }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => { root.render(<App />); });
+  const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+  await act(async () => {
+    start.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const scroller = document.querySelector("[data-app-scroll]");
+  const homeControl = scroller.querySelector("button, a, [tabindex]");
+  assert.ok(homeControl, "Home has a control inside the scroller");
+  homeControl.focus();
+  await act(async () => {
+    homeControl.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "PageDown", bubbles: true, cancelable: true }));
+  });
+  await new Promise((resolve) => setTimeout(resolve, 560));
+  const settled = scroller.scrollTop;
+  await act(async () => {
+    scroller.scrollTop += 40;
+    scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+    homeControl.dispatchEvent(new dom.window.KeyboardEvent("keyup", { key: "PageDown", bubbles: true }));
+    scroller.dispatchEvent(new dom.window.WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 40 }));
+    scroller.scrollTop = settled + 40;
+    scroller.dispatchEvent(new dom.window.Event("scrollend", { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.equal(scroller.scrollTop, settled + 40, "the clamped wheel leaves Home at the PageDown offset");
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the tip stays closed when the keyboard scroll ends during that wheel");
+  assert.equal(document.activeElement === homeControl, true, "focus stays on the Home control while that wheel is still settling");
+  assert.equal(!!document.querySelector("[role='dialog']"), false, "Home keeps the foreground while that wheel is still settling");
+  await new Promise((resolve) => setTimeout(resolve, 160));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the tip opens once the clamped wheel settles");
+  assert.equal(scroller.scrollTop, settled + 40, "the settled wheel leaves Home at the PageDown offset");
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("a wheel that ends during a touch leaves a later programmatic scroll free of a wheel hold", async () => {
   const dom = installDom();
   dom.window.ResizeObserver = class {

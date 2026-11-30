@@ -701,6 +701,36 @@ function wheelFollowsSettlingDescendant(scroller) {
   return false;
 }
 
+const overlapWheelTimers = new Map();
+
+function overlapWheelHeld() {
+  return overlapWheelTimers.size > 0;
+}
+
+function clearOverlapWheels() {
+  overlapWheelTimers.forEach((timer) => clearTimeout(timer));
+  overlapWheelTimers.clear();
+}
+
+function releaseOverlapWheel(scroller) {
+  const timer = overlapWheelTimers.get(scroller);
+  if (timer) clearTimeout(timer);
+  overlapWheelTimers.delete(scroller);
+  if (overlapWheelTimers.size > 0) return;
+  if (nativeScrollHeld() || keyboardScrollHeld() || scrollerPressHeld()) return;
+  nativeScrollEnded.forEach((notify) => notify(false));
+}
+
+function armOverlapWheelIdle(scroller) {
+  const existing = overlapWheelTimers.get(scroller);
+  if (existing) clearTimeout(existing);
+  const idle = setTimeout(() => {
+    if (overlapWheelTimers.get(scroller) !== idle) return;
+    releaseOverlapWheel(scroller);
+  }, 120);
+  overlapWheelTimers.set(scroller, idle);
+}
+
 function noteUserWheel(event) {
   if (!event || event.ctrlKey) return;
   if (!event.deltaX && !event.deltaY) return;
@@ -710,7 +740,12 @@ function noteUserWheel(event) {
   const keptParent = !!(detachedParentSurface && detachedParentSurface.isConnected && scroller === detachedParentSurface);
   const followsDescendant = wheelFollowsSettlingDescendant(scroller);
   const ownsWheel = wheelSurfaces.has(scroller);
-  if ((nativeScrollGesture || scrollTakeovers > 0) && !keptParent && !followsDescendant && !ownsWheel) return;
+  const keyboardWheel = keyboardScrollEngaged && keyboardScrollOwns(scroller);
+  if ((nativeScrollGesture || scrollTakeovers > 0) && !keptParent && !followsDescendant && !ownsWheel && !keyboardWheel) return;
+  if (keyboardWheel && !ownsWheel) {
+    armOverlapWheelIdle(scroller);
+    return;
+  }
   const recordedMove = gestureScrollMoved();
   const heldOrigin = gestureScrollOrigin && nativeScrollers.has(gestureScrollOrigin.scroller);
   const starting = !wheelScrollActive || !gestureScrollOrigin || (!heldOrigin && gestureScrollOrigin.scroller !== scroller);
@@ -1145,11 +1180,13 @@ export function bindAppScrollListeners() {
     keyboardActivations.clear();
     keyboardScrollKeys.clear();
     clearKeyboardScrollWindow();
+    clearOverlapWheels();
     clearNativeScrollHold();
   };
 }
 
 function clearNativeScrollHold() {
+  clearOverlapWheels();
   nativeScrollers.clear();
   wheelSurfaces.clear();
   touchScrollers.clear();
@@ -1181,7 +1218,7 @@ function clearNativeScrollHold() {
 }
 
 function timedSheetHeld() {
-  return scrollerPressHeld() || keyboardActivationHeld() || keyboardScrollHeld() || homeEditorFocused() || voiceSuccessAwaiting() || nativeScrollHeld();
+  return scrollerPressHeld() || keyboardActivationHeld() || keyboardScrollHeld() || homeEditorFocused() || voiceSuccessAwaiting() || nativeScrollHeld() || overlapWheelHeld();
 }
 
 function subscribeTimedSheetRetry(retry) {
