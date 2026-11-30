@@ -3757,6 +3757,10 @@ const BASE_TIP_PAD = 96;
 let voiceDockPad = BASE_TIP_PAD;
 let liveTipPad = 0;
 let tipPadOwner = null;
+let tipPadScreen = "tab:home";
+let homeTipScroll = 0;
+let tipCap = 0;
+const tipCapListeners = new Set();
 const tipPadListeners = new Set();
 let tipPadScroll = null;
 
@@ -3808,7 +3812,33 @@ function tipPadMetrics(scroller) {
   return { pad, baseline, baseSpan: Math.max(0, span - extra) };
 }
 
+function readTipPad() {
+  return liveTipPad;
+}
+
+function homeTipScreen(screen) {
+  return screen === "tab:home" || screen === "home";
+}
+
+function noteTipScreen(screenKey) {
+  tipPadScreen = screenKey || "tab:home";
+}
+
+function subscribeTipCap(listener) {
+  tipCapListeners.add(listener);
+  listener(tipCap);
+  return () => tipCapListeners.delete(listener);
+}
+
+function publishTipCap(px) {
+  const next = px > 0 ? Math.ceil(px) : 0;
+  if (next === tipCap) return;
+  tipCap = next;
+  tipCapListeners.forEach((listener) => listener(next));
+}
+
 function settleTipPad(scroller) {
+  if (!homeTipScreen(tipPadScreen)) return;
   if (!(scroller instanceof HTMLElement) || !scroller.isConnected) {
     stopTipPadWatch();
     if (tipPadOwner === scroller) clearReplacedTipPad(null);
@@ -3825,6 +3855,7 @@ function settleTipPad(scroller) {
 }
 
 function onTipPadScroll() {
+  if (tipPadScroll instanceof HTMLElement && homeTipScreen(tipPadScreen)) homeTipScroll = tipPadScroll.scrollTop || 0;
   settleTipPad(tipPadScroll);
 }
 
@@ -3887,8 +3918,25 @@ function releaseModelessTipScroll(scroller) {
     stopTipPadWatch();
     return;
   }
+  homeTipScroll = top;
   publishTipPad(scroller, baseline + (top - baseSpan));
   watchTipPad(scroller);
+}
+
+function applySavedTipPad(scroller, pad) {
+  if (!(pad > 0) || !(scroller instanceof HTMLElement)) return;
+  publishTipPad(scroller, pad);
+  const css = `${Math.ceil(pad)}px`;
+  if ((scroller.style.paddingBottom || "") === css && (scroller.style.scrollPaddingBottom || "") === css) return;
+  holdReservedScroll(scroller);
+  scroller.style.paddingBottom = css;
+  scroller.style.scrollPaddingBottom = css;
+}
+
+function readSavedScroll(entry) {
+  if (typeof entry === "number") return { top: entry || 0, pad: 0 };
+  if (!entry || typeof entry !== "object") return { top: 0, pad: 0 };
+  return { top: entry.top || 0, pad: entry.pad || 0 };
 }
 
 function recheckHomeFocusUnderTip() {
@@ -3911,13 +3959,36 @@ function tipCardObstacle(view, box) {
   return Math.max(0, view.bottom - cardBox.top + 8);
 }
 
+function fitModelessTipBand(el) {
+  const scroller = el.closest("[data-app-scroll]");
+  const card = document.querySelector("[aria-label=\"Today's Health Tip\"] .nh-modal-card");
+  if (!(scroller instanceof HTMLElement) || !(card instanceof HTMLElement)) return;
+  if (!scroller.contains(el) || el === scroller) return;
+  if (tipCap > 0) {
+    publishTipCap(0);
+    card.style.maxHeight = "";
+  }
+  const view = scroller.getBoundingClientRect();
+  const box = el.getBoundingClientRect();
+  const cardBox = card.getBoundingClientRect();
+  if (view.height <= 0 || box.height <= 0 || cardBox.height <= 0) return;
+  const edge = 8;
+  const limitTop = view.top + edge + box.height + edge;
+  if (cardBox.top + 0.5 >= limitTop) return;
+  const cap = Math.max(0, Math.floor(view.bottom - limitTop));
+  publishTipCap(cap);
+  card.style.maxHeight = `${cap}px`;
+}
+
 function scrollClearance(scroller, box) {
   const edge = 8;
   const scrollPadBottom = parseFloat(getComputedStyle(scroller).scrollPaddingBottom) || 0;
   const view = scroller.getBoundingClientRect();
-  const obstacle = Math.max(scrollPadBottom, voiceBottomObstacle(view, box), tipCardObstacle(view, box));
+  const card = tipCardObstacle(view, box);
+  const other = Math.max(scrollPadBottom, voiceBottomObstacle(view, box));
   const available = view.height - box.height - edge;
-  const bottomClearance = Math.max(edge, Math.min(obstacle || edge, Math.max(edge, available)));
+  const capped = Math.max(edge, Math.min(other || edge, Math.max(edge, available)));
+  const bottomClearance = Math.max(capped, card);
   return { view, edge, bottomClearance };
 }
 
@@ -3965,6 +4036,7 @@ function revealControlNow(el) {
     if (el !== scroller && typeof el.scrollIntoView === "function") el.scrollIntoView({ block: "nearest", inline: "nearest" });
     return;
   }
+  fitModelessTipBand(el);
   ensureModelessTipRoom(scroller);
   const box = el.getBoundingClientRect();
   const { view, edge, bottomClearance } = scrollClearance(scroller, box);
@@ -4322,6 +4394,10 @@ function DailyTipModal({ tip, onClose, returnFocus, modal = true }) {
   const [presentedModal] = useState(modal);
   const [entered, setEntered] = useState(false);
   const [voiceClearance, setVoiceClearance] = useState(() => (modal ? 0 : modelessTipClearance()));
+  const [tipCapPx, setTipCapPx] = useState(0);
+  useLayoutEffect(() => subscribeTipCap((px) => {
+    setTipCapPx((prev) => (prev === px ? prev : px));
+  }), []);
   useEffect(() => {
     const t = setTimeout(() => setEntered(true), 20);
     return () => clearTimeout(t);
@@ -4367,7 +4443,10 @@ function DailyTipModal({ tip, onClose, returnFocus, modal = true }) {
   }, [presentedModal, voiceClearance]);
   useLayoutEffect(() => {
     if (presentedModal) return undefined;
-    return () => releaseModelessTipScroll(document.querySelector("[data-app-scroll]"));
+    return () => {
+      publishTipCap(0);
+      releaseModelessTipScroll(document.querySelector("[data-app-scroll]"));
+    };
   }, [presentedModal]);
   return (
     <FrameLayer label="Today's Health Tip" onClose={onClose} returnFocus={returnFocus} recheckReturn modal={presentedModal}>
@@ -4382,7 +4461,7 @@ function DailyTipModal({ tip, onClose, returnFocus, modal = true }) {
         style={{
           background: C.surfaceAlt,
           borderTop: `1px solid ${C.border}`,
-          maxHeight: presentedModal ? "100%" : `calc(100% - ${voiceClearance}px)`,
+          maxHeight: presentedModal ? "100%" : (tipCapPx > 0 ? `${tipCapPx}px` : `calc(100% - ${voiceClearance}px)`),
           marginBottom: presentedModal ? 0 : voiceClearance,
           overflow: "hidden",
           pointerEvents: "auto",
@@ -9854,6 +9933,15 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
     recheckHomeFocusUnderTip();
   }, [tipPad]);
   useLayoutEffect(() => {
+    if (scrollKey !== "home") {
+      stopTipPadWatch();
+      tipPadOwner = null;
+      if (liveTipPad > 0) {
+        liveTipPad = 0;
+        tipPadListeners.forEach((listener) => listener(0));
+      }
+      return;
+    }
     clearReplacedTipPad(scrollRef.current);
   }, [scrollKey]);
   const committedDock = useRef(scrollLayout.docked);
@@ -11032,8 +11120,10 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
   const docked = heldDock == null ? scrollLayout.docked : heldDock;
   const reservedClearance = docked ? keptClearance : 0;
   voiceDockPad = docked ? reservedClearance : BASE_TIP_PAD;
+  noteTipScreen(screenKey);
   const padFloor = voiceDockPad;
-  const renderedPad = tipPad > padFloor ? tipPad : (docked ? reservedClearance : undefined);
+  const activeTipPad = scrollKey === "home" && homeTipScreen(screenKey) ? tipPad : 0;
+  const renderedPad = activeTipPad > padFloor ? activeTipPad : (docked ? reservedClearance : undefined);
   const regionLabel = TABS.find((item) => item.key === scrollKey)?.label || "Page";
   return (
     <>
@@ -11306,7 +11396,9 @@ export default function App() {
     const wentBack = screenPath.length < previous.length && screenPath.every((id, index) => id === previous[index]);
     if (wentBack) {
       pendingScrollRef.current = null;
-      writeAppScrollTop(scroller, screenScrollRef.current.get(screenPath[screenPath.length - 1]) || 0);
+      const saved = readSavedScroll(screenScrollRef.current.get(screenPath[screenPath.length - 1]));
+      applySavedTipPad(scroller, saved.pad);
+      writeAppScrollTop(scroller, saved.top);
       if (restoreCategoriesFocus) {
         const opener = scroller.querySelector("[data-categories-opener]");
         if (opener instanceof HTMLElement) {
@@ -11319,7 +11411,11 @@ export default function App() {
     }
     const remembered = pendingScrollRef.current;
     pendingScrollRef.current = null;
-    screenScrollRef.current.set(previous[previous.length - 1], typeof remembered === "number" ? remembered : scroller.scrollTop);
+    const rememberedTop = typeof remembered === "number" ? remembered : (scroller.scrollTop || 0);
+    const top = previous[previous.length - 1] === "tab:home" ? Math.max(rememberedTop, homeTipScroll || 0) : rememberedTop;
+    const pad = previous[previous.length - 1] === "tab:home" ? readTipPad() : 0;
+    if (pad > 0) stopTipPadWatch();
+    screenScrollRef.current.set(previous[previous.length - 1], { top, pad });
     writeAppScrollTop(scroller, 0);
   }, [screenKey, scrollGeneration, restoreCategoriesFocus]);
 
