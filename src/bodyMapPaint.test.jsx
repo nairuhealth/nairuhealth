@@ -15804,6 +15804,106 @@ test("a daily tip stays closed while PageDown scrolls Home and opens after the k
   dom.window.close();
 });
 
+test("a PageDown whose scroll starts after the key lifts keeps the daily tip closed until that scroll settles", async () => {
+  const dom = installDom();
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) {
+      const box = target.getBoundingClientRect();
+      this.callback([{ target, contentRect: box }]);
+    }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => { root.render(<App />); });
+  const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+  await act(async () => {
+    start.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const scroller = document.querySelector("[data-app-scroll]");
+  const homeControl = scroller.querySelector("button, a, [tabindex]");
+  assert.ok(homeControl, "Home has a control inside the scroller");
+  homeControl.focus();
+  await act(async () => {
+    homeControl.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "PageDown", bubbles: true, cancelable: true }));
+  });
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the tip stays closed while PageDown is held");
+  await act(async () => {
+    homeControl.dispatchEvent(new dom.window.KeyboardEvent("keyup", { key: "PageDown", bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the tip stays closed after PageDown lifts and before the scroll arrives");
+  assert.equal(document.activeElement === homeControl, true, "focus stays on the Home control after PageDown lifts");
+  await act(async () => {
+    scroller.scrollTop += 40;
+    scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+  });
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the tip stays closed when the first scroll arrives after PageDown lifts");
+  assert.equal(!!document.querySelector("[role='dialog']"), false, "Home keeps the foreground while that late scroll is moving");
+  await act(async () => {
+    scroller.dispatchEvent(new dom.window.Event("scrollend", { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the tip opens once the scroll that started after PageDown lifts has settled");
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("dismissing the daily tip leaves Home at the settled offset when the opener is off screen", async () => {
+  const dom = installDom();
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) {
+      const box = target.getBoundingClientRect();
+      this.callback([{ target, contentRect: box }]);
+    }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => { root.render(<App />); });
+  const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+  await act(async () => {
+    start.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const scroller = document.querySelector("[data-app-scroll]");
+  const homeControl = scroller.querySelector("button, a, [tabindex]");
+  const heading = scroller.querySelector("h1");
+  assert.ok(homeControl, "Home has a control inside the scroller");
+  assert.ok(heading, "Home has a heading inside the scroller");
+  const box = (top, height, width = 180) => ({
+    x: 16, y: top, left: 16, right: 16 + width, top, bottom: top + height, width, height, toJSON() { return this; },
+  });
+  const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this === scroller) return box(0, 700, 390);
+    if (this === homeControl) return box(860, 48);
+    if (this === heading) return box(24, 32, 220);
+    return originalRect.call(this);
+  };
+  homeControl.focus();
+  scroller.scrollTop = 320;
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the tip opens while the Home control sits below the settled view");
+  const settled = scroller.scrollTop;
+  const gotIt = [...document.querySelectorAll("button")].find((button) => (button.textContent || "").trim() === "Got it");
+  assert.ok(gotIt, "the tip has a dismiss control");
+  await act(async () => {
+    gotIt.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the tip closes from its dismiss control");
+  assert.equal(scroller.scrollTop, settled, "dismissing the tip leaves Home at the settled offset");
+  assert.equal(document.activeElement === homeControl, false, "dismissing the tip leaves the off-screen Home control unfocused");
+  dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
 test("a wheel that ends during a touch leaves a later programmatic scroll free of a wheel hold", async () => {
   const dom = installDom();
   dom.window.ResizeObserver = class {

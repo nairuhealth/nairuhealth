@@ -247,28 +247,76 @@ function keyboardScrollSurface(event) {
   return el.closest("[data-app-scroll]");
 }
 
+let keyboardScrollSurfaceEl = null;
+let keyboardScrollSettleTimer = 0;
+
+function keyboardScrollOwns(scroller) {
+  return !!(scroller && keyboardScrollSurfaceEl && (scroller === keyboardScrollSurfaceEl || keyboardScrollSurfaceEl.contains(scroller)));
+}
+
+function clearKeyboardScrollWindow() {
+  if (keyboardScrollSettleTimer) {
+    clearTimeout(keyboardScrollSettleTimer);
+    keyboardScrollSettleTimer = 0;
+  }
+  keyboardScrollSurfaceEl = null;
+}
+
+function finishKeyboardScrollWindow() {
+  if (keyboardScrollKeys.size > 0) return;
+  if (nativeScrollers.size > 0 || scrollTakeovers > 0 || nativeTouchContacts.size > 0 || detachedParentSurface) return;
+  const pending = keyboardScrollSurfaceEl != null;
+  clearKeyboardScrollWindow();
+  if (pending) keyboardScrollEnded.forEach((notify) => notify());
+}
+
+function armKeyboardScrollSettle() {
+  if (keyboardScrollSettleTimer) clearTimeout(keyboardScrollSettleTimer);
+  keyboardScrollSettleTimer = setTimeout(() => {
+    keyboardScrollSettleTimer = 0;
+    finishKeyboardScrollWindow();
+  }, 120);
+}
+
+function retireKeyboardScrollWindow() {
+  if (keyboardScrollKeys.size > 0) return;
+  if (nativeScrollers.size > 0 || scrollTakeovers > 0 || nativeTouchContacts.size > 0 || detachedParentSurface) return;
+  clearKeyboardScrollWindow();
+}
+
 function noteKeyboardScroll(event) {
   if (event.repeat || event.altKey || event.ctrlKey || event.metaKey) return;
   const key = keyboardScrollKey(event);
-  if (!key || !keyboardScrollSurface(event)) return;
+  const surface = keyboardScrollSurface(event);
+  if (!key || !surface) return;
   keyboardScrollKeys.add(key);
+  keyboardScrollSurfaceEl = surface;
+  if (keyboardScrollSettleTimer) {
+    clearTimeout(keyboardScrollSettleTimer);
+    keyboardScrollSettleTimer = 0;
+  }
 }
 
 function finishKeyboardScroll(event) {
   const key = keyboardScrollKey(event);
   if (!key || !keyboardScrollKeys.delete(key)) return;
   if (keyboardScrollKeys.size > 0) return;
-  keyboardScrollEnded.forEach((notify) => notify());
+  if (!keyboardScrollSurfaceEl) {
+    keyboardScrollEnded.forEach((notify) => notify());
+    return;
+  }
+  armKeyboardScrollSettle();
 }
 
 function cancelKeyboardScroll() {
-  if (keyboardScrollKeys.size === 0) return;
+  const pending = keyboardScrollKeys.size > 0 || keyboardScrollSurfaceEl != null;
   keyboardScrollKeys.clear();
-  keyboardScrollEnded.forEach((notify) => notify());
+  clearKeyboardScrollWindow();
+  if (pending) keyboardScrollEnded.forEach((notify) => notify());
 }
 
 function keyboardScrollHeld() {
-  return keyboardScrollKeys.size > 0;
+  return keyboardScrollKeys.size > 0 || keyboardScrollSurfaceEl != null;
 }
 
 function homeEditorFocused() {
@@ -538,6 +586,7 @@ function settleNativeScroller(scroller) {
   }
   if (wheelSurfaces.size === 0) wheelScrollActive = false;
   if (nativeScrollers.size === 0 && nativeTouchContacts.size === 0) nativeScrollGesture = false;
+  retireKeyboardScrollWindow();
   retireFinishedScrollForKeyboard();
   releaseNativeScrollHold(moved || gestureMoved);
   releaseGestureTrackingIfIdle();
@@ -864,7 +913,7 @@ function noteNativeScroll(target) {
     armWheelIdle(scroller);
     return;
   }
-  if (keyboardScrollHeld() && !wheelScrollActive && nativeTouchContacts.size === 0 && scrollTakeovers === 0 && !detachedParentSurface) {
+  if (keyboardScrollOwns(scroller) && !wheelScrollActive && nativeTouchContacts.size === 0 && scrollTakeovers === 0 && !detachedParentSurface) {
     noteGestureScroll(scroller);
     noteScrollerMovement(scroller);
     nativeScrollGesture = true;
@@ -1078,6 +1127,7 @@ export function bindAppScrollListeners() {
     document.removeEventListener("touchcancel", onTouchCancel, true);
     keyboardActivations.clear();
     keyboardScrollKeys.clear();
+    clearKeyboardScrollWindow();
     clearNativeScrollHold();
   };
 }
@@ -3140,6 +3190,23 @@ function scrollClearance(scroller, box) {
   return { view, edge, bottomClearance };
 }
 
+function sheetReturnControl(el) {
+  if (!(el instanceof HTMLElement) || !el.isConnected) return null;
+  const box = el.getBoundingClientRect();
+  const measured = box.width > 0 && box.height > 0;
+  if (!measured || controlInView(el)) return el;
+  const scroller = typeof el.closest === "function" ? el.closest("[data-app-scroll]") : null;
+  if (!scroller) return el;
+  const visible = [...scroller.querySelectorAll("button, a, input, textarea, select, h1, h2, [tabindex]")].find((node) => {
+    if (!(node instanceof HTMLElement) || node === el) return false;
+    const nodeBox = node.getBoundingClientRect();
+    return nodeBox.width > 0 && nodeBox.height > 0 && controlInView(node);
+  });
+  if (visible) return visible;
+  if (scroller.tabIndex < 0) scroller.tabIndex = -1;
+  return scroller;
+}
+
 function controlInView(el) {
   const scroller = el.closest("[data-app-scroll]");
   if (!scroller) return true;
@@ -3160,8 +3227,8 @@ function revealControlNow(el) {
     return;
   }
   const scroller = el.closest("[data-app-scroll]");
-  if (!scroller) {
-    if (typeof el.scrollIntoView === "function") el.scrollIntoView({ block: "nearest", inline: "nearest" });
+  if (!scroller || el === scroller) {
+    if (el !== scroller && typeof el.scrollIntoView === "function") el.scrollIntoView({ block: "nearest", inline: "nearest" });
     return;
   }
   const box = el.getBoundingClientRect();
@@ -10246,8 +10313,9 @@ export default function App() {
       if (timedSheetHeld()) return;
       if (!gate.tipDue || gate.showDailyTip || gate.dailyTipSeen || !gate.homeVisible || gate.voiceOpen || userDialogRef.current > 0 || openSheetCount > 0) return;
       const carried = claimPendingSheetReturn();
-      tipReturnRef.current = carried || focusedControl();
-      if (carried) carried.focus({ preventScroll: true });
+      const opener = sheetReturnControl(carried || focusedControl());
+      tipReturnRef.current = opener;
+      if (carried && opener) opener.focus({ preventScroll: true });
       setShowDailyTip(true);
     };
     if (timedSheetHeld()) return subscribeTimedSheetRetry(tryOpen);
@@ -10267,8 +10335,9 @@ export default function App() {
       if (timedSheetHeld()) return;
       if (!gate.alertsDue || gate.showHighAlerts || gate.alertsSeen || gate.showDailyTip || !gate.homeVisible || gate.voiceOpen || userDialogRef.current > 0 || openSheetCount > 0 || PENDING_ACTIONS.high.length === 0) return;
       const carried = claimPendingSheetReturn();
-      alertsReturnRef.current = carried || focusedControl();
-      if (carried) carried.focus({ preventScroll: true });
+      const opener = sheetReturnControl(carried || focusedControl());
+      alertsReturnRef.current = opener;
+      if (carried && opener) opener.focus({ preventScroll: true });
       setShowHighAlerts(true);
     };
     if (timedSheetHeld()) return subscribeTimedSheetRetry(tryOpen);
