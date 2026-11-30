@@ -521,6 +521,22 @@ function adoptProgrammaticOffset(scroller) {
   }
 }
 
+function controlsOwnedBy(scroller) {
+  if (!(scroller instanceof HTMLElement)) return false;
+  const active = document.activeElement;
+  const focused = active instanceof HTMLElement && active !== document.body && active !== document.documentElement ? active : null;
+  const queued = deferredReveal instanceof HTMLElement ? deferredReveal : null;
+  if (!focused && !queued) return true;
+  const owns = (control) => control instanceof HTMLElement && scroller.contains(control);
+  return owns(focused) || owns(queued);
+}
+
+function movementCountsForFocusedControl(scroller) {
+  if (!(scroller instanceof HTMLElement)) return false;
+  if (scroller.hasAttribute("data-app-scroll") || scroller.closest("[data-app-scroll]")) return true;
+  return controlsOwnedBy(scroller);
+}
+
 function noteScrollerMovement(scroller) {
   if (!scroller) return;
   const top = scroller.scrollTop || 0;
@@ -528,6 +544,7 @@ function noteScrollerMovement(scroller) {
   const previous = scrollerSamples.get(scroller);
   scrollerSamples.set(scroller, { top, left });
   if (!previous || (previous.top === top && previous.left === left)) return;
+  if (!movementCountsForFocusedControl(scroller)) return;
   gestureScrollMovedFlag = true;
   if (wheelScrollActive) deferredReveal = null;
 }
@@ -801,12 +818,13 @@ function noteGestureScroll(scroller, fromWrite) {
     const userWheeled = programmaticWriteMatches(scroller) && !!programmaticWrite.userWheeled;
     programmaticWrite = { scroller, top, left, userWheeled };
     if (wheelClaimedScroll) {
-      if (userWheeled) gestureScrollMovedFlag = true;
+      if (userWheeled && movementCountsForFocusedControl(scroller)) gestureScrollMovedFlag = true;
       adoptProgrammaticOffset(scroller);
     }
     return;
   }
   programmaticWrite = null;
+  if (!movementCountsForFocusedControl(scroller)) return;
   gestureScrollMovedFlag = true;
   if (wheelScrollActive) deferredReveal = null;
 }
@@ -833,10 +851,14 @@ function noteGestureOrigin(scroller) {
 }
 
 function gestureScrollMoved() {
-  if (gestureScrollMovedFlag || pointerPressKeepsMove) return true;
+  if (pointerPressKeepsMove) return true;
   const origin = gestureScrollOrigin;
-  if (!origin || !origin.scroller || !origin.scroller.isConnected) return false;
-  return origin.scroller.scrollTop !== origin.top || origin.scroller.scrollLeft !== origin.left;
+  const originScroller = origin && origin.scroller instanceof HTMLElement && origin.scroller.isConnected ? origin.scroller : null;
+  const originCounts = !originScroller || movementCountsForFocusedControl(originScroller);
+  if (gestureScrollMovedFlag && originCounts) return true;
+  if (!originScroller) return false;
+  if (originScroller.scrollTop === origin.top && originScroller.scrollLeft === origin.left) return false;
+  return originCounts;
 }
 
 let releaseKeepsOffset = false;

@@ -21364,3 +21364,89 @@ test("ending a gesture keeps a scrollport's own scroll offset", async () => {
   assert.equal(!!restored && restored.get === own.get && scroller.scrollTop === 175, true, "ending the gesture keeps the saved scroll offset");
   dom.window.close();
 });
+
+test("a wheel inside the modeless tip reveals the focused Home control", async () => {
+  const dom = installDom();
+  delete dom.window.onscrollend;
+  const originalAdd = dom.window.document.addEventListener.bind(dom.window.document);
+  dom.window.document.addEventListener = function addEventListener(type, listener, options) {
+    if (type !== "scroll") return originalAdd(type, listener, options);
+    return originalAdd(type, function onScroll(event) {
+      const seen = event?.detail === "scrollbar" ? new Proxy(event, {
+        get(target, prop) {
+          if (prop === "isTrusted") return true;
+          const value = Reflect.get(target, prop, target);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      }) : event;
+      return listener.call(this, seen);
+    }, options);
+  };
+  dom.window.ResizeObserver = class {
+    observe() {}
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => { root.render(<App />); });
+  const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+  await act(async () => {
+    start.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const scroller = document.querySelector("[data-app-scroll]");
+  const steps = [...scroller.querySelectorAll("button")].find((button) => (button.textContent || "").includes("steps"));
+  scroller.dispatchEvent(new dom.window.CustomEvent("scroll", { bubbles: true, detail: "scrollbar" }));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 800));
+  });
+  const dialog = document.querySelector("[aria-label=\"Today's Health Tip\"]");
+  const region = dialog.querySelector("[data-modal-scroll]");
+  assert.equal(!!dialog && dialog.getAttribute("aria-modal") !== "true" && !!region, true, "the idle scrollbar leaves a scrolling modeless tip open");
+  region.style.overflowY = "auto";
+  let storedTop = 0;
+  let tipTop = 0;
+  Object.defineProperty(scroller, "clientHeight", { configurable: true, get() { return 360; } });
+  Object.defineProperty(scroller, "scrollHeight", { configurable: true, get() { return 1200; } });
+  Object.defineProperty(scroller, "scrollTop", {
+    configurable: true,
+    get() { return storedTop; },
+    set(value) { storedTop = Number(value) || 0; },
+  });
+  Object.defineProperty(region, "clientHeight", { configurable: true, get() { return 80; } });
+  Object.defineProperty(region, "scrollHeight", { configurable: true, get() { return 240; } });
+  Object.defineProperty(region, "scrollTop", {
+    configurable: true,
+    get() { return tipTop; },
+    set(value) { tipTop = Number(value) || 0; },
+  });
+  const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this === scroller || this === scroller.parentElement) return { x: 0, y: 0, top: 0, left: 0, right: 390, bottom: 360, width: 390, height: 360, toJSON() { return this; } };
+    if (this === steps) {
+      const top = 500 - storedTop;
+      return { x: 16, y: top, top, left: 16, right: 200, bottom: top + 48, width: 184, height: 48, toJSON() { return this; } };
+    }
+    if (this.classList && this.classList.contains("nh-modal-card")) return { x: 0, y: 200, top: 200, left: 0, right: 390, bottom: 340, width: 390, height: 140, toJSON() { return this; } };
+    if (this === region) return { x: 16, y: 210, top: 210, left: 16, right: 370, bottom: 290, width: 354, height: 80, toJSON() { return this; } };
+    return originalRect.call(this);
+  };
+  await act(async () => {
+    region.dispatchEvent(new dom.window.WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 40 }));
+  });
+  steps.focus();
+  await act(async () => {
+    scroller.dispatchEvent(new dom.window.Event("focusin", { bubbles: true }));
+  });
+  tipTop = 40;
+  region.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  });
+  const box = steps.getBoundingClientRect();
+  assert.equal(storedTop > 0 && box.bottom <= 360 && box.top >= 0, true, "the focused Home control scrolls clear of the modeless tip");
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the modeless tip stays open");
+  await act(async () => { root.unmount(); });
+  dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
+  dom.window.close();
+});
