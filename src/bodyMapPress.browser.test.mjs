@@ -1391,7 +1391,7 @@ try {
       return {
         inert: !!background && background.inert === true,
         scrollbarFree,
-        focusOutside: !dialog.contains(document.activeElement),
+        focusOutside: !!dialog && !dialog.contains(document.activeElement),
       };
     })()`);
     assert.equal(paused.inert, false, "a paused browser-owned thumb leaves Home active");
@@ -1416,6 +1416,41 @@ try {
       return !!background && background.inert === true;
     })()`);
     assert.equal(resting, false, "the later pause leaves Home active");
+    const released = await evaluate(`(() => {
+      const dialog = document.querySelector("[aria-label=\\"Today's Health Tip\\"]");
+      const scroller = document.querySelector("[data-app-scroll]");
+      const home = [...scroller.querySelectorAll("button")].find((button) => (button.textContent || "").includes("steps"));
+      let homePressed = false;
+      home.addEventListener("click", () => { homePressed = true; });
+      home.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, buttons: 1, pointerId: 41, pointerType: "mouse", clientX: 24, clientY: 120 }));
+      document.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, button: 0, buttons: 0, pointerId: 41, pointerType: "mouse", clientX: 24, clientY: 120 }));
+      const root = document.getElementById("nh-modal-root");
+      const background = [...root.parentElement.children].find((el) => el !== root && el.contains(scroller));
+      const button = [...dialog.querySelectorAll("button")].find((item) => (item.textContent || "").includes("Got it"));
+      const box = button.getBoundingClientRect();
+      const x = Math.min(Math.round(box.left + 24), window.innerWidth - 2);
+      const yStart = Math.min(box.bottom - 1, window.innerHeight - 1);
+      let node = null;
+      for (let sample = yStart; sample >= Math.max(0, box.top); sample -= 2) {
+        const hit = document.elementFromPoint(x, Math.round(sample));
+        if (hit && (hit === button || button.contains(hit))) { node = hit; break; }
+      }
+      const onButton = !!node;
+      if (onButton) button.click();
+      return {
+        modal: dialog.getAttribute("aria-modal") === "true",
+        inert: !!background && background.inert === true,
+        onButton,
+        homePressed,
+      };
+    })()`);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const afterGotIt = await evaluate(`!!document.querySelector("[aria-label=\\"Today's Health Tip\\"]")`);
+    assert.equal(released.modal, false, "an unrelated pointer release leaves the paused tip modeless");
+    assert.equal(released.inert, false, "an unrelated pointer release leaves Home active");
+    assert.equal(released.onButton, true, "Got it is the pointer target on the paused tip");
+    assert.equal(afterGotIt, false, "a press on Got it dismisses the paused tip");
+    assert.equal(released.homePressed, false, "a press on Got it leaves Home alone");
     await c("Input.dispatchMouseEvent", { type: "mouseReleased", x: thumb.x, y: releaseY, button: "left", buttons: 0, clickCount: 1 });
   } finally {
     if (ws && ws.readyState !== WebSocket.CLOSED) ws.close();

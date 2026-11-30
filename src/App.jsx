@@ -599,16 +599,12 @@ function releaseScrollbarHold() {
   flushDeferredReveal();
 }
 
-function armScrollbarIdle() {
+function scheduleScrollbarIdle() {
   if (scrollbarTimer) clearTimeout(scrollbarTimer);
   scrollbarTimer = 0;
   if (scrollbarPointerHeld()) return;
   if (scrollEndSupported() && (scrollbarBrowserOwned || scrollbarAwaitingScrollEnd)) return;
   if (scrollbarBrowserOwned && !scrollEndSupported()) {
-    if (scrollbarIdleNonModal) {
-      scrollbarIdleNonModal = false;
-      notifyScrollbarHoldStarted();
-    }
     scrollbarTimer = setTimeout(() => {
       scrollbarTimer = 0;
       if (scrollbarPointerHeld() || scrollEndSupported() || !scrollbarBrowserOwned) return;
@@ -618,6 +614,14 @@ function armScrollbarIdle() {
     return;
   }
   scrollbarTimer = setTimeout(releaseScrollbarHold, 120);
+}
+
+function armScrollbarIdle() {
+  if (scrollbarBrowserOwned && !scrollEndSupported() && scrollbarIdleNonModal) {
+    scrollbarIdleNonModal = false;
+    notifyScrollbarHoldStarted();
+  }
+  scheduleScrollbarIdle();
 }
 
 function scrollbarDelaysTip() {
@@ -648,11 +652,13 @@ function noteScrollbarPointerDown(event) {
 
 function noteScrollbarPointerUp(event) {
   if (event?.pointerId == null || !scrollbarPointers.has(event.pointerId)) return;
+  const releasesHold = scrollbarGutterPointers.has(event.pointerId) || !scrollbarBrowserOwned;
   scrollbarPointers.delete(event.pointerId);
   scrollbarGutterPointers.delete(event.pointerId);
   if (scrollbarPointerHeld()) return;
   if (scrollbarAwaitingScrollEnd && scrollEndSupported()) return;
-  if (scrollbarSurface) releaseScrollbarHold();
+  if (releasesHold && scrollbarSurface) releaseScrollbarHold();
+  else if (scrollbarSurface) scheduleScrollbarIdle();
 }
 
 function releaseScrollbarOnFocusLoss() {
@@ -1601,6 +1607,13 @@ function retryScriptedReveal(scroller) {
     return;
   }
   setTimeout(retry, 0);
+}
+
+function writeAppScrollTop(scroller, top) {
+  if (!(scroller instanceof HTMLElement)) return;
+  const next = Number(top) || 0;
+  if ((scroller.scrollTop || 0) !== next) rememberScrollWrite(scroller, next, scroller.scrollLeft || 0);
+  scroller.scrollTop = next;
 }
 
 function rememberScrollWrite(scroller, top, left) {
@@ -3660,8 +3673,8 @@ function revealControlNow(el) {
   }
   const box = el.getBoundingClientRect();
   const { view, edge, bottomClearance } = scrollClearance(scroller, box);
-  if (box.top < view.top + edge) scroller.scrollTop -= view.top + edge - box.top;
-  else if (box.bottom > view.bottom - bottomClearance) scroller.scrollTop += box.bottom - (view.bottom - bottomClearance);
+  if (box.top < view.top + edge) writeAppScrollTop(scroller, (scroller.scrollTop || 0) - (view.top + edge - box.top));
+  else if (box.bottom > view.bottom - bottomClearance) writeAppScrollTop(scroller, (scroller.scrollTop || 0) + (box.bottom - (view.bottom - bottomClearance)));
 }
 
 function eventElement(event) {
@@ -3985,17 +3998,18 @@ function UploadSourceSheet({ onClose, onSelect, returnFocus, restoreFocusRef }) 
    DAILY HEALTH TIP POPUP
 ----------------------------------------------------------------*/
 function DailyTipModal({ tip, onClose, returnFocus, modal = true }) {
+  const [presentedModal] = useState(modal);
   const [entered, setEntered] = useState(false);
   useEffect(() => {
     const t = setTimeout(() => setEntered(true), 20);
     return () => clearTimeout(t);
   }, []);
   return (
-    <FrameLayer label="Today's Health Tip" onClose={onClose} returnFocus={returnFocus} recheckReturn modal={modal}>
+    <FrameLayer label="Today's Health Tip" onClose={onClose} returnFocus={returnFocus} recheckReturn modal={presentedModal}>
     <div
       className="absolute inset-0 z-30 flex items-end overflow-hidden"
-      style={{ background: "rgba(6,9,20,0.6)", opacity: entered ? 1 : 0, transition: "opacity 0.4s ease", pointerEvents: modal ? "auto" : "none" }}
-      onClick={modal ? onClose : undefined}
+      style={{ background: "rgba(6,9,20,0.6)", opacity: entered ? 1 : 0, transition: "opacity 0.4s ease", pointerEvents: presentedModal ? "auto" : "none" }}
+      onClick={presentedModal ? onClose : undefined}
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -4005,6 +4019,7 @@ function DailyTipModal({ tip, onClose, returnFocus, modal = true }) {
           borderTop: `1px solid ${C.border}`,
           maxHeight: "100%",
           overflow: "hidden",
+          pointerEvents: "auto",
           transform: entered ? "translateY(0)" : "translateY(24px)",
           opacity: entered ? 1 : 0,
           transition: "transform 0.4s ease, opacity 0.4s ease",
@@ -10837,7 +10852,7 @@ export default function App() {
     setCategoryOpen(false);
     setTab(k);
     const scroller = document.querySelector("[data-app-scroll]");
-    if (scroller) scroller.scrollTop = 0;
+    if (scroller) writeAppScrollTop(scroller, 0);
     document.documentElement.scrollTop = 0;
     document.body.scrollTop = 0;
     setScrollGeneration((n) => n + 1);
@@ -10885,7 +10900,7 @@ export default function App() {
     const sameScreen = previous.join(">") === screenKey;
     if (generationChanged || (previous[0] !== screenPath[0] && previous[0] !== "welcome")) {
       pendingScrollRef.current = null;
-      scroller.scrollTop = 0;
+      writeAppScrollTop(scroller, 0);
       screenScrollRef.current.set(screenPath[screenPath.length - 1], 0);
       return;
     }
@@ -10893,7 +10908,7 @@ export default function App() {
     const wentBack = screenPath.length < previous.length && screenPath.every((id, index) => id === previous[index]);
     if (wentBack) {
       pendingScrollRef.current = null;
-      scroller.scrollTop = screenScrollRef.current.get(screenPath[screenPath.length - 1]) || 0;
+      writeAppScrollTop(scroller, screenScrollRef.current.get(screenPath[screenPath.length - 1]) || 0);
       if (restoreCategoriesFocus) {
         const opener = scroller.querySelector("[data-categories-opener]");
         if (opener instanceof HTMLElement) {
@@ -10907,7 +10922,7 @@ export default function App() {
     const remembered = pendingScrollRef.current;
     pendingScrollRef.current = null;
     screenScrollRef.current.set(previous[previous.length - 1], typeof remembered === "number" ? remembered : scroller.scrollTop);
-    scroller.scrollTop = 0;
+    writeAppScrollTop(scroller, 0);
   }, [screenKey, scrollGeneration, restoreCategoriesFocus]);
 
   return (

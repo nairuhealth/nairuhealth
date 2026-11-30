@@ -8840,6 +8840,106 @@ test("a paused browser-owned scrollbar opens the daily tip without covering Home
   assert.equal(!!reopened, true, "the daily tip opens again after the browser-owned scrollbar pauses");
   const resting = [...document.getElementById("nh-modal-root").parentElement.children].find((el) => el.id !== "nh-modal-root" && el.contains(scroller));
   assert.equal(!!resting && resting.inert === true, false, "the later pause leaves Home active");
+  const card = reopened.querySelector(".nh-modal-card");
+  assert.equal(!!card && card.style.pointerEvents === "auto", true, "the paused tip card accepts a press");
+  const gotIt = [...reopened.querySelectorAll("button")].find((button) => (button.textContent || "").includes("Got it"));
+  assert.equal(!!gotIt, true, "the paused tip has a Got it button");
+  const homeButton = [...scroller.querySelectorAll("button")].find((button) => (button.textContent || "").includes("steps"));
+  assert.equal(!!homeButton, true, "Home has a steps button");
+  let homePressed = false;
+  homeButton.addEventListener("click", () => { homePressed = true; });
+  homeButton.dispatchEvent(new dom.window.PointerEvent("pointerdown", {
+    bubbles: true, button: 0, buttons: 1, pointerId: 41, pointerType: "mouse", clientX: 24, clientY: 120,
+  }));
+  document.dispatchEvent(new dom.window.PointerEvent("pointerup", {
+    bubbles: true, button: 0, buttons: 0, pointerId: 41, pointerType: "mouse", clientX: 24, clientY: 120,
+  }));
+  assert.equal(reopened.getAttribute("aria-modal") === "true", false, "an unrelated pointer release leaves the paused tip modeless");
+  assert.equal(!!resting && resting.inert === true, false, "an unrelated pointer release leaves Home active");
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "an unrelated pointer release leaves the paused tip open");
+  scroller.dispatchEvent(new dom.window.CustomEvent("scroll", { bubbles: true, detail: "scrollbar" }));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 40));
+  });
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the scrollbar hold survives the unrelated pointer release");
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 800));
+  });
+  const heldOpen = document.querySelector("[aria-label=\"Today's Health Tip\"]");
+  assert.equal(!!heldOpen, true, "the daily tip opens again after the unrelated pointer release");
+  dom.window.dispatchEvent(new dom.window.Event("blur"));
+  const task = [...scroller.querySelectorAll("button")].find((button) => (button.textContent || "").includes("Book cardiology"));
+  assert.equal(!!task, true, "Home has a task button");
+  await act(async () => {
+    task.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  const afterBlur = document.querySelector("[aria-label=\"Today's Health Tip\"]");
+  const blurredBackground = [...document.getElementById("nh-modal-root").parentElement.children].find((el) => el.id !== "nh-modal-root" && el.contains(scroller));
+  assert.equal(!!afterBlur, true, "losing the window leaves the paused tip open");
+  assert.equal(!!afterBlur && afterBlur.getAttribute("aria-modal") === "true", false, "losing the window leaves the paused tip modeless");
+  assert.equal(!!blurredBackground && blurredBackground.inert === true, false, "losing the window leaves Home active");
+  const liveGotIt = [...afterBlur.querySelectorAll("button")].find((button) => (button.textContent || "").includes("Got it"));
+  await act(async () => {
+    liveGotIt.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "Got it dismisses the paused tip");
+  assert.equal(homePressed, false, "Got it leaves the Home button alone");
+  await act(async () => { root.unmount(); });
+  dom.window.close();
+});
+
+test("a focus reveal keeps the daily tip modal", async () => {
+  const dom = installDom();
+  delete dom.window.onscrollend;
+  const originalAdd = dom.window.document.addEventListener.bind(dom.window.document);
+  dom.window.document.addEventListener = function addEventListener(type, listener, options) {
+    if (type !== "scroll") return originalAdd(type, listener, options);
+    return originalAdd(type, function onScroll(event) {
+      const seen = event?.detail === "app" ? new Proxy(event, {
+        get(target, prop) {
+          if (prop === "isTrusted") return true;
+          const value = Reflect.get(target, prop, target);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      }) : event;
+      return listener.call(this, seen);
+    }, options);
+  };
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe() {}
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => { root.render(<App />); });
+  const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+  await act(async () => {
+    start.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const scroller = document.querySelector("[data-app-scroll]");
+  const activity = [...scroller.querySelectorAll("button")].find((button) => (button.textContent || "").includes("steps"));
+  assert.equal(!!scroller && !!activity, true, "Home has a steps button in the scroll region");
+  const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this === scroller) return { x: 0, y: 80, top: 80, left: 0, right: 390, bottom: 720, width: 390, height: 640, toJSON() { return this; } };
+    if (this === activity) return { x: 16, y: 900, top: 900, left: 16, right: 200, bottom: 940, width: 184, height: 40, toJSON() { return this; } };
+    return originalRect.call(this);
+  };
+  await act(async () => { activity.focus(); });
+  assert.equal(scroller.scrollTop > 0, true, "focusing the steps button reveals it");
+  dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
+  scroller.dispatchEvent(new dom.window.CustomEvent("scroll", { bubbles: true, detail: "app" }));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 800));
+  });
+  const dialog = document.querySelector("[aria-label=\"Today's Health Tip\"]");
+  assert.equal(!!dialog, true, "the daily tip opens after the focus reveal");
+  const background = [...document.getElementById("nh-modal-root").parentElement.children].find((el) => el.id !== "nh-modal-root" && el.contains(scroller));
+  assert.equal(!!background && background.inert === true, true, "the focus reveal leaves the daily tip modal");
+  assert.equal(dialog.getAttribute("aria-modal") === "true", true, "the focus reveal leaves the daily tip advertised as modal");
   await act(async () => { root.unmount(); });
   dom.window.close();
 });
