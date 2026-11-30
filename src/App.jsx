@@ -273,6 +273,7 @@ const nativeTouchContacts = new Set();
 let scrollTakeovers = 0;
 let nativeScrollGesture = false;
 let wheelScrollActive = false;
+let wheelCancelPending = false;
 const wheelSurfaces = new Set();
 const touchScrollers = new Set();
 let detachedParentSurface = null;
@@ -467,7 +468,9 @@ function settleNativeScroller(scroller) {
   const timer = nativeScrollTimers.get(scroller);
   if (timer) clearTimeout(timer);
   nativeScrollTimers.delete(scroller);
-  const endingWheel = wheelScrollActive && nativeScrollers.size === 1 && nativeScrollers.has(scroller);
+  const settlingWheel = wheelScrollActive && wheelSurfaces.has(scroller);
+  const endingWheel = settlingWheel && nativeScrollers.size === 1 && nativeScrollers.has(scroller);
+  if (settlingWheel && cancelledTouchContacts.size > 0) wheelCancelPending = true;
   wheelSurfaces.delete(scroller);
   touchScrollers.delete(scroller);
   nativeScrollers.delete(scroller);
@@ -485,9 +488,12 @@ function settleNativeScroller(scroller) {
   if (!gestureHoldRemains()) clearReleaseKeepsOffset();
   sealOffsetFromCancelledContacts();
   if (nativeScrollers.size === 0) stopTouchTargetWatch();
-  if (endingWheel && nativeScrollers.size === 0 && cancelledTouchContacts.size > 0) {
-    releaseCancelledContacts();
-    if (nativeTouchContacts.size > 0) armContactFallback();
+  if (nativeScrollers.size === 0 && wheelCancelPending) {
+    wheelCancelPending = false;
+    if (cancelledTouchContacts.size > 0) {
+      releaseCancelledContacts();
+      if (nativeTouchContacts.size > 0) armContactFallback();
+    }
   }
 }
 
@@ -973,6 +979,7 @@ function clearNativeScrollHold() {
   nativeScrollers.clear();
   wheelSurfaces.clear();
   touchScrollers.clear();
+  wheelCancelPending = false;
   nativeScrollTimers.forEach((timer) => clearTimeout(timer));
   nativeScrollTimers.clear();
   scrollTakeoverTimers.forEach((timer) => clearTimeout(timer));
