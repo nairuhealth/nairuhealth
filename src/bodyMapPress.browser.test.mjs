@@ -7,6 +7,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { build } from "esbuild";
+import autoprefixer from "autoprefixer";
+import postcss from "postcss";
+import tailwindcss from "tailwindcss";
 import { SYSTEM_DEFS } from "./bodyMapHit.js";
 
 const appScroll = readFileSync(new URL("./index.css", import.meta.url), "utf8").match(/\.nh-app-scroll \{[^}]+\}/)[0];
@@ -101,6 +104,80 @@ const PAGE = `<!doctype html>
   <script src="/harness.js"></script>
 </body>
 </html>`;
+
+function appBrowserPage() {
+  return `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>nairuHealth</title>
+    <link rel="stylesheet" href="/index.css" />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script src="/harness.js"></script>
+  </body>
+</html>`;
+}
+
+let compiledStylesheet = null;
+
+async function productionStylesheet() {
+  if (compiledStylesheet) return compiledStylesheet;
+  const source = readFileSync(new URL("./index.css", import.meta.url), "utf8");
+  const result = await postcss([
+    tailwindcss({ config: join(process.cwd(), "tailwind.config.js") }),
+    autoprefixer(),
+  ]).process(source, { from: join(process.cwd(), "src/index.css") });
+  compiledStylesheet = result.css;
+  return compiledStylesheet;
+}
+
+function serveApp(request, response, script, css) {
+  if (request.url === "/harness.js") {
+    response.writeHead(200, { "content-type": "text/javascript" });
+    response.end(script);
+    return;
+  }
+  if (request.url === "/index.css") {
+    response.writeHead(200, { "content-type": "text/css" });
+    response.end(css);
+    return;
+  }
+  response.writeHead(200, { "content-type": "text/html" });
+  response.end(appBrowserPage());
+}
+
+function applyAppViewport(session, width, height) {
+  return session("Emulation.setDeviceMetricsOverride", {
+    width,
+    height,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+}
+
+test("App browser cases use the production shell and App modal root", async () => {
+  const page = appBrowserPage();
+  assert.equal(page.includes('href="/index.css"'), true);
+  assert.equal(page.includes('id="nh-modal-root"'), false);
+  assert.equal(/position:\s*fixed/.test(page), false);
+  const sheet = await productionStylesheet();
+  assert.equal(sheet.includes(".nh-shell"), true);
+  assert.equal(sheet.includes(".nh-wide-shell"), true);
+  assert.equal(sheet.includes(".nh-app-scroll"), true);
+  assert.equal(sheet.includes(".nh-modal-card"), true);
+  const source = readFileSync(new URL("./bodyMapPress.browser.test.mjs", import.meta.url), "utf8");
+  const parts = source.split("import App from").slice(1);
+  assert.equal(parts.length >= 4, true);
+  for (const part of parts) {
+    const body = part.split("\ntest(")[0];
+    assert.equal(body.includes("serveApp("), true);
+    assert.equal(body.includes("applyAppViewport("), true);
+    assert.equal(/style\.height\s*=[^=]/.test(body), false);
+  }
+});
 
 function listen(server) {
   return new Promise((resolve) => {
@@ -990,14 +1067,9 @@ try {
       define: { "process.env.NODE_ENV": '"development"' },
     });
     const script = readFileSync(outfile);
+    const css = await productionStylesheet();
     server = createServer((request, response) => {
-      if (request.url === "/harness.js") {
-        response.writeHead(200, { "content-type": "text/javascript" });
-        response.end(script);
-        return;
-      }
-      response.writeHead(200, { "content-type": "text/html" });
-      response.end(PAGE);
+      serveApp(request, response, script, css);
     });
     const port = await listen(server);
     const profile = join(dir, "chrome");
@@ -1077,6 +1149,7 @@ try {
       if (result.exceptionDetails) throw new Error(JSON.stringify(result.exceptionDetails));
       return result.result.value;
     };
+    await applyAppViewport(c, 390, 780);
     await c("Page.navigate", { url: `http://127.0.0.1:${port}/` });
     const started = await waitFor(async () => evaluate(`(() => {
       if (document.body && document.body.dataset.bootError) return { bootError: document.body.dataset.bootError };
@@ -1089,8 +1162,6 @@ try {
     const thumb = await waitFor(async () => evaluate(`(() => {
       const scroller = document.querySelector("[data-app-scroll]");
       if (!scroller) return null;
-      scroller.style.height = "640px";
-      scroller.style.overflowY = "scroll";
       const box = scroller.getBoundingClientRect();
       const gutter = scroller.offsetWidth - scroller.clientWidth;
       if (gutter < 8 || scroller.clientHeight < 200 || scroller.scrollHeight <= scroller.clientHeight + 40) return null;
@@ -1156,6 +1227,27 @@ try {
     await c("Input.dispatchMouseEvent", { type: "mouseReleased", x: thumb.x, y: releaseY, button: "left", buttons: 0, clickCount: 1 });
     const opened = await waitFor(async () => evaluate(`document.querySelector("[aria-label=\\"Today's Health Tip\\"]") ? "open" : null`), "daily tip after the thumb is released");
     assert.equal(opened, "open");
+    const shell = await evaluate(`(() => {
+      const roots = [...document.querySelectorAll("#nh-modal-root")];
+      const scroller = document.querySelector("[data-app-scroll]");
+      const dialog = document.querySelector("[aria-label=\\"Today's Health Tip\\"]");
+      const frame = document.querySelector(".nh-shell, .nh-wide-shell");
+      const root = roots[0];
+      const box = scroller.getBoundingClientRect();
+      const dialogBox = dialog.getBoundingClientRect();
+      return {
+        oneRoot: roots.length === 1,
+        owned: !!frame && frame.contains(root),
+        positioned: getComputedStyle(root).position === "absolute",
+        measured: scroller.style.height === "auto" && box.height > 120 && box.bottom <= window.innerHeight + 1,
+        dialogInView: dialogBox.height > 40 && dialogBox.top >= 0 && dialogBox.bottom <= window.innerHeight + 1,
+      };
+    })()`);
+    assert.equal(shell.oneRoot, true, "App keeps a single modal root");
+    assert.equal(shell.owned, true, "the modal root stays in the App shell");
+    assert.equal(shell.positioned, true, "the modal root keeps the App position");
+    assert.equal(shell.measured, true, "the scrollport follows the driver viewport");
+    assert.equal(shell.dialogInView, true, "the daily tip stays inside the driver viewport");
     const covered = await evaluate(`(() => {
       const scroller = document.querySelector("[data-app-scroll]");
       const root = document.getElementById("nh-modal-root");
@@ -1232,14 +1324,9 @@ try {
       define: { "process.env.NODE_ENV": '"development"' },
     });
     const script = readFileSync(outfile);
+    const css = await productionStylesheet();
     server = createServer((request, response) => {
-      if (request.url === "/harness.js") {
-        response.writeHead(200, { "content-type": "text/javascript" });
-        response.end(script);
-        return;
-      }
-      response.writeHead(200, { "content-type": "text/html" });
-      response.end(PAGE);
+      serveApp(request, response, script, css);
     });
     const port = await listen(server);
     const profile = join(dir, "chrome");
@@ -1319,6 +1406,7 @@ try {
       if (result.exceptionDetails) throw new Error(JSON.stringify(result.exceptionDetails));
       return result.result.value;
     };
+    await applyAppViewport(c, 390, 780);
     await c("Page.navigate", { url: `http://127.0.0.1:${port}/` });
     const started = await waitFor(async () => evaluate(`(() => {
       if (document.body && document.body.dataset.bootError) return { bootError: document.body.dataset.bootError };
@@ -1331,18 +1419,6 @@ try {
     const thumb = await waitFor(async () => evaluate(`(() => {
       const scroller = document.querySelector("[data-app-scroll]");
       if (!scroller) return null;
-      const frame = scroller.parentElement;
-      const phone = frame && frame.parentElement && frame.parentElement.parentElement;
-      if (phone) {
-        phone.style.width = "390px";
-        phone.style.height = "780px";
-      }
-      if (frame) {
-        frame.style.flex = "1 1 auto";
-        frame.style.height = "700px";
-      }
-      scroller.style.height = "760px";
-      scroller.style.overflowY = "scroll";
       const box = scroller.getBoundingClientRect();
       const gutter = scroller.offsetWidth - scroller.clientWidth;
       if (gutter < 8 || scroller.clientHeight < 200 || scroller.scrollHeight <= scroller.clientHeight + 40) return null;
@@ -1509,23 +1585,11 @@ try {
         y,
       };
     })()`;
-    const placeVoice = (docked) => evaluate(`(() => {
-      const scroller = document.querySelector("[data-app-scroll]");
-      const frame = scroller.parentElement;
-      const phone = frame.parentElement && frame.parentElement.parentElement;
-      if (!frame.dataset.voiceFrame) frame.dataset.voiceFrame = frame.style.cssText;
-      if (!scroller.dataset.voiceHeight) scroller.dataset.voiceHeight = scroller.style.height;
-      if (phone && !phone.dataset.voicePhone) phone.dataset.voicePhone = phone.style.cssText;
-      if (phone) {
-        phone.style.width = "390px";
-        phone.style.height = "720px";
-      }
-      frame.style.flex = ${docked} ? "0 0 100px" : "1 1 auto";
-      frame.style.height = ${docked} ? "100px" : "520px";
-      scroller.style.height = "auto";
-      window.dispatchEvent(new Event("resize"));
+    const placeVoice = async (docked) => {
+      await applyAppViewport(c, 390, docked ? 200 : 780);
+      await evaluate(`window.dispatchEvent(new Event("resize"))`);
       return "placed";
-    })()`);
+    };
     const checkVoice = async (docked, label) => {
       await placeVoice(docked);
       const probe = await waitFor(async () => evaluate(`(() => {
@@ -1555,14 +1619,8 @@ try {
     };
     await checkVoice(false, "a tall scrollport");
     await checkVoice(true, "a short scrollport");
-    await evaluate(`(() => {
-      const scroller = document.querySelector("[data-app-scroll]");
-      const frame = scroller.parentElement;
-      const phone = frame.parentElement && frame.parentElement.parentElement;
-      frame.style.cssText = frame.dataset.voiceFrame || "";
-      scroller.style.height = scroller.dataset.voiceHeight || "";
-      if (phone) phone.style.cssText = phone.dataset.voicePhone || "";
-    })()`);
+    await applyAppViewport(c, 390, 780);
+    await evaluate(`window.dispatchEvent(new Event("resize"))`);
     const restored = await waitFor(async () => evaluate(`document.querySelector("[aria-label=\\"Today's Health Tip\\"]") ? "open" : null`), "the taller frame brings the modeless tip back");
     assert.equal(restored, "open");
     const released = await waitFor(async () => evaluate(`(() => {
@@ -1645,14 +1703,9 @@ try {
       define: { "process.env.NODE_ENV": '"development"' },
     });
     const script = readFileSync(outfile);
+    const css = await productionStylesheet();
     server = createServer((request, response) => {
-      if (request.url === "/harness.js") {
-        response.writeHead(200, { "content-type": "text/javascript" });
-        response.end(script);
-        return;
-      }
-      response.writeHead(200, { "content-type": "text/html" });
-      response.end(PAGE);
+      serveApp(request, response, script, css);
     });
     const port = await listen(server);
     const profile = join(dir, "chrome");
@@ -1732,6 +1785,7 @@ try {
       if (result.exceptionDetails) throw new Error(JSON.stringify(result.exceptionDetails));
       return result.result.value;
     };
+    await applyAppViewport(c, 390, 780);
     await c("Page.navigate", { url: `http://127.0.0.1:${port}/` });
     const started = await waitFor(async () => evaluate(`(() => {
       if (document.body && document.body.dataset.bootError) return { bootError: document.body.dataset.bootError };
@@ -1744,8 +1798,6 @@ try {
     await waitFor(async () => evaluate(`(() => {
       const scroller = document.querySelector("[data-app-scroll]");
       if (!scroller) return null;
-      scroller.style.height = "640px";
-      scroller.style.overflowY = "scroll";
       if (scroller.clientHeight < 200 || scroller.scrollHeight <= scroller.clientHeight + 40) return null;
       return "ready";
     })()`), "Home scrollport");
@@ -1862,14 +1914,9 @@ try {
       define: { "process.env.NODE_ENV": '"development"' },
     });
     const script = readFileSync(outfile);
+    const css = await productionStylesheet();
     server = createServer((request, response) => {
-      if (request.url === "/harness.js") {
-        response.writeHead(200, { "content-type": "text/javascript" });
-        response.end(script);
-        return;
-      }
-      response.writeHead(200, { "content-type": "text/html" });
-      response.end(PAGE);
+      serveApp(request, response, script, css);
     });
     const port = await listen(server);
     const profile = join(dir, "chrome");
@@ -1949,6 +1996,7 @@ try {
       if (result.exceptionDetails) throw new Error(JSON.stringify(result.exceptionDetails));
       return result.result.value;
     };
+    await applyAppViewport(c, 390, 780);
     await c("Page.navigate", { url: `http://127.0.0.1:${port}/` });
     const started = await waitFor(async () => evaluate(`(() => {
       if (document.body && document.body.dataset.bootError) return { bootError: document.body.dataset.bootError };
