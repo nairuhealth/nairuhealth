@@ -807,6 +807,14 @@ function clearPenCompat() {
   consumePenReleaseCompat();
 }
 
+function penContactOpen() {
+  if (scrollbarPenPressCompat || scrollbarPenReleaseCompat) return true;
+  for (const id of scrollbarPointers) {
+    if (!scrollbarMousePointerIds.has(id)) return true;
+  }
+  return false;
+}
+
 function forgetScrollbarPointer(id) {
   scrollbarPointers.delete(id);
   scrollbarGutterPointers.delete(id);
@@ -862,10 +870,12 @@ function noteScrollbarMouseButtons(event) {
   if (!event || event.pointerType === "touch" || event.pointerType === "pen" || scrollbarPenPressCompat || scrollbarPenReleaseCompat) return;
   if (typeof event.buttons !== "number") return;
   const held = (event.buttons & 1) === 1;
-  if (!held && (scrollbarMouseHeld || scrollbarMouseDown)) {
+  const mousePointerHeld = scrollbarMousePointerIds.size > 0;
+  if (!held && (scrollbarMouseHeld || scrollbarMouseDown || mousePointerHeld)) {
     releaseMouseScrollbar(event);
     return;
   }
+  if (held && penContactOpen() && !scrollbarMouseHeld && !scrollbarMouseDown && !mousePointerHeld) return;
   scrollbarMouseHeld = held;
 }
 
@@ -936,10 +946,18 @@ function noteScrollbarPointerUp(event) {
   }
   if (event.pointerId == null || !scrollbarPointers.has(event.pointerId)) return;
   const gutterPointer = scrollbarGutterPointers.has(event.pointerId);
+  const confirmedSurface = scrollbarConfirmed && scrollbarSurface instanceof HTMLElement;
   forgetScrollbarPointer(event.pointerId);
   if (scrollbarPointerHeld()) return;
   if (scrollbarAwaitingScrollEnd && scrollEndSupported() && !scrollbarScrollSettled) return;
   if (!(scrollbarSurface instanceof HTMLElement)) return;
+  if ((scrollbarBrowserOwned || confirmedSurface) && !scrollEndSupported()) {
+    scrollbarBrowserOwned = true;
+    if (scrollbarMouseDown) return;
+    if (scrollbarSurface instanceof HTMLElement || scrollbarTimer) settleBrowserOwnedScrollbar();
+    else scrollbarBrowserOwned = false;
+    return;
+  }
   if (scrollbarBrowserOwned && !gutterPointer) {
     scheduleScrollbarIdle();
     return;
