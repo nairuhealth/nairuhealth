@@ -11658,9 +11658,10 @@ export default function App() {
   const [showHighAlerts, setShowHighAlerts] = useState(false);
   const [showDailyTip, setShowDailyTip] = useState(false);
   const [tipPresentedModal, setTipPresentedModal] = useState(null);
-  if (!showDailyTip && tipPresentedModal != null) setTipPresentedModal(null);
-  else if (showDailyTip && tipPresentedModal == null) setTipPresentedModal(!scrollbarTipStaysNonModal());
   const [dailyTipSeen, setDailyTipSeen] = useState(false);
+  if (dailyTipSeen) {
+    if (tipPresentedModal != null) setTipPresentedModal(null);
+  } else if (showDailyTip && tipPresentedModal == null) setTipPresentedModal(!scrollbarTipStaysNonModal());
   const [alertsSeen, setAlertsSeen] = useState(false);
   const [sheetCount, setSheetCount] = useState(0);
   const [tipDue, setTipDue] = useState(false);
@@ -11684,6 +11685,7 @@ export default function App() {
 
   useEffect(() => {
     const closeTipForScrollbar = () => {
+      if (!(scrollbarSurface instanceof HTMLElement) || scrollbarSurface.getAttribute("aria-label") !== "Home") return;
       if (document.querySelector("[aria-label=\"Today's Health Tip\"]")) scrollbarSkipsFocusRestore = true;
       setShowDailyTip(false);
     };
