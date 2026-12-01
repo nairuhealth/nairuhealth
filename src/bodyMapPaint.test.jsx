@@ -11178,6 +11178,70 @@ test("a buttonless move from another mouse pointer leaves a tracked gutter press
   }
 });
 
+test("a compatibility mouse move after a different mouse pointer leaves a tracked gutter press holding the daily tip closed", async () => {
+  const dom = installDom();
+  delete dom.window.onscrollend;
+  listenForTrustedScrollbarScroll(dom);
+  const { root, scroller } = await openHomeForScrollbarTip(dom);
+  const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
+  const compatMouse = (type, init) => {
+    const event = new dom.window.MouseEvent(type, { bubbles: true, ...init });
+    Object.defineProperty(event, "sourceCapabilities", { configurable: true, value: { firesTouchEvents: false } });
+    return event;
+  };
+  try {
+    Object.defineProperty(scroller, "offsetWidth", { configurable: true, get: () => 400 });
+    Object.defineProperty(scroller, "clientWidth", { configurable: true, get: () => 384 });
+    dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+      if (this === scroller) return { x: 0, y: 80, top: 80, left: 0, right: 400, bottom: 400, width: 400, height: 320, toJSON() { return this; } };
+      return originalRect.call(this);
+    };
+    scroller.scrollTop = 160;
+    await act(async () => {
+      scroller.dispatchEvent(new dom.window.PointerEvent("pointerdown", {
+        bubbles: true, pointerId: 17, pointerType: "mouse", button: 0, buttons: 1, clientX: 392, clientY: 200,
+      }));
+      scroller.dispatchEvent(new dom.window.MouseEvent("mousedown", {
+        bubbles: true, button: 0, buttons: 1, clientX: 392, clientY: 200,
+      }));
+      scroller.dispatchEvent(new dom.window.CustomEvent("scroll", { bubbles: true, detail: "scrollbar" }));
+      await new Promise((resolve) => setTimeout(resolve, 700));
+    });
+    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "a held mouse gutter press keeps the daily tip closed");
+    const compatMove = compatMouse("mousemove", { button: 0, buttons: 0, clientX: 40, clientY: 200 });
+    assert.equal(compatMove.sourceCapabilities.firesTouchEvents === false, true, "the compatibility mouse move reports firesTouchEvents false");
+    assert.equal(compatMove.pointerId == null, true, "the compatibility mouse move has no pointer id");
+    await act(async () => {
+      document.dispatchEvent(new dom.window.PointerEvent("pointermove", {
+        bubbles: true, pointerId: 29, pointerType: "mouse", button: 0, buttons: 0, clientX: 40, clientY: 200,
+      }));
+      document.dispatchEvent(compatMove);
+      document.dispatchEvent(compatMouse("mouseup", { button: 0, buttons: 0, clientX: 40, clientY: 200 }));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "a compatibility mouse move after a different mouse pointer leaves the tracked gutter press holding the daily tip closed");
+    assert.equal(scroller.scrollTop === 160, true, "a compatibility mouse move after a different mouse pointer keeps the scroll offset");
+    await act(async () => {
+      scroller.dispatchEvent(new dom.window.PointerEvent("pointerup", {
+        bubbles: true, pointerId: 17, pointerType: "mouse", button: 0, buttons: 0, clientX: 392, clientY: 200,
+      }));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    const dialog = document.querySelector("[aria-label=\"Today's Health Tip\"]");
+    const frame = document.getElementById("nh-modal-root")?.parentElement;
+    const background = frame ? [...frame.children].find((el) => el.id !== "nh-modal-root" && el.contains(scroller)) : null;
+    assert.equal(!!dialog, true, "the tracked mouse pointer release opens the daily tip after the compatibility mouse move");
+    assert.equal(dialog.getAttribute("aria-modal") === "false", true, "the tracked mouse pointer release opens a modeless daily tip after the compatibility mouse move");
+    assert.equal(!!background, true, "Home remains behind the daily tip");
+    assert.equal(background.inert === true, false, "the tracked mouse pointer release leaves Home active after the compatibility mouse move");
+    assert.equal(scroller.scrollTop === 160, true, "the tracked mouse pointer release keeps the scroll offset after the compatibility mouse move");
+  } finally {
+    dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
+    await act(async () => { root.unmount(); });
+    dom.release();
+  }
+});
+
 test("a strict render keeps an unclassified scroll on a modeless daily tip", async () => {
   const dom = installDom();
   const originalAdd = dom.window.document.addEventListener.bind(dom.window.document);
