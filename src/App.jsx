@@ -11510,8 +11510,11 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       }
       syncVoiceOrigins();
       if (onVoice) voicePointersRef.current.add(key);
+      beginHeldPress(key);
+    };
+    const beginHeldPress = (key) => {
       const starting = !pointerHeld.current;
-      scrollerPresses.add(pressKeyOf(event));
+      scrollerPresses.add(key);
       pointerHeld.current = true;
       scrollSettling.current = false;
       holdQueuedDock();
@@ -11533,9 +11536,22 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       clearReleaseKeepsOffset();
       releasePressScroll = subscribeScrollerScroll(scroller, notePressScroll);
     };
+    const retireCancelledPrimary = (key) => {
+      voicePointersRef.current.delete(key);
+      voicePrimarySettledRef.current.delete(key);
+      voiceOriginRef.current.delete(key);
+      voiceRejectedRef.current.delete(key);
+      voiceEvictedHeldRef.current.delete(key);
+      syncVoiceOrigins();
+      syncVoiceEvicted();
+      releaseVoiceEpoch(key);
+    };
     const notePrimaryVoiceRelease = (event, key) => {
       if (!voicePointersRef.current.has(key)) return;
-      if (voiceRejectedRef.current.has(key) || voiceEvictedHeldRef.current.has(key)) return;
+      if (voiceRejectedRef.current.has(key) || voiceEvictedHeldRef.current.has(key)) {
+        retireCancelledPrimary(key);
+        return;
+      }
       if (voiceOriginRef.current.get(key)?.onVoice !== true) return;
       const target = eventElement(event);
       const closestVoice = target && typeof target.closest === "function"
@@ -11579,7 +11595,10 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       if (key == null) return;
       voicePrimarySettledRef.current.delete(key);
       dropVoiceSuccess(key);
-      if (voicePointersRef.current.has(key) && voiceOriginRef.current.get(key)?.onVoice === true) return;
+      if (voicePointersRef.current.has(key) && voiceOriginRef.current.get(key)?.onVoice === true) {
+        beginHeldPress(key);
+        return;
+      }
       voiceRejectedRef.current.delete(key);
       voiceEvictedHeldRef.current.delete(key);
       syncVoiceEvicted();
@@ -11590,6 +11609,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       voiceOriginRef.current.set(key, { onVoice: true, epoch: voicePressEpochRef.current.get(key) ?? 0 });
       voicePointersRef.current.add(key);
       syncVoiceOrigins();
+      beginHeldPress(key);
     };
     const onPointerEnd = (event) => {
       const key = pressKeyOf(event);

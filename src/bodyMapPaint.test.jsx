@@ -5736,6 +5736,60 @@ test("a secondary press on the status bar lets the primary Voice press open the 
   dom.release();
 });
 
+test("a cancelled Voice drag accepts the next primary press while the secondary button stays down", async () => {
+  const dom = installDom();
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="home" onVoice={() => opened.push("voice")}>
+        <button type="button">Home</button>
+      </ScrollAndVoice>,
+    );
+  });
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  const point = { clientX: 20, clientY: 20 };
+  const away = { clientX: 4, clientY: 4 };
+  document.elementFromPoint = () => voice;
+  await act(async () => {
+    voice.dispatchEvent(new dom.window.PointerEvent("pointerdown", {
+      bubbles: true, pointerId: 8, pointerType: "mouse", button: 2, buttons: 2, ...point,
+    }));
+    voice.dispatchEvent(new dom.window.MouseEvent("mousedown", {
+      bubbles: true, button: 0, buttons: 3, ...point,
+    }));
+  });
+  document.elementFromPoint = () => document.body;
+  await act(async () => {
+    voice.dispatchEvent(new dom.window.PointerEvent("pointermove", {
+      bubbles: true, pointerId: 8, pointerType: "mouse", button: 0, buttons: 3, ...away,
+    }));
+    voice.dispatchEvent(new dom.window.MouseEvent("mouseup", {
+      bubbles: true, button: 0, buttons: 2, ...away,
+    }));
+    voice.dispatchEvent(new dom.window.PointerEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, pointerId: 8, pointerType: "mouse", button: 0, buttons: 2, ...away,
+    }));
+  });
+  assert.equal(opened.length === 0, true, "the cancelled Voice drag leaves the assistant closed");
+  document.elementFromPoint = () => voice;
+  await act(async () => {
+    voice.dispatchEvent(new dom.window.MouseEvent("mousedown", {
+      bubbles: true, button: 0, buttons: 3, ...point,
+    }));
+    voice.dispatchEvent(new dom.window.MouseEvent("mouseup", {
+      bubbles: true, button: 0, buttons: 2, ...point,
+    }));
+    voice.dispatchEvent(new dom.window.PointerEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, pointerId: 8, pointerType: "mouse", button: 0, buttons: 2, ...point,
+    }));
+  });
+  assert.equal(opened.length === 1, true, "the next primary Voice press opens the assistant while the secondary button stays down");
+  assert.equal(opened[0] === "voice", true, "the next primary Voice press opens the assistant");
+  await act(async () => { root.unmount(); });
+  dom.release();
+});
+
 test("a second primary Voice press opens the assistant after the secondary button comes up", async () => {
   const dom = installDom();
   const opened = [];
@@ -24143,6 +24197,62 @@ test("a daily tip waits while a Voice release awaits its click", async () => {
   });
   assert.ok(document.querySelector("[role='dialog'][aria-label='Voice assistant']"), "the delayed Voice click opens the assistant");
   assert.equal(document.querySelector("[aria-label=\"Today's Health Tip\"]"), null, "the tip stays closed after the Voice click");
+  await act(async () => { root.unmount(); });
+  dom.release();
+});
+
+test("a Voice chord that starts on the status bar holds the daily tip until that gesture ends", async () => {
+  const dom = installDom();
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) {
+      const box = target.getBoundingClientRect();
+      this.callback([{ target, contentRect: box }]);
+    }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => { root.render(<App />); });
+  const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+  await act(async () => {
+    start.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const status = [...document.querySelectorAll("span")].find((node) => node.textContent === "9:41");
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  document.elementFromPoint = () => voice;
+  const point = { clientX: 270, clientY: 360 };
+  await act(async () => {
+    status.dispatchEvent(new dom.window.PointerEvent("pointerdown", {
+      bubbles: true, pointerId: 12, pointerType: "mouse", button: 2, buttons: 2, clientX: 8, clientY: 8,
+    }));
+    voice.dispatchEvent(new dom.window.MouseEvent("mousedown", {
+      bubbles: true, button: 0, buttons: 3, ...point,
+    }));
+    await new Promise((resolve) => setTimeout(resolve, 700));
+  });
+  assert.equal(document.querySelector("[aria-label=\"Today's Health Tip\"]"), null, "the daily tip stays closed while the primary Voice button is held");
+  await act(async () => {
+    voice.dispatchEvent(new dom.window.MouseEvent("mouseup", {
+      bubbles: true, button: 0, buttons: 2, ...point,
+    }));
+    voice.dispatchEvent(new dom.window.PointerEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, pointerId: 12, pointerType: "mouse", button: 0, buttons: 2, ...point,
+    }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.ok(document.querySelector("[role='dialog'][aria-label='Voice assistant']"), "the primary Voice press opens the assistant");
+  assert.equal(document.querySelector("[aria-label=\"Today's Health Tip\"]"), null, "the daily tip stays closed while the assistant is open");
+  await act(async () => {
+    status.dispatchEvent(new dom.window.PointerEvent("pointerup", {
+      bubbles: true, pointerId: 12, pointerType: "mouse", button: 2, buttons: 0, clientX: 8, clientY: 8,
+    }));
+    const cancel = [...document.querySelectorAll("button")].find((button) => (button.textContent || "").trim() === "Cancel");
+    cancel.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.ok(document.querySelector("[aria-label=\"Today's Health Tip\"]"), "the daily tip opens once the Voice chord ends");
   await act(async () => { root.unmount(); });
   dom.release();
 });
