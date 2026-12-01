@@ -882,6 +882,17 @@ function ambiguousLegacyMouse(event) {
   return event.sourceCapabilities == null;
 }
 
+function identifiedMousePointerReleased(event) {
+  if (!event || event.pointerType !== "mouse") return false;
+  if (typeof event.pointerId !== "number" || !scrollbarMousePointerIds.has(event.pointerId)) return false;
+  if (typeof event.buttons === "number" && (event.buttons & 1) === 1) return false;
+  return true;
+}
+
+function metadataFreeMouse(event) {
+  return !!event && event.pointerType == null && event.pointerId == null && event.sourceCapabilities == null;
+}
+
 function noteScrollbarMouseDown(event) {
   if (touchCompatMouse(event) || ambiguousLegacyMouse(event)) return;
   if (event?.pointerType === "pen" || scrollbarPenPressCompat) {
@@ -928,7 +939,7 @@ function trackedMousePointerReleased(event) {
 
 function noteScrollbarMouseButtons(event) {
   if (event?.pointerType === "touch") noteRecentTouch();
-  if (!event || event.pointerType === "touch" || touchCompatMouse(event) || ambiguousLegacyMouse(event)) return;
+  if (!event || event.pointerType === "touch" || touchCompatMouse(event)) return;
   if (event.pointerType === "pen") {
     expectPenCompat("move");
     return;
@@ -936,7 +947,13 @@ function noteScrollbarMouseButtons(event) {
   if (scrollbarPenPressCompat || scrollbarPenReleaseCompat || scrollbarPenMoveCompat) return;
   if (typeof event.buttons !== "number") return;
   const held = (event.buttons & 1) === 1;
+  if (!held && identifiedMousePointerReleased(event)) {
+    releaseMouseScrollbar(event);
+    return;
+  }
+  if (ambiguousLegacyMouse(event)) return;
   const mousePointerHeld = scrollbarMousePointerIds.size > 0;
+  if (!held && mousePointerHeld && metadataFreeMouse(event)) return;
   if (!held && (scrollbarMouseHeld || scrollbarMouseDown || mousePointerHeld)) {
     releaseMouseScrollbar(event);
     return;
