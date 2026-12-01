@@ -11529,8 +11529,35 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       clearReleaseKeepsOffset();
       releasePressScroll = subscribeScrollerScroll(scroller, notePressScroll);
     };
+    const notePrimaryVoiceRelease = (event, key) => {
+      if (!voicePointersRef.current.has(key)) return;
+      if (voiceRejectedRef.current.has(key) || voiceEvictedHeldRef.current.has(key)) return;
+      if (voiceOriginRef.current.get(key)?.onVoice !== true) return;
+      const target = eventElement(event);
+      const closestVoice = target && typeof target.closest === "function"
+        ? target.closest('button[aria-label="Voice assistant"]')
+        : null;
+      const button = closestVoice && footerRef.current?.contains(closestVoice) ? closestVoice : voiceButton();
+      if (!releaseLandsOnVoice(button, event)) return;
+      const release = {
+        key,
+        cancelled: false,
+        epoch: voicePressEpochRef.current.get(key),
+        activation: voiceActivationRef.current,
+        offButton: false,
+        x: event.clientX,
+        y: event.clientY,
+        order: voiceGestureOrderRef.current += 1,
+      };
+      latestVoiceReleaseRef.current = release;
+      rememberVoiceSuccess(key, release);
+    };
     const onPointerEnd = (event) => {
       const key = pressKeyOf(event);
+      if (mouseButtonsRemain(event) && event.pointerType !== "pen" && event.pointerType !== "touch") {
+        if (event.button == null || event.button === 0) notePrimaryVoiceRelease(event, key);
+        return;
+      }
       const trackedVoice = voicePointersRef.current.delete(key);
       settleVoicePointer(event, key, trackedVoice);
       if (!scrollerPresses.has(key)) return;
@@ -11801,8 +11828,17 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       const points = samples && samples.length ? [...samples, event] : [event];
       if (points.some((sample) => !releaseLandsOnVoice(button, sample))) rejectVoicePointer(key);
     };
+    const onPrimaryMouseUp = (event) => {
+      if (!event || event.pointerType === "pen" || event.pointerType === "touch" || touchCompatMouse(event) || scrollbarPenReleaseCompat) return;
+      if (event.button != null && event.button !== 0) return;
+      if (!mouseButtonsRemain(event)) return;
+      const key = typeof event.pointerId === "number" ? event.pointerId : (voicePointersRef.current.size === 1 ? [...voicePointersRef.current][0] : null);
+      if (key == null) return;
+      notePrimaryVoiceRelease(event, key);
+    };
     window.addEventListener("pointerup", onPointerEnd);
     window.addEventListener("pointercancel", onPointerEnd);
+    window.addEventListener("mouseup", onPrimaryMouseUp, true);
     window.addEventListener("pointermove", onVoicePointerMove, true);
     return () => {
       layoutCurrent = false;
@@ -11836,6 +11872,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       scroller.removeEventListener("pointercancel", onPointerEnd);
       window.removeEventListener("pointerup", onPointerEnd);
       window.removeEventListener("pointercancel", onPointerEnd);
+      window.removeEventListener("mouseup", onPrimaryMouseUp, true);
       window.removeEventListener("pointermove", onVoicePointerMove, true);
       releaseNativeLayoutRetry();
     };
@@ -12078,17 +12115,24 @@ export default function App() {
     return undefined;
   }, [tipDue, showDailyTip, dailyTipSeen, homeVisible, voiceOpen, userDialogs, sheetCount]);
 
+  const [tipHeldAside, setTipHeldAside] = useState(false);
+  useLayoutEffect(() => subscribeTipDefer((deferred) => {
+    setTipHeldAside((prev) => (prev === deferred ? prev : deferred));
+  }), []);
+
   useEffect(() => {
-    if (!dailyTipSeen || alertsSeen || showDailyTip || showHighAlerts || alertsDue || blockTimedSheets || sheetCount > 0 || PENDING_ACTIONS.high.length === 0) return;
+    const deferredTip = showDailyTip && tipDeferred;
+    const visibleTip = showDailyTip && !deferredTip;
+    if ((!dailyTipSeen && !deferredTip) || alertsSeen || visibleTip || showHighAlerts || alertsDue || blockTimedSheets || sheetCount > 0 || PENDING_ACTIONS.high.length === 0) return;
     const t = setTimeout(() => setAlertsDue(true), 400);
     return () => clearTimeout(t);
-  }, [dailyTipSeen, alertsSeen, showDailyTip, showHighAlerts, alertsDue, blockTimedSheets, sheetCount]);
+  }, [dailyTipSeen, alertsSeen, showDailyTip, showHighAlerts, alertsDue, blockTimedSheets, sheetCount, tipHeldAside]);
 
   useLayoutEffect(() => {
     const tryOpen = () => {
       const gate = sheetGateRef.current;
       if (timedSheetHeld()) return;
-      if (!gate.alertsDue || gate.showHighAlerts || gate.alertsSeen || gate.showDailyTip || !gate.homeVisible || gate.voiceOpen || userDialogRef.current > 0 || openSheetCount > 0 || PENDING_ACTIONS.high.length === 0) return;
+      if (!gate.alertsDue || gate.showHighAlerts || gate.alertsSeen || (gate.showDailyTip && !tipDeferred) || !gate.homeVisible || gate.voiceOpen || userDialogRef.current > 0 || openSheetCount > 0 || PENDING_ACTIONS.high.length === 0) return;
       const carried = claimPendingSheetReturn();
       const opener = sheetReturnControl(carried || focusedControl());
       alertsReturnRef.current = opener;
@@ -12098,7 +12142,7 @@ export default function App() {
     if (timedSheetHeld()) return subscribeTimedSheetRetry(tryOpen);
     tryOpen();
     return undefined;
-  }, [alertsDue, showHighAlerts, alertsSeen, showDailyTip, homeVisible, voiceOpen, userDialogs, sheetCount]);
+  }, [alertsDue, showHighAlerts, alertsSeen, showDailyTip, homeVisible, voiceOpen, userDialogs, sheetCount, tipHeldAside]);
 
   const goMember = (m) => {
     setActivityOpen(false);

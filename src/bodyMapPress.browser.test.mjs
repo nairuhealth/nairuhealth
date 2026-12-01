@@ -976,6 +976,26 @@ test("a real pointer press across the map breakpoint opens the system detail", {
     await c("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
     const afterCornerTap = await waitFor(async () => evaluate("window.__voiceOpens === 1 ? 1 : null"), "voice tap after the corner");
     assert.equal(afterCornerTap, 1, "a touch that stays on Voice opens the assistant after the corner release");
+    await evaluate("document.querySelector(\"[role='dialog']\")?.querySelector(\"button\")?.click(); window.__voiceOpens = 0");
+    await t.test("a primary Voice release while the second button stays down opens the assistant", async () => {
+      const chord = await evaluate(`(() => {
+        const button = document.querySelector('button[aria-label="Voice assistant"]');
+        const box = button.getBoundingClientRect();
+        const point = { clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 };
+        button.dispatchEvent(new PointerEvent("pointerdown", {
+          bubbles: true, cancelable: true, pointerId: 8, pointerType: "mouse", button: 0, buttons: 1, ...point,
+        }));
+        button.dispatchEvent(new MouseEvent("mouseup", {
+          bubbles: true, cancelable: true, button: 0, buttons: 2, ...point,
+        }));
+        button.dispatchEvent(new PointerEvent("click", {
+          bubbles: true, cancelable: true, detail: 1, pointerId: 8, pointerType: "mouse", button: 0, buttons: 2, ...point,
+        }));
+        return window.__voiceOpens || 0;
+      })()`);
+      assert.equal(chord, 1, "the primary Voice release opens the assistant while the second button stays down");
+      await evaluate("document.querySelector(\"[role='dialog']\")?.querySelector(\"button\")?.click(); window.__voiceOpens = 0");
+    });
     await t.test("a swipe that ends in the floating clearance keeps its offset when the queued dock settles", async () => {
       await evaluate("window.__setStageHeight(780)");
       await new Promise((resolve) => setTimeout(resolve, 50));

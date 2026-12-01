@@ -5588,6 +5588,38 @@ test("repeated clickless Voice releases retire their cancellation records", asyn
   dom.release();
 });
 
+test("a primary Voice release while the second button stays down opens the assistant", async () => {
+  const dom = installDom();
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="home" onVoice={() => opened.push("voice")}>
+        <button type="button">Home</button>
+      </ScrollAndVoice>,
+    );
+  });
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  const primaryRelease = new dom.window.MouseEvent("mouseup", {
+    bubbles: true, button: 0, buttons: 2, clientX: 20, clientY: 20,
+  });
+  assert.equal(primaryRelease.button === 0, true, "the primary Voice release is the primary button");
+  assert.equal(primaryRelease.buttons === 2, true, "the primary Voice release keeps the second button down");
+  assert.equal(primaryRelease.pointerId == null, true, "the primary Voice release carries no pointer id");
+  await act(async () => {
+    voice.dispatchEvent(new dom.window.PointerEvent("pointerdown", {
+      bubbles: true, pointerId: 8, pointerType: "mouse", button: 0, buttons: 1, clientX: 20, clientY: 20,
+    }));
+    voice.dispatchEvent(primaryRelease);
+    voice.dispatchEvent(new dom.window.PointerEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, pointerId: 8, pointerType: "mouse", button: 0, buttons: 2, clientX: 20, clientY: 20,
+    }));
+  });
+  assert.deepEqual(opened, ["voice"], "the primary Voice release opens the assistant while the second button stays down");
+  await act(async () => { root.unmount(); });
+  dom.release();
+});
+
 test("a polite Voice status announces the result and the reminder while focus stays put", async () => {
   const dom = installDom();
   const modalRoot = document.createElement("div");
@@ -13264,6 +13296,86 @@ test("a deferred modeless tip stays down while the Home frame keeps its size", a
   const returnedCard = returned.querySelector(".nh-modal-card");
   assert.equal(!!returnedCard && returnedCard.style.pointerEvents === "auto" && returnedCard.style.clipPath === "inset(0px 15px 0px 0px)", true, "the restored modeless tip leaves the scrollbar gutter");
   watch.disconnect();
+  await act(async () => { root.unmount(); });
+  dom.release();
+});
+
+test("a deferred daily tip lets due alerts appear and still returns when the page grows", async () => {
+  const dom = installDom();
+  delete dom.window.onscrollend;
+  const originalAdd = dom.window.document.addEventListener.bind(dom.window.document);
+  dom.window.document.addEventListener = function addEventListener(type, listener, options) {
+    if (type !== "scroll") return originalAdd(type, listener, options);
+    return originalAdd(type, function onScroll(event) {
+      const seen = event?.detail === "scrollbar" ? new Proxy(event, {
+        get(target, prop) {
+          if (prop === "isTrusted") return true;
+          const value = Reflect.get(target, prop, target);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      }) : event;
+      return listener.call(this, seen);
+    }, options);
+  };
+  const callbacks = [];
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; callbacks.push(callback); }
+    observe() {}
+    disconnect() { this.callback = null; }
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => { root.render(<App />); });
+  const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+  await act(async () => {
+    start.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  const scroller = document.querySelector("[data-app-scroll]");
+  scroller.dispatchEvent(new dom.window.CustomEvent("scroll", { bubbles: true, detail: "scrollbar" }));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 800));
+  });
+  assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the daily tip opens before the short page defers it");
+  let cardBottom = 300;
+  let viewHeight = 360;
+  Object.defineProperty(scroller, "clientHeight", { configurable: true, get() { return viewHeight; } });
+  Object.defineProperty(scroller, "offsetWidth", { configurable: true, get: () => 390 });
+  Object.defineProperty(scroller, "clientWidth", { configurable: true, get: () => 375 });
+  const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this === scroller || this === scroller.parentElement || this.id === "nh-modal-root") return { x: 0, y: 0, top: 0, left: 0, right: 390, bottom: viewHeight, width: 390, height: viewHeight, toJSON() { return this; } };
+    if (this.classList && this.classList.contains("nh-modal-card")) {
+      const height = 220;
+      const top = cardBottom - height;
+      return { x: 0, y: top, top, left: 0, right: 390, bottom: cardBottom, width: 390, height, toJSON() { return this; } };
+    }
+    return originalRect.call(this);
+  };
+  cardBottom = 70;
+  await act(async () => {
+    dom.window.dispatchEvent(new dom.window.Event("resize"));
+  });
+  assert.equal(!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the short page defers the daily tip");
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 700));
+  });
+  const alerts = document.querySelector("[role='dialog'][aria-label='Things that need attention']");
+  assert.equal(!!alerts, true, "a deferred daily tip lets the high alerts appear");
+  assert.equal(!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the deferred daily tip stays hidden while the alerts are open");
+  const dismiss = [...alerts.querySelectorAll("button")].find((button) => (button.textContent || "").includes("Got it"));
+  await act(async () => {
+    dismiss.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  viewHeight = 640;
+  cardBottom = 640;
+  await act(async () => {
+    callbacks.forEach((callback) => callback && callback());
+    dom.window.dispatchEvent(new dom.window.Event("resize"));
+  });
+  const returned = document.querySelector("[aria-label=\"Today's Health Tip\"]");
+  assert.equal(!!returned && returned.getAttribute("aria-modal") !== "true", true, "the deferred daily tip returns when the page grows");
+  dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
   await act(async () => { root.unmount(); });
   dom.release();
 });
