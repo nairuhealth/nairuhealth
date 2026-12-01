@@ -576,7 +576,7 @@ const scrollbarGutterPointers = new Set();
 let scrollbarSkipsFocusRestore = false;
 
 function scrollbarHeld() {
-  if (scrollbarIdleNonModal && scrollbarBrowserOwned && !scrollEndSupported()) return false;
+  if (scrollbarIdleNonModal && !scrollEndSupported()) return false;
   return scrollbarSurface instanceof HTMLElement;
 }
 
@@ -673,6 +673,10 @@ function settleBrowserOwnedScrollbar() {
   if (scrollbarTimer) clearTimeout(scrollbarTimer);
   scrollbarTimer = 0;
   if (scrollbarPointerHeld() || scrollbarMouseDown || scrollEndSupported() || !scrollbarBrowserOwned) return;
+  if (!(scrollbarSurface instanceof HTMLElement)) {
+    scrollbarBrowserOwned = false;
+    return;
+  }
   scrollbarIdleNonModal = true;
   scrollbarSurface = null;
   scrollbarConfirmed = false;
@@ -681,6 +685,7 @@ function settleBrowserOwnedScrollbar() {
   nativeScrollEnded.forEach((notify) => notify(false));
   flushDeferredReveal();
   recheckHomeFocusUnderTip();
+  scrollbarBrowserOwned = false;
 }
 
 function scheduleScrollbarIdle() {
@@ -710,7 +715,8 @@ function noteScrollbarMouseUp(event) {
   if (scrollbarPointerHeld()) return;
   if (scrollEndSupported() && scrollbarAwaitingScrollEnd && !scrollbarScrollSettled) return;
   if (scrollbarBrowserOwned && !scrollEndSupported()) {
-    settleBrowserOwnedScrollbar();
+    if (scrollbarSurface instanceof HTMLElement || scrollbarTimer) settleBrowserOwnedScrollbar();
+    else scrollbarBrowserOwned = false;
     return;
   }
   if (scrollbarSurface instanceof HTMLElement) releaseScrollbarHold();
@@ -727,12 +733,12 @@ function armScrollbarIdle() {
 
 function scrollbarDelaysTip() {
   if (!(scrollbarSurface instanceof HTMLElement)) return false;
-  if (scrollbarIdleNonModal && scrollbarBrowserOwned && !scrollEndSupported()) return false;
+  if (scrollbarIdleNonModal && !scrollEndSupported()) return false;
   return true;
 }
 
 function scrollbarTipStaysNonModal() {
-  return scrollbarIdleNonModal && scrollbarBrowserOwned && !scrollEndSupported();
+  return scrollbarIdleNonModal && !scrollEndSupported();
 }
 
 function noteScrollbarPointerDown(event) {
