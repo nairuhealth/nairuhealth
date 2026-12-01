@@ -574,6 +574,7 @@ let scrollbarUnclassified = false;
 let scrollbarUnclassifiedModeless = false;
 let scrollbarMouseDown = false;
 let scrollbarMouseHeld = false;
+let scrollbarPenCompatibility = false;
 let scrollbarScrollSettled = false;
 const scrollbarPointers = new Set();
 const scrollbarGutterPointers = new Set();
@@ -767,7 +768,15 @@ function scheduleScrollbarIdle() {
   scrollbarTimer = setTimeout(releaseScrollbarHold, 120);
 }
 
+function armPenCompatibilityMouse() {
+  scrollbarPenCompatibility = true;
+  queueMicrotask(() => {
+    scrollbarPenCompatibility = false;
+  });
+}
+
 function noteScrollbarMouseDown(event) {
+  if (scrollbarPenCompatibility || event?.pointerType === "pen") return;
   if (event?.button != null && event.button !== 0) return;
   scrollbarMouseDown = true;
   if (scrollbarTimer) clearTimeout(scrollbarTimer);
@@ -795,10 +804,10 @@ function releaseMouseScrollbar() {
 }
 
 function noteScrollbarMouseButtons(event) {
-  if (!event || event.pointerType === "touch" || event.pointerType === "pen") return;
+  if (!event || event.pointerType === "touch" || event.pointerType === "pen" || scrollbarPenCompatibility) return;
   if (typeof event.buttons !== "number") return;
   const held = (event.buttons & 1) === 1;
-  if (scrollbarMouseHeld && !held) {
+  if (!held && (scrollbarMouseHeld || scrollbarMouseDown)) {
     releaseMouseScrollbar();
     return;
   }
@@ -806,6 +815,7 @@ function noteScrollbarMouseButtons(event) {
 }
 
 function noteScrollbarMouseUp(event) {
+  if (scrollbarPenCompatibility || event?.pointerType === "pen") return;
   if (event?.button != null && event.button !== 0) return;
   releaseMouseScrollbar();
 }
@@ -856,6 +866,7 @@ function noteScrollbarPointerUp(event) {
       scrollbarPointers.delete(event.pointerId);
       scrollbarGutterPointers.delete(event.pointerId);
     }
+    if (event.type === "pointerup") armPenCompatibilityMouse();
     return;
   }
   if (scrollbarAmbiguous && (event.button == null || event.button === 0)) {
@@ -885,6 +896,7 @@ function releaseScrollbarOnFocusLoss() {
   scrollbarPointers.clear();
   scrollbarGutterPointers.clear();
   scrollbarMouseDown = false;
+  scrollbarMouseHeld = false;
   if (scrollbarSurface) {
     releaseScrollbarHold();
     return;
@@ -1831,6 +1843,7 @@ export function bindAppScrollListeners() {
     document.removeEventListener("mouseup", noteScrollbarMouseUp, true);
     scrollbarMouseDown = false;
     scrollbarMouseHeld = false;
+    scrollbarPenCompatibility = false;
     scrollbarPointers.clear();
     scrollbarGutterPointers.clear();
     document.removeEventListener("wheel", onWheel, true);
