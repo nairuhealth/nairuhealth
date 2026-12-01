@@ -856,8 +856,13 @@ function forgetScrollbarPointer(id) {
   scrollbarMousePointerIds.delete(id);
 }
 
+function blankTrackedPointerMove(event) {
+  return !!event && event.pointerType === "" && typeof event.pointerId === "number" && scrollbarMousePointerIds.has(event.pointerId);
+}
+
 function retireMousePointersForButtonUp(event) {
   const id = event?.pointerId;
+  if (blankTrackedPointerMove(event)) return;
   const identified = typeof event?.pointerType === "string" && typeof id === "number";
   if (identified && scrollbarMousePointerIds.has(id)) {
     forgetScrollbarPointer(id);
@@ -970,6 +975,7 @@ function noteScrollbarMouseButtons(event) {
   if (ambiguousLegacyMouse(event)) return;
   const mousePointerHeld = scrollbarMousePointerIds.size > 0;
   if (!held && mousePointerHeld && metadataFreeMouse(event)) return;
+  if (!held && blankTrackedPointerMove(event)) return;
   if (!held && mismatchedTrackedMouse(event)) return;
   if (!held && compatMouseWithoutPointerId(event)) return;
   if (!held && (scrollbarMouseHeld || scrollbarMouseDown || mousePointerHeld)) {
@@ -988,6 +994,7 @@ function noteScrollbarMouseUp(event) {
   }
   if (event?.button != null && event.button !== 0) return;
   if (metadataFreeMouse(event) && scrollbarMousePointerIds.size > 0) return;
+  if (blankTrackedPointerMove(event)) return;
   if (mismatchedTrackedMouse(event)) return;
   if (compatMouseWithoutPointerId(event)) return;
   releaseMouseScrollbar(event);

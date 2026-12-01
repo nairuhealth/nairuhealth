@@ -11299,6 +11299,63 @@ test("a buttonless move with an empty pointer type leaves a tracked gutter press
   }
 });
 
+test("a buttonless move with an empty pointer type and the tracked pointer id leaves a gutter press holding the daily tip closed", async () => {
+  const dom = installDom();
+  delete dom.window.onscrollend;
+  listenForTrustedScrollbarScroll(dom);
+  const { root, scroller } = await openHomeForScrollbarTip(dom);
+  const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
+  try {
+    Object.defineProperty(scroller, "offsetWidth", { configurable: true, get: () => 400 });
+    Object.defineProperty(scroller, "clientWidth", { configurable: true, get: () => 384 });
+    dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+      if (this === scroller) return { x: 0, y: 80, top: 80, left: 0, right: 400, bottom: 400, width: 400, height: 320, toJSON() { return this; } };
+      return originalRect.call(this);
+    };
+    scroller.scrollTop = 160;
+    await act(async () => {
+      scroller.dispatchEvent(new dom.window.PointerEvent("pointerdown", {
+        bubbles: true, pointerId: 17, pointerType: "mouse", button: 0, buttons: 1, clientX: 392, clientY: 200,
+      }));
+      scroller.dispatchEvent(new dom.window.MouseEvent("mousedown", {
+        bubbles: true, button: 0, buttons: 1, clientX: 392, clientY: 200,
+      }));
+      scroller.dispatchEvent(new dom.window.CustomEvent("scroll", { bubbles: true, detail: "scrollbar" }));
+      await new Promise((resolve) => setTimeout(resolve, 700));
+    });
+    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "a held mouse gutter press keeps the daily tip closed");
+    const trackedMove = new dom.window.PointerEvent("pointermove", {
+      bubbles: true, pointerId: 17, pointerType: "", button: 0, buttons: 0, clientX: 40, clientY: 200,
+    });
+    assert.equal(trackedMove.pointerType === "", true, "the tracked move has an empty pointer type");
+    assert.equal(trackedMove.pointerId === 17, true, "the tracked move uses the gutter pointer id");
+    await act(async () => {
+      document.dispatchEvent(trackedMove);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "a buttonless move with an empty pointer type and the tracked pointer id leaves the gutter press holding the daily tip closed");
+    assert.equal(scroller.scrollTop === 160, true, "a buttonless move with an empty pointer type and the tracked pointer id keeps the scroll offset");
+    await act(async () => {
+      scroller.dispatchEvent(new dom.window.PointerEvent("pointerup", {
+        bubbles: true, pointerId: 17, pointerType: "mouse", button: 0, buttons: 0, clientX: 392, clientY: 200,
+      }));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    const dialog = document.querySelector("[aria-label=\"Today's Health Tip\"]");
+    const frame = document.getElementById("nh-modal-root")?.parentElement;
+    const background = frame ? [...frame.children].find((el) => el.id !== "nh-modal-root" && el.contains(scroller)) : null;
+    assert.equal(!!dialog, true, "the owning pointer release opens the daily tip after the tracked empty pointer type");
+    assert.equal(dialog.getAttribute("aria-modal") === "false", true, "the owning pointer release opens a modeless daily tip after the tracked empty pointer type");
+    assert.equal(!!background, true, "Home remains behind the daily tip");
+    assert.equal(background.inert === true, false, "the owning pointer release leaves Home active after the tracked empty pointer type");
+    assert.equal(scroller.scrollTop === 160, true, "the owning pointer release keeps the scroll offset after the tracked empty pointer type");
+  } finally {
+    dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
+    await act(async () => { root.unmount(); });
+    dom.release();
+  }
+});
+
 test("a strict render keeps an unclassified scroll on a modeless daily tip", async () => {
   const dom = installDom();
   const originalAdd = dom.window.document.addEventListener.bind(dom.window.document);
