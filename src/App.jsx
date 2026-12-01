@@ -850,7 +850,12 @@ function retireMousePointersForButtonUp(event) {
   for (const mouseId of [...scrollbarMousePointerIds]) forgetScrollbarPointer(mouseId);
 }
 
+function touchCompatMouse(event) {
+  return event?.sourceCapabilities?.firesTouchEvents === true;
+}
+
 function noteScrollbarMouseDown(event) {
+  if (touchCompatMouse(event)) return;
   if (event?.pointerType === "pen" || scrollbarPenPressCompat) {
     consumePenPressCompat();
     return;
@@ -887,13 +892,14 @@ function releaseMouseScrollbar(event) {
 function trackedMousePointerReleased(event) {
   if (!event || event.pointerType === "pen" || event.pointerType === "touch") return false;
   if (event.pointerId == null || !scrollbarMousePointerIds.has(event.pointerId)) return false;
+  if (event.type === "pointercancel") return true;
   if (event.button != null && event.button !== 0) return false;
   if (typeof event.buttons === "number" && (event.buttons & 1) === 1) return false;
   return true;
 }
 
 function noteScrollbarMouseButtons(event) {
-  if (!event || event.pointerType === "touch") return;
+  if (!event || event.pointerType === "touch" || touchCompatMouse(event)) return;
   if (event.pointerType === "pen") {
     expectPenCompat("move");
     return;
@@ -911,6 +917,7 @@ function noteScrollbarMouseButtons(event) {
 }
 
 function noteScrollbarMouseUp(event) {
+  if (touchCompatMouse(event)) return;
   if (event?.pointerType === "pen" || scrollbarPenReleaseCompat) {
     consumePenReleaseCompat();
     return;
