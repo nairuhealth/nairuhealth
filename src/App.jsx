@@ -5017,10 +5017,7 @@ function HighAlertsModal({ onClose, returnFocus }) {
   );
 }
 
-function HomeScreen({ goMember, goActivity, goCarePlans, goCommunity, goSurgical, goChat, goShareParents, showHighAlerts, setShowHighAlerts, openHighAlerts, showDailyTip, setShowDailyTip, setDailyTipSeen, setAlertsSeen, blockTimedSheets, todaysTip, tipReturnFocus, alertsReturnFocus }) {
-  const [tipPresentedModal, setTipPresentedModal] = useState(null);
-  if (!showDailyTip && tipPresentedModal != null) setTipPresentedModal(null);
-  else if (showDailyTip && tipPresentedModal == null) setTipPresentedModal(!scrollbarTipStaysNonModal());
+function HomeScreen({ goMember, goActivity, goCarePlans, goCommunity, goSurgical, goChat, goShareParents, showHighAlerts, setShowHighAlerts, openHighAlerts, showDailyTip, setShowDailyTip, setDailyTipSeen, setAlertsSeen, blockTimedSheets, todaysTip, tipReturnFocus, alertsReturnFocus, tipPresentedModal }) {
   const [tasks, setTasks] = useState(buildInitialTasks);
   const [taskViewOpen, setTaskViewOpen] = useState({ today: true, pending: false });
   const [attentionOpen, setAttentionOpen] = useState({ high: true, medium: false, low: false });
@@ -11660,6 +11657,9 @@ export default function App() {
   const [restoreCategoriesFocus, setRestoreCategoriesFocus] = useState(false);
   const [showHighAlerts, setShowHighAlerts] = useState(false);
   const [showDailyTip, setShowDailyTip] = useState(false);
+  const [tipPresentedModal, setTipPresentedModal] = useState(null);
+  if (!showDailyTip && tipPresentedModal != null) setTipPresentedModal(null);
+  else if (showDailyTip && tipPresentedModal == null) setTipPresentedModal(!scrollbarTipStaysNonModal());
   const [dailyTipSeen, setDailyTipSeen] = useState(false);
   const [alertsSeen, setAlertsSeen] = useState(false);
   const [sheetCount, setSheetCount] = useState(0);
@@ -11920,6 +11920,7 @@ export default function App() {
                     openHighAlerts={openHighAlerts}
                     blockTimedSheets={blockTimedSheets}
                     todaysTip={todaysTip}
+                    tipPresentedModal={tipPresentedModal}
                     tipReturnFocus={tipReturnRef.current}
                     alertsReturnFocus={alertsReturnRef.current}
                   />
