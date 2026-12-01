@@ -10735,6 +10735,8 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
   const voiceOriginRef = useRef(new Map());
   const voiceRejectedRef = useRef(new Set());
   const voiceEvictedHeldRef = useRef(new Set());
+  const voicePrimarySettledRef = useRef(new Set());
+  const mouseChordKeyRef = useRef(null);
   const voiceActivationRef = useRef(0);
   const rejectVoicePointer = (key) => {
     const rejected = voiceRejectedRef.current;
@@ -11473,6 +11475,8 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       if (pointerOnScrollbar(event)) return;
       retireExpiredVoiceCancellations();
       const key = pressKeyOf(event);
+      voicePrimarySettledRef.current.delete(key);
+      if (event.pointerType !== "pen" && event.pointerType !== "touch") mouseChordKeyRef.current = key;
       dropVoiceSuccess(key);
       const target = eventElement(event);
       const voice = target && typeof target.closest === "function"
@@ -11551,6 +11555,39 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       };
       latestVoiceReleaseRef.current = release;
       rememberVoiceSuccess(key, release);
+      voicePrimarySettledRef.current.add(key);
+    };
+    const clearHeldVoicePointer = (key) => {
+      voiceOriginRef.current.delete(key);
+      voiceEvictedHeldRef.current.delete(key);
+      syncVoiceOrigins();
+      syncVoiceEvicted();
+      releaseVoiceEpoch(key);
+    };
+    const onPrimaryMouseDown = (event) => {
+      if (!event || event.pointerType === "pen" || event.pointerType === "touch" || touchCompatMouse(event) || scrollbarPenReleaseCompat) return;
+      if (event.button != null && event.button !== 0) return;
+      if (typeof event.buttons !== "number" || (event.buttons & 1) !== 1 || event.buttons === 1) return;
+      const target = eventElement(event);
+      const voice = target && typeof target.closest === "function"
+        ? target.closest('button[aria-label="Voice assistant"]')
+        : null;
+      if (!(voice && footerRef.current?.contains(voice))) return;
+      const key = typeof event.pointerId === "number"
+        ? event.pointerId
+        : (mouseChordKeyRef.current != null ? mouseChordKeyRef.current : (scrollerPresses.size === 1 ? [...scrollerPresses][0] : null));
+      if (key == null) return;
+      if (voicePointersRef.current.has(key) && voiceOriginRef.current.get(key)?.onVoice === true) return;
+      voiceRejectedRef.current.delete(key);
+      voiceEvictedHeldRef.current.delete(key);
+      syncVoiceEvicted();
+      supersedePendingVoiceClick(key);
+      dropVoiceSuccess(key);
+      voicePrimarySettledRef.current.delete(key);
+      if (!voicePressEpochRef.current.has(key)) noteVoiceEpoch(key, true);
+      voiceOriginRef.current.set(key, { onVoice: true, epoch: voicePressEpochRef.current.get(key) ?? 0 });
+      voicePointersRef.current.add(key);
+      syncVoiceOrigins();
     };
     const onPointerEnd = (event) => {
       const key = pressKeyOf(event);
@@ -11559,7 +11596,11 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
         return;
       }
       const trackedVoice = voicePointersRef.current.delete(key);
-      settleVoicePointer(event, key, trackedVoice);
+      const primarySettled = voicePrimarySettledRef.current.delete(key);
+      if (!mouseButtonsRemain(event) && mouseChordKeyRef.current === key) mouseChordKeyRef.current = null;
+      const secondaryEnd = event?.button != null && event.button !== 0 && event.type !== "pointercancel";
+      if ((secondaryEnd || primarySettled) && event.type !== "pointercancel") clearHeldVoicePointer(key);
+      else settleVoicePointer(event, key, trackedVoice);
       if (!scrollerPresses.has(key)) return;
       const lastPointer = scrollerPresses.size === 1;
       const offsetsMoved = lastPointer && (scroller.scrollTop !== pressOriginTop || scroller.scrollLeft !== pressOriginLeft);
@@ -11776,6 +11817,8 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
     const releaseInterruptedPress = () => {
       dropUnconsumedVoiceSuccess();
       retireEvictedVoice();
+      voicePrimarySettledRef.current.clear();
+      mouseChordKeyRef.current = null;
       if (!pointerHeld.current && scrollerPresses.size === 0) return;
       suppressHeldVoice();
       const offsetsMoved = scroller.scrollTop !== pressOriginTop || scroller.scrollLeft !== pressOriginLeft;
@@ -11838,6 +11881,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
     };
     window.addEventListener("pointerup", onPointerEnd);
     window.addEventListener("pointercancel", onPointerEnd);
+    window.addEventListener("mousedown", onPrimaryMouseDown, true);
     window.addEventListener("mouseup", onPrimaryMouseUp, true);
     window.addEventListener("pointermove", onVoicePointerMove, true);
     return () => {
@@ -11872,6 +11916,7 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       scroller.removeEventListener("pointercancel", onPointerEnd);
       window.removeEventListener("pointerup", onPointerEnd);
       window.removeEventListener("pointercancel", onPointerEnd);
+      window.removeEventListener("mousedown", onPrimaryMouseDown, true);
       window.removeEventListener("mouseup", onPrimaryMouseUp, true);
       window.removeEventListener("pointermove", onVoicePointerMove, true);
       releaseNativeLayoutRetry();

@@ -996,6 +996,40 @@ test("a real pointer press across the map breakpoint opens the system detail", {
       assert.equal(chord, 1, "the primary Voice release opens the assistant while the second button stays down");
       await evaluate("document.querySelector(\"[role='dialog']\")?.querySelector(\"button\")?.click(); window.__voiceOpens = 0");
     });
+    await t.test("a primary Voice press that starts while the second button is down opens the assistant", async () => {
+      const point = await evaluate(`(() => {
+        const button = document.querySelector('button[aria-label="Voice assistant"]');
+        const box = button.getBoundingClientRect();
+        return { x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) };
+      })()`);
+      await evaluate("window.__voiceOpens = 0");
+      await c("Input.dispatchMouseEvent", { type: "mousePressed", x: point.x, y: point.y, button: "right", buttons: 2, clickCount: 1 });
+      await c("Input.dispatchMouseEvent", { type: "mousePressed", x: point.x, y: point.y, button: "left", buttons: 3, clickCount: 1 });
+      await c("Input.dispatchMouseEvent", { type: "mouseReleased", x: point.x, y: point.y, button: "left", buttons: 2, clickCount: 1 });
+      const opened = await waitFor(async () => evaluate("window.__voiceOpens === 1 ? 1 : null"), "primary Voice press after the second button");
+      assert.equal(opened, 1, "the primary Voice press opens the assistant while the second button is already down");
+      await c("Input.dispatchMouseEvent", { type: "mouseReleased", x: point.x, y: point.y, button: "right", buttons: 0, clickCount: 1 });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      assert.equal(await evaluate("window.__voiceOpens || 0"), 1, "the final secondary release leaves that one opening in place");
+      await evaluate("document.querySelector(\"[role='dialog']\")?.querySelector(\"button\")?.click(); window.__voiceOpens = 0");
+    });
+    await t.test("a final secondary Voice release keeps the one assistant opening", async () => {
+      const point = await evaluate(`(() => {
+        const button = document.querySelector('button[aria-label="Voice assistant"]');
+        const box = button.getBoundingClientRect();
+        return { x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) };
+      })()`);
+      await evaluate("window.__voiceOpens = 0");
+      await c("Input.dispatchMouseEvent", { type: "mousePressed", x: point.x, y: point.y, button: "left", buttons: 1, clickCount: 1 });
+      await c("Input.dispatchMouseEvent", { type: "mousePressed", x: point.x, y: point.y, button: "right", buttons: 3, clickCount: 1 });
+      await c("Input.dispatchMouseEvent", { type: "mouseReleased", x: point.x, y: point.y, button: "left", buttons: 2, clickCount: 1 });
+      const opened = await waitFor(async () => evaluate("window.__voiceOpens === 1 ? 1 : null"), "primary Voice release before the final secondary release");
+      assert.equal(opened, 1, "the primary Voice release opens the assistant while the second button stays down");
+      await c("Input.dispatchMouseEvent", { type: "mouseReleased", x: point.x, y: point.y, button: "right", buttons: 0, clickCount: 1 });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      assert.equal(await evaluate("window.__voiceOpens || 0"), 1, "the final secondary release keeps the assistant at that one opening");
+      await evaluate("document.querySelector(\"[role='dialog']\")?.querySelector(\"button\")?.click(); window.__voiceOpens = 0");
+    });
     await t.test("a swipe that ends in the floating clearance keeps its offset when the queued dock settles", async () => {
       await evaluate("window.__setStageHeight(780)");
       await new Promise((resolve) => setTimeout(resolve, 50));
