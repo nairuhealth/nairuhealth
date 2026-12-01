@@ -569,6 +569,7 @@ let scrollbarAwaitingScrollEnd = false;
 let scrollbarBrowserOwned = false;
 let scrollbarIdleNonModal = false;
 let scrollbarConfirmed = false;
+let scrollbarAmbiguous = false;
 let scrollbarMouseDown = false;
 let scrollbarScrollSettled = false;
 const scrollbarPointers = new Set();
@@ -658,6 +659,7 @@ function clearScrollbarHold() {
   scrollbarBrowserOwned = false;
   scrollbarIdleNonModal = false;
   scrollbarConfirmed = false;
+  scrollbarAmbiguous = false;
   scrollbarScrollSettled = false;
 }
 
@@ -692,6 +694,7 @@ function settleBrowserOwnedScrollbar() {
   flushDeferredReveal();
   if (modelessDailyTipOpen()) recheckHomeFocusUnderTip();
   scrollbarBrowserOwned = false;
+  scrollbarAmbiguous = false;
 }
 
 function scheduleScrollbarIdle() {
@@ -700,7 +703,7 @@ function scheduleScrollbarIdle() {
   if (scrollbarPointerHeld() || scrollbarMouseDown) return;
   if (scrollEndSupported() && (scrollbarBrowserOwned || scrollbarAwaitingScrollEnd)) return;
   if (scrollbarBrowserOwned && !scrollEndSupported()) {
-    scrollbarTimer = setTimeout(settleBrowserOwnedScrollbar, 120);
+    scrollbarTimer = setTimeout(settleBrowserOwnedScrollbar, scrollbarAmbiguous ? 1500 : 120);
     return;
   }
   scrollbarTimer = setTimeout(releaseScrollbarHold, 120);
@@ -730,7 +733,7 @@ function noteScrollbarMouseUp(event) {
 
 function armScrollbarIdle() {
   const tipOpen = dailyTipOpen();
-  if (scrollbarBrowserOwned && (scrollbarIdleNonModal || tipOpen)) {
+  if (scrollbarBrowserOwned && !scrollbarAmbiguous && (scrollbarIdleNonModal || tipOpen)) {
     scrollbarIdleNonModal = false;
     notifyScrollbarHoldStarted();
   }
@@ -802,13 +805,17 @@ function scrollbarScrollEvidence(event) {
 }
 
 function noteScrollbarDrag(scroller, event, browserOwned) {
-  browserOwned = !!browserOwned && scrollbarScrollEvidence(event);
+  const requested = !!browserOwned;
+  const confirmed = requested && scrollbarScrollEvidence(event);
+  const ambiguous = requested && !confirmed && !wheelScrollActive;
+  browserOwned = confirmed || ambiguous;
   scrollbarScrollSettled = false;
   if (scrollbarPointerHeld() || browserOwned || scrollbarGutterHeld()) {
     if (scrollbarCandidateTimer) clearTimeout(scrollbarCandidateTimer);
     scrollbarCandidateTimer = 0;
     scrollbarCandidate = null;
-    const browserOwnedHold = browserOwned && !scrollbarPointerHeld() && scrollEndSupported();
+    scrollbarAmbiguous = ambiguous && !scrollbarPointerHeld() && !scrollbarGutterHeld();
+    const browserOwnedHold = confirmed && !scrollbarPointerHeld() && scrollEndSupported();
     holdScrollbarSurface(scroller, scrollbarGutterHeld() || (browserOwnedHold && dailyTipOpen()));
     if (browserOwned && !scrollbarPointerHeld()) scrollbarBrowserOwned = true;
     if (browserOwned && scrollEndSupported()) scrollbarAwaitingScrollEnd = true;

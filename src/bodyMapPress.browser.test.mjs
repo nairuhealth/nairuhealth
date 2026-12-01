@@ -1366,7 +1366,14 @@ appBrowserTest("a browser-owned Home scrollbar drag keeps the daily tip closed w
       window.addEventListener("pointerdown", swallow, true);
       window.addEventListener("pointerup", swallow, true);
       window.addEventListener("pointercancel", swallow, true);
+      window.__swallowPress = true;
+      window.__documentPresses = 0;
+      window.addEventListener("mousedown", (event) => {
+        if (!window.__swallowPress || !event.isTrusted || event.button !== 0) return;
+        event.stopImmediatePropagation();
+      }, true);
       document.addEventListener("pointerdown", () => { window.__documentPointers += 1; }, true);
+      document.addEventListener("mousedown", () => { window.__documentPresses += 1; }, true);
       delete window.onscrollend;
       return "onscrollend" in window;
     })()`);
@@ -1383,15 +1390,23 @@ appBrowserTest("a browser-owned Home scrollbar drag keeps the daily tip closed w
     }
     assert.equal(dragged.pointers, 0, "the scrollbar press stays with the browser");
     assert.equal(dragged.wheels, 0, "the drag arrives with no wheel");
+    const presses = await evaluate("window.__documentPresses");
+    assert.equal(presses, 0, "the scrollbar drag arrives with no DOM press");
     assert.ok(dragged.top > before, "the browser-owned thumb moves Home");
     const whileMoving = await evaluate(`!!document.querySelector("[aria-label=\\"Today's Health Tip\\"]")`);
     assert.equal(whileMoving, false, "the daily tip stays closed while the browser-owned thumb is moving");
-    await new Promise((resolve) => setTimeout(resolve, 250));
-    const heldClosed = await evaluate(`!!document.querySelector("[aria-label=\\"Today's Health Tip\\"]")`);
-    assert.equal(heldClosed, false, "a held browser-owned thumb leaves the daily tip closed");
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    const held = await evaluate(`(() => {
+      const scroller = document.querySelector("[data-app-scroll]");
+      return { open: !!document.querySelector("[aria-label=\\"Today's Health Tip\\"]"), top: scroller.scrollTop };
+    })()`);
+    assert.equal(held.open, false, "a held browser-owned thumb leaves the daily tip closed after the tip deadline");
+    assert.equal(held.top > before, true, "a held browser-owned thumb keeps the scrolled offset");
     await c("Input.dispatchMouseEvent", { type: "mouseReleased", x: thumb.x, y: releaseY, button: "left", buttons: 0, clickCount: 1 });
     const opened = await waitFor(async () => evaluate(`document.querySelector("[aria-label=\\"Today's Health Tip\\"]") ? "open" : null`), "daily tip after the browser-owned thumb is released");
     assert.equal(opened, "open");
+    const parked = await evaluate(`document.querySelector("[data-app-scroll]").scrollTop`);
+    assert.equal(Math.abs(parked - held.top) < 2, true, "releasing the browser-owned thumb keeps the scroll offset");
     const paused = await evaluate(`(() => {
       const dialog = document.querySelector("[aria-label=\\"Today's Health Tip\\"]");
       const scroller = document.querySelector("[data-app-scroll]");
@@ -1447,6 +1462,7 @@ appBrowserTest("a browser-owned Home scrollbar drag keeps the daily tip closed w
       return { x, y, top: scroller.scrollTop, thumbTop: Math.round(thumbTop), thumbBottom: Math.round(thumbBottom) };
     })()`), "scrollbar thumb beside the settled modeless tip");
     assert.equal(!!aligned && aligned.y >= aligned.thumbTop && aligned.y <= aligned.thumbBottom, true, "the press sits on the thumb beside the tip");
+    await evaluate("window.__swallowPress = false");
     await c("Input.dispatchMouseEvent", { type: "mousePressed", x: aligned.x, y: aligned.y, button: "left", buttons: 1, clickCount: 1 });
     await new Promise((resolve) => setTimeout(resolve, 180));
     const still = await evaluate(`document.querySelector("[data-app-scroll]").scrollTop`);
