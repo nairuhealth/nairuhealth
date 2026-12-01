@@ -776,14 +776,7 @@ function noteScrollbarMouseDown(event) {
   if (scroller instanceof HTMLElement) holdScrollbarSurface(scroller, true);
 }
 
-function noteScrollbarMouseButtons(event) {
-  if (!event || event.pointerType === "touch" || event.pointerType === "pen") return;
-  if (typeof event.buttons !== "number") return;
-  scrollbarMouseHeld = (event.buttons & 1) === 1;
-}
-
-function noteScrollbarMouseUp(event) {
-  if (event?.button != null && event.button !== 0) return;
+function releaseMouseScrollbar() {
   const mouseOwned = scrollbarAmbiguous && (scrollbarMouseHeld || scrollbarMouseDown);
   scrollbarMouseDown = false;
   scrollbarMouseHeld = false;
@@ -799,6 +792,22 @@ function noteScrollbarMouseUp(event) {
     return;
   }
   if (scrollbarSurface instanceof HTMLElement) releaseScrollbarHold();
+}
+
+function noteScrollbarMouseButtons(event) {
+  if (!event || event.pointerType === "touch" || event.pointerType === "pen") return;
+  if (typeof event.buttons !== "number") return;
+  const held = (event.buttons & 1) === 1;
+  if (scrollbarMouseHeld && !held) {
+    releaseMouseScrollbar();
+    return;
+  }
+  scrollbarMouseHeld = held;
+}
+
+function noteScrollbarMouseUp(event) {
+  if (event?.button != null && event.button !== 0) return;
+  releaseMouseScrollbar();
 }
 
 function armScrollbarIdle() {
@@ -842,6 +851,13 @@ function noteScrollbarPointerDown(event) {
 
 function noteScrollbarPointerUp(event) {
   if (!event || event.pointerType === "touch") return;
+  if (event.pointerType === "pen" && (scrollbarMouseHeld || scrollbarMouseDown)) {
+    if (event.pointerId != null && scrollbarPointers.has(event.pointerId)) {
+      scrollbarPointers.delete(event.pointerId);
+      scrollbarGutterPointers.delete(event.pointerId);
+    }
+    return;
+  }
   if (scrollbarAmbiguous && (event.button == null || event.button === 0)) {
     const tracked = event.pointerId != null && scrollbarPointers.has(event.pointerId);
     if (!tracked) return;
@@ -5602,7 +5618,7 @@ function HomeScreen({ goMember, goActivity, goCarePlans, goCommunity, goSurgical
         <ChevronRight size={14} color={C.textFaint} />
       </button>
 
-      {showDailyTip && !showHighAlerts && !blockTimedSheets && (
+      {showDailyTip && tipPresentedModal != null && !showHighAlerts && !blockTimedSheets && (
         <DailyTipModal
           key={tipPresentedModal === false ? "modeless-daily-tip" : "modal-daily-tip"}
           tip={todaysTip}
@@ -11774,13 +11790,17 @@ export default function App() {
   const [showDailyTip, setShowDailyTip] = useState(false);
   const [tipPresentedModal, setTipPresentedModal] = useState(null);
   const [dailyTipSeen, setDailyTipSeen] = useState(false);
-  if (dailyTipSeen) {
-    if (tipPresentedModal != null) setTipPresentedModal(null);
-  } else if (showDailyTip && tipPresentedModal == null) {
-    const modelessTip = scrollbarTipStaysNonModal();
-    if (scrollbarUnclassifiedModeless) scrollbarUnclassifiedModeless = false;
-    setTipPresentedModal(!modelessTip);
-  }
+  useLayoutEffect(() => {
+    if (dailyTipSeen) {
+      if (tipPresentedModal != null) setTipPresentedModal(null);
+      return;
+    }
+    if (showDailyTip && tipPresentedModal == null) setTipPresentedModal(!scrollbarTipStaysNonModal());
+  }, [showDailyTip, dailyTipSeen, tipPresentedModal]);
+  useEffect(() => {
+    if (tipPresentedModal == null || !scrollbarUnclassifiedModeless) return;
+    scrollbarUnclassifiedModeless = false;
+  }, [tipPresentedModal]);
   const [alertsSeen, setAlertsSeen] = useState(false);
   const [sheetCount, setSheetCount] = useState(0);
   const [tipDue, setTipDue] = useState(false);
