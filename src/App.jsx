@@ -1055,7 +1055,6 @@ function armScrollFallback(scroller) {
     if (cancelledTouchContacts.size > 0 || nativeScrollers.size > 0 || nativeTouchContacts.size > 0) {
       retireCancelledContacts();
     }
-    settleNativeScroller(scroller);
   }, 120);
   nativeScrollTimers.set(scroller, fallback);
 }
@@ -1470,7 +1469,7 @@ function noteNativeScroll(target, event) {
   const timer = nativeScrollTimers.get(scroller);
   if (timer) clearTimeout(timer);
   nativeScrollTimers.delete(scroller);
-  if (abandonedTouchScroll || !scrollEndSupported()) armScrollFallback(scroller);
+  if (nativeTouchContacts.size === 0 || abandonedTouchScroll || !scrollEndSupported()) armScrollFallback(scroller);
 }
 
 function noteNativeScrollEnd(target) {
@@ -1520,7 +1519,6 @@ function finishTouchContacts() {
     if (!gestureHoldRemains()) clearReleaseKeepsOffset();
     return;
   }
-  if (scrollEndSupported()) return;
   for (const scroller of nativeScrollers) armScrollFallback(scroller);
 }
 
@@ -2187,14 +2185,18 @@ function useCompactBodyMap() {
       const releasedControl = state.clickSource || state.target;
       dropLabelGuard(labelGuardKey(state.pointerId, releasedControl));
       labelPresses.delete(pressKey);
-      state.unlistenScroll();
       notePointer(state, event);
+      const releaseScroll = () => {
+        state.unlistenScroll();
+        state.unlistenScroll = () => {};
+      };
       const drop = () => releaseMarker(state);
       const offsetsMoved = !!state.scroller && (state.scroller.scrollTop !== state.scrollTop || state.scroller.scrollLeft !== state.scrollLeft);
       const scrolled = offsetsMoved || state.scrollNoted || state.scrollMoved;
       const covered = controlIsInert(state.target) || releaseCoveredByLayer(state.target.ownerDocument, event);
       const cancelled = event.type === "pointercancel" || event.button !== 0 || event.isPrimary === false || state.leftLabel;
       if (cancelled || scrolled || covered) {
+        releaseScroll();
         if (completedLabel && completedLabel.pointerId === state.pointerId) completedLabel = null;
         if (state.hitLabel && (state.leftLabel || scrolled || covered)) {
           const suppressPointerClick = (clickEvent) => {
@@ -2236,12 +2238,19 @@ function useCompactBodyMap() {
         setTimeout(() => window.removeEventListener("click", blockOtherClick, true), 0);
       }
       schedule(() => {
+        const movedAfter = !!state.scroller && (state.scroller.scrollTop !== state.scrollTop || state.scroller.scrollLeft !== state.scrollLeft);
+        const scrolledAfter = movedAfter || state.scrollNoted || state.scrollMoved;
+        releaseScroll();
         drop();
         const expireCompleted = () => {
           if (completedLabel && completedLabel.source === finishedSource && completedLabel.pointerId === state.pointerId) {
             completedLabel = null;
           }
         };
+        if (scrolledAfter) {
+          expireCompleted();
+          return;
+        }
         if (!state.hitLabel || state.activated || !state.target.isConnected || !state.resized || state.departed) {
           expireCompleted();
           return;

@@ -1273,6 +1273,59 @@ test("a batched drag that leaves a label and returns does not open it", async ()
   dom.release();
 });
 
+test("a scroll after pointerup cancels the resized label's fallback click", async () => {
+  const dom = installDom();
+  let left = 220;
+  let top = 40;
+  dom.window.SVGElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.tagName.toLowerCase() === "svg") {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: 300, width: 320, height: 300, toJSON() { return this; } };
+    }
+    if (this.getAttribute("data-system-key") === "vision") {
+      return { x: left, y: top, top, left, right: left + 80, bottom: top + 24, width: 80, height: 24, toJSON() { return this; } };
+    }
+    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() { return this; } };
+  };
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) { this.callback([{ target, contentRect: target.getBoundingClientRect() }]); }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="member" onVoice={() => {}}>
+        <BodySystemMap memberId="appa" onSystemClick={(key) => opened.push(key)} />
+      </ScrollAndVoice>,
+    );
+  });
+  const label = document.querySelector('g[data-system-key="vision"]');
+  const hearing = [...document.querySelectorAll('button[data-system-key="hearing"]')].find((button) => !button.closest("svg"));
+  const scroller = document.querySelector("[data-app-scroll]");
+  assert.equal(label instanceof dom.window.HTMLElement || label instanceof dom.window.SVGElement, true, "the compact map has the rounded Vision label");
+  assert.equal(hearing instanceof dom.window.HTMLElement, true, "the compact map has a Hearing row");
+  assert.equal(scroller instanceof dom.window.HTMLElement, true, "the map sits in a scroll region");
+  document.elementFromPoint = () => hearing;
+  const at = (type, x, y) => new dom.window.PointerEvent(type, {
+    bubbles: true, button: 0, clientX: x, clientY: y, pointerId: 1, isPrimary: true,
+  });
+  await act(async () => {
+    label.dispatchEvent(at("pointerdown", 228, 48));
+    left = 227.5;
+    top = 47.5;
+    dom.window.dispatchEvent(at("pointerup", 228, 48));
+    scroller.scrollTop = 36;
+    scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.deepEqual(opened, [], "a scroll after pointerup keeps the resized label closed");
+
+  await act(async () => { root.unmount(); });
+  dom.release();
+});
+
 test("a still press in a moved label's empty corner opens that label", async () => {
   const dom = installDom();
   let left = 220;
@@ -22703,6 +22756,159 @@ test("a blur clears a held mouse button so the next scrollbar drag opens the dai
   }
 });
 
+test("a flick that never reaches scrollend opens the daily tip once the scroll goes idle", async () => {
+  const dom = installDom();
+  if (!("onscrollend" in dom.window)) dom.window.onscrollend = null;
+  const { root, scroller } = await openHomeForScrollbarTip(dom);
+  const touch = new dom.window.Event("touchstart", { bubbles: true, cancelable: true });
+  Object.defineProperty(touch, "changedTouches", { value: [{ identifier: 21, target: scroller }] });
+  Object.defineProperty(touch, "touches", { value: [{ identifier: 21, target: scroller }] });
+  const end = new dom.window.Event("touchend", { bubbles: true, cancelable: true });
+  Object.defineProperty(end, "changedTouches", { value: [{ identifier: 21, target: scroller }] });
+  Object.defineProperty(end, "touches", { value: [] });
+  try {
+    scroller.dispatchEvent(touch);
+    scroller.scrollTop = 48;
+    scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 600));
+    });
+    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the daily tip stays closed while the finger is down");
+    scroller.dispatchEvent(end);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    });
+    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the daily tip opens once the flick goes idle");
+  } finally {
+    await act(async () => { root.unmount(); });
+    dom.release();
+  }
+});
+
+test("a later flick scroll refreshes the idle fallback and the daily tip opens after that scroll", async () => {
+  const dom = installDom();
+  if (!("onscrollend" in dom.window)) dom.window.onscrollend = null;
+  const { root, scroller } = await openHomeForScrollbarTip(dom);
+  const touch = new dom.window.Event("touchstart", { bubbles: true, cancelable: true });
+  Object.defineProperty(touch, "changedTouches", { value: [{ identifier: 23, target: scroller }] });
+  Object.defineProperty(touch, "touches", { value: [{ identifier: 23, target: scroller }] });
+  const end = new dom.window.Event("touchend", { bubbles: true, cancelable: true });
+  Object.defineProperty(end, "changedTouches", { value: [{ identifier: 23, target: scroller }] });
+  Object.defineProperty(end, "touches", { value: [] });
+  try {
+    scroller.dispatchEvent(touch);
+    scroller.scrollTop = 48;
+    scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 600));
+    });
+    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the daily tip stays closed while the finger is down");
+    scroller.dispatchEvent(end);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 80));
+    });
+    scroller.scrollTop = 80;
+    scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 80));
+    });
+    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the daily tip stays closed while the later flick scroll is still settling");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    });
+    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the daily tip opens once that later flick scroll goes idle");
+  } finally {
+    await act(async () => { root.unmount(); });
+    dom.release();
+  }
+});
+
+test("a cancelled flick keeps the swipe offset when the scroll fallback settles", async () => {
+  const dom = installDom();
+  delete dom.window.onscrollend;
+  let width = 480;
+  const observers = [];
+  const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
+  dom.window.SVGElement.prototype.getBoundingClientRect = () => ({
+    x: 0, y: 0, top: 0, left: 0, right: width, bottom: 300, width, height: 300, toJSON() { return this; },
+  });
+  dom.window.ResizeObserver = class {
+    constructor(callback) {
+      this.callback = callback;
+      observers.push(this);
+    }
+    observe(target) {
+      this.target = target;
+      this.callback([{ target, contentRect: target.getBoundingClientRect() }]);
+    }
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+    if (this.hasAttribute("data-app-scroll")) {
+      return { x: 0, y: 0, top: 0, left: 0, right: 320, bottom: 200, width: 320, height: 200, toJSON() { return this; } };
+    }
+    if (this.tagName === "BUTTON" && this.getAttribute("data-system-key") === "vision") {
+      const host = this.closest("[data-app-scroll]");
+      const top = 420 - (host?.scrollTop || 0);
+      return { x: 20, y: top, top, left: 20, right: 200, bottom: top + 40, width: 180, height: 40, toJSON() { return this; } };
+    }
+    if (this.tagName === "BUTTON" && this.getAttribute("data-system-key") && !this.closest("svg")) {
+      const host = this.closest("[data-app-scroll]");
+      const top = 420 - (host?.scrollTop || 0);
+      return { x: 20, y: top, top, left: 20, right: 200, bottom: top + 40, width: 180, height: 40, toJSON() { return this; } };
+    }
+    return { x: 16, y: 16, top: 16, left: 16, right: 120, bottom: 48, width: 104, height: 32, toJSON() { return this; } };
+  };
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  const click = (el) => el.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  const touch = (type, touches, changed = touches) => {
+    const event = new dom.window.Event(type, { bubbles: true });
+    Object.defineProperty(event, "touches", { value: touches });
+    Object.defineProperty(event, "changedTouches", { value: changed });
+    return event;
+  };
+  try {
+    await act(async () => { root.render(<App />); });
+    const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+    await act(async () => { click(start); });
+    const appa = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Appa"));
+    await act(async () => { click(appa); });
+    const scroller = document.querySelector("[data-app-scroll]");
+    const vision = document.querySelector('svg button[data-system-key="vision"]');
+    assert.equal(vision instanceof dom.window.HTMLElement, true, "the wide map shows the Vision button");
+    await act(async () => { vision.focus(); });
+    scroller.scrollTop = 0;
+    const settlements = [];
+    const originalForEach = Set.prototype.forEach;
+    Set.prototype.forEach = function forEach(callback, thisArg) {
+      if (String(callback).includes("!!moved")) settlements.push(this.size);
+      return originalForEach.call(this, callback, thisArg);
+    };
+    try {
+      await act(async () => {
+        scroller.dispatchEvent(pointerEvent(dom, "pointerdown", 9));
+        scroller.dispatchEvent(touch("touchstart", [{ identifier: 9 }]));
+        scroller.scrollTop = 80;
+        scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+        scroller.dispatchEvent(touch("touchcancel", [], [{ identifier: 9 }]));
+        dom.window.dispatchEvent(pointerEvent(dom, "pointerup", 9));
+        await new Promise((resolve) => setTimeout(resolve, 200));
+      });
+    } finally {
+      Set.prototype.forEach = originalForEach;
+    }
+    assert.equal(scroller.scrollTop, 80, "the cancelled flick keeps the swipe offset when its fallback settles");
+    assert.equal(settlements.join(","), "1", "the cancelled flick settles its scroll once");
+    await act(async () => { root.unmount(); });
+  } finally {
+    dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
+    delete dom.window.SVGElement.prototype.getBoundingClientRect;
+    dom.release();
+  }
+});
+
 test("a touchend before blur settles the momentum scroll and the daily tip opens", async () => {
   const dom = installDom();
   if (!("onscrollend" in dom.window)) dom.window.onscrollend = null;
@@ -22717,11 +22923,11 @@ test("a touchend before blur settles the momentum scroll and the daily tip opens
     scroller.dispatchEvent(touch);
     scroller.scrollTop = 48;
     scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
-    scroller.dispatchEvent(end);
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 700));
+      await new Promise((resolve) => setTimeout(resolve, 600));
     });
-    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the momentum scroll keeps the daily tip closed after the finger lifts");
+    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the momentum scroll keeps the daily tip closed while the finger is down");
+    scroller.dispatchEvent(end);
     dom.window.dispatchEvent(new dom.window.Event("blur"));
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 250));
@@ -22747,16 +22953,23 @@ test("a scroll after blur keeps the momentum fallback and the daily tip opens", 
     scroller.dispatchEvent(touch);
     scroller.scrollTop = 48;
     scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
-    scroller.dispatchEvent(end);
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 700));
+      await new Promise((resolve) => setTimeout(resolve, 600));
     });
-    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the momentum scroll keeps the daily tip closed after the finger lifts");
+    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the momentum scroll keeps the daily tip closed while the finger is down");
+    scroller.dispatchEvent(end);
     dom.window.dispatchEvent(new dom.window.Event("blur"));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 80));
+    });
     scroller.scrollTop = 80;
     scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 250));
+      await new Promise((resolve) => setTimeout(resolve, 80));
+    });
+    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the daily tip stays closed while the scroll after blur is still settling");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200));
     });
     assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the daily tip opens after the scroll following blur settles");
   } finally {
@@ -22779,11 +22992,11 @@ test("a touchend before hiding the page settles the momentum scroll and the dail
     scroller.dispatchEvent(touch);
     scroller.scrollTop = 48;
     scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
-    scroller.dispatchEvent(end);
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 700));
+      await new Promise((resolve) => setTimeout(resolve, 600));
     });
-    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the momentum scroll keeps the daily tip closed after the finger lifts");
+    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the momentum scroll keeps the daily tip closed while the finger is down");
+    scroller.dispatchEvent(end);
     Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
     document.dispatchEvent(new dom.window.Event("visibilitychange"));
     await act(async () => {
@@ -22810,17 +23023,24 @@ test("a scroll after hiding the page keeps the momentum fallback and the daily t
     scroller.dispatchEvent(touch);
     scroller.scrollTop = 48;
     scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
-    scroller.dispatchEvent(end);
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 700));
+      await new Promise((resolve) => setTimeout(resolve, 600));
     });
-    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the momentum scroll keeps the daily tip closed after the finger lifts");
+    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the momentum scroll keeps the daily tip closed while the finger is down");
+    scroller.dispatchEvent(end);
     Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
     document.dispatchEvent(new dom.window.Event("visibilitychange"));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 80));
+    });
     scroller.scrollTop = 80;
     scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 250));
+      await new Promise((resolve) => setTimeout(resolve, 80));
+    });
+    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the daily tip stays closed while the scroll after the hidden page is still settling");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200));
     });
     assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the daily tip opens after the scroll following the hidden page settles");
   } finally {
