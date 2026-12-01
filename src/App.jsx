@@ -952,8 +952,8 @@ function trackedMousePointerReleased(event) {
   if (!event || event.pointerType === "pen" || event.pointerType === "touch") return false;
   if (event.pointerId == null || !scrollbarMousePointerIds.has(event.pointerId)) return false;
   if (event.type === "pointercancel") return true;
-  if (event.button != null && event.button !== 0) return false;
   if (typeof event.buttons === "number" && (event.buttons & 1) === 1) return false;
+  if (event.button != null && event.button !== 0 && typeof event.buttons !== "number") return false;
   return true;
 }
 
