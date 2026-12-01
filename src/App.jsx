@@ -997,8 +997,9 @@ function noteScrollbarMouseUp(event) {
     consumePenReleaseCompat();
     return;
   }
-  if (event?.button != null && event.button !== 0) return;
   if (mouseButtonsRemain(event)) return;
+  const finalMouseRelease = typeof event?.buttons === "number" && event.buttons === 0 && (scrollbarMouseHeld || scrollbarMouseDown);
+  if (event?.button != null && event.button !== 0 && !finalMouseRelease) return;
   if (metadataFreeMouse(event) && scrollbarMousePointerIds.size > 0) return;
   if (blankTrackedPointerMove(event)) return;
   if (mismatchedTrackedMouse(event)) return;

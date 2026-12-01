@@ -11431,6 +11431,60 @@ test("a second button release after the primary button lifts opens the daily tip
   }
 });
 
+test("a second mouse release clears a mouse gutter press after the primary button lifts", async () => {
+  const dom = installDom();
+  delete dom.window.onscrollend;
+  listenForTrustedScrollbarScroll(dom);
+  const { root, scroller } = await openHomeForScrollbarTip(dom);
+  const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
+  try {
+    Object.defineProperty(scroller, "offsetWidth", { configurable: true, get: () => 400 });
+    Object.defineProperty(scroller, "clientWidth", { configurable: true, get: () => 384 });
+    dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+      if (this === scroller) return { x: 0, y: 80, top: 80, left: 0, right: 400, bottom: 400, width: 400, height: 320, toJSON() { return this; } };
+      return originalRect.call(this);
+    };
+    scroller.scrollTop = 160;
+    await act(async () => {
+      scroller.dispatchEvent(new dom.window.MouseEvent("mousedown", {
+        bubbles: true, button: 0, buttons: 1, clientX: 392, clientY: 200,
+      }));
+      scroller.dispatchEvent(new dom.window.CustomEvent("scroll", { bubbles: true, detail: "scrollbar" }));
+      await new Promise((resolve) => setTimeout(resolve, 700));
+    });
+    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "a mouse gutter press keeps the daily tip closed");
+    await act(async () => {
+      scroller.dispatchEvent(new dom.window.MouseEvent("mouseup", {
+        bubbles: true, button: 0, buttons: 2, clientX: 392, clientY: 200,
+      }));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "a primary mouse release leaves the second button holding the daily tip closed");
+    const secondRelease = new dom.window.MouseEvent("mouseup", {
+      bubbles: true, button: 2, buttons: 0, clientX: 392, clientY: 200,
+    });
+    assert.equal(secondRelease.button === 2, true, "the second mouse release is the secondary button");
+    assert.equal(secondRelease.buttons === 0, true, "the second mouse release leaves every button up");
+    assert.equal(secondRelease.pointerId == null, true, "the second mouse release carries no pointer id");
+    await act(async () => {
+      scroller.dispatchEvent(secondRelease);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    const dialog = document.querySelector("[aria-label=\"Today's Health Tip\"]");
+    const frame = document.getElementById("nh-modal-root")?.parentElement;
+    const background = frame ? [...frame.children].find((el) => el.id !== "nh-modal-root" && el.contains(scroller)) : null;
+    assert.equal(!!dialog, true, "the second mouse release opens the daily tip after every button is up");
+    assert.equal(dialog.getAttribute("aria-modal") === "false", true, "the second mouse release opens a modeless daily tip");
+    assert.equal(!!background, true, "Home remains behind the daily tip");
+    assert.equal(background.inert === true, false, "the second mouse release leaves Home active");
+    assert.equal(scroller.scrollTop === 160, true, "the second mouse release keeps the scroll offset");
+  } finally {
+    dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
+    await act(async () => { root.unmount(); });
+    dom.release();
+  }
+});
+
 test("a strict render keeps an unclassified scroll on a modeless daily tip", async () => {
   const dom = installDom();
   const originalAdd = dom.window.document.addEventListener.bind(dom.window.document);
