@@ -576,8 +576,10 @@ let scrollbarMouseDown = false;
 let scrollbarMouseHeld = false;
 let scrollbarPenPressCompat = false;
 let scrollbarPenReleaseCompat = false;
+let scrollbarPenMoveCompat = false;
 let scrollbarPenPressTimer = 0;
 let scrollbarPenReleaseTimer = 0;
+let scrollbarPenMoveTimer = 0;
 let scrollbarScrollSettled = false;
 const scrollbarPointers = new Set();
 const scrollbarGutterPointers = new Set();
@@ -782,6 +784,15 @@ function expectPenCompat(kind) {
     }, 0);
     return;
   }
+  if (kind === "move") {
+    scrollbarPenMoveCompat = true;
+    if (scrollbarPenMoveTimer) clearTimeout(scrollbarPenMoveTimer);
+    scrollbarPenMoveTimer = setTimeout(() => {
+      scrollbarPenMoveTimer = 0;
+      scrollbarPenMoveCompat = false;
+    }, 0);
+    return;
+  }
   scrollbarPenReleaseCompat = true;
   if (scrollbarPenReleaseTimer) clearTimeout(scrollbarPenReleaseTimer);
   scrollbarPenReleaseTimer = setTimeout(() => {
@@ -802,13 +813,20 @@ function consumePenReleaseCompat() {
   scrollbarPenReleaseTimer = 0;
 }
 
+function consumePenMoveCompat() {
+  scrollbarPenMoveCompat = false;
+  if (scrollbarPenMoveTimer) clearTimeout(scrollbarPenMoveTimer);
+  scrollbarPenMoveTimer = 0;
+}
+
 function clearPenCompat() {
   consumePenPressCompat();
   consumePenReleaseCompat();
+  consumePenMoveCompat();
 }
 
 function penContactOpen() {
-  if (scrollbarPenPressCompat || scrollbarPenReleaseCompat) return true;
+  if (scrollbarPenPressCompat || scrollbarPenReleaseCompat || scrollbarPenMoveCompat) return true;
   for (const id of scrollbarPointers) {
     if (!scrollbarMousePointerIds.has(id)) return true;
   }
@@ -866,8 +884,21 @@ function releaseMouseScrollbar(event) {
   if (scrollbarSurface instanceof HTMLElement) releaseScrollbarHold();
 }
 
+function trackedMousePointerReleased(event) {
+  if (!event || event.pointerType === "pen" || event.pointerType === "touch") return false;
+  if (event.pointerId == null || !scrollbarMousePointerIds.has(event.pointerId)) return false;
+  if (event.button != null && event.button !== 0) return false;
+  if (typeof event.buttons === "number" && (event.buttons & 1) === 1) return false;
+  return true;
+}
+
 function noteScrollbarMouseButtons(event) {
-  if (!event || event.pointerType === "touch" || event.pointerType === "pen" || scrollbarPenPressCompat || scrollbarPenReleaseCompat) return;
+  if (!event || event.pointerType === "touch") return;
+  if (event.pointerType === "pen") {
+    expectPenCompat("move");
+    return;
+  }
+  if (scrollbarPenPressCompat || scrollbarPenReleaseCompat || scrollbarPenMoveCompat) return;
   if (typeof event.buttons !== "number") return;
   const held = (event.buttons & 1) === 1;
   const mousePointerHeld = scrollbarMousePointerIds.size > 0;
@@ -935,6 +966,10 @@ function noteScrollbarPointerUp(event) {
   if (event.pointerType === "pen" && (scrollbarMouseHeld || scrollbarMouseDown)) {
     if (event.pointerId != null && scrollbarPointers.has(event.pointerId)) forgetScrollbarPointer(event.pointerId);
     return;
+  }
+  if (trackedMousePointerReleased(event)) {
+    scrollbarMouseDown = false;
+    scrollbarMouseHeld = false;
   }
   if (scrollbarAmbiguous && (event.button == null || event.button === 0)) {
     const tracked = event.pointerId != null && scrollbarPointers.has(event.pointerId);
