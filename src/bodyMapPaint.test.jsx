@@ -11391,6 +11391,22 @@ test("a second button release after the primary button lifts opens the daily tip
       await new Promise((resolve) => setTimeout(resolve, 50));
     });
     assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "releasing the primary button first leaves the gutter press holding the daily tip closed");
+    const chordRelease = new dom.window.PointerEvent("pointerup", {
+      bubbles: true, pointerId: 17, pointerType: "mouse", button: 0, buttons: 2, clientX: 392, clientY: 200,
+    });
+    const chordMove = new dom.window.PointerEvent("pointermove", {
+      bubbles: true, pointerId: 17, pointerType: "mouse", button: 0, buttons: 2, clientX: 392, clientY: 200,
+    });
+    assert.equal(chordRelease.button === 0, true, "the chord release is the primary button");
+    assert.equal(chordRelease.buttons === 2, true, "the chord release keeps the second button down");
+    assert.equal(chordMove.buttons === 2, true, "the chord move keeps the second button down");
+    await act(async () => {
+      scroller.dispatchEvent(chordRelease);
+      scroller.dispatchEvent(chordMove);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "a primary release while the second button is down leaves the gutter press holding the daily tip closed");
+    assert.equal(scroller.scrollTop === 160, true, "a primary release while the second button is down keeps the scroll offset");
     const terminalRelease = new dom.window.PointerEvent("pointerup", {
       bubbles: true, pointerId: 17, pointerType: "mouse", button: 2, buttons: 0, clientX: 392, clientY: 200,
     });
