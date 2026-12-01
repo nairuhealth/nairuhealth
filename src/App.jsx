@@ -11577,6 +11577,8 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
         ? event.pointerId
         : (mouseChordKeyRef.current != null ? mouseChordKeyRef.current : (scrollerPresses.size === 1 ? [...scrollerPresses][0] : null));
       if (key == null) return;
+      voicePrimarySettledRef.current.delete(key);
+      dropVoiceSuccess(key);
       if (voicePointersRef.current.has(key) && voiceOriginRef.current.get(key)?.onVoice === true) return;
       voiceRejectedRef.current.delete(key);
       voiceEvictedHeldRef.current.delete(key);
@@ -11838,6 +11840,15 @@ export function ScrollAndVoice({ scrollKey, screenKey = scrollKey, className, on
       if (document.visibilityState === "hidden") releaseInterruptedPress();
     };
     const onOutsidePointerDown = (event) => {
+      if (
+        event
+        && event.pointerType !== "pen"
+        && event.pointerType !== "touch"
+        && !touchCompatMouse(event)
+        && typeof event.pointerId === "number"
+      ) {
+        mouseChordKeyRef.current = event.pointerId;
+      }
       if (event.button != null && event.button !== 0) return;
       const target = eventElement(event);
       const closest = target && typeof target.closest === "function" ? target.closest.bind(target) : null;

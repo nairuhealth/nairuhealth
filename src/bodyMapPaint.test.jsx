@@ -5698,6 +5698,89 @@ test("a final secondary Voice release keeps the one assistant opening", async ()
   dom.release();
 });
 
+test("a secondary press on the status bar lets the primary Voice press open the assistant", async () => {
+  const dom = installDom();
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <>
+        <button type="button" aria-label="Status bar">Status</button>
+        <ScrollAndVoice scrollKey="home" onVoice={() => opened.push("voice")}>
+          <button type="button">Home</button>
+        </ScrollAndVoice>
+      </>,
+    );
+  });
+  const status = document.querySelector('button[aria-label="Status bar"]');
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  const point = { clientX: 20, clientY: 20 };
+  assert.equal(status.closest("[data-app-scroll], [data-app-footer]") == null, true, "the status bar sits outside the scroller and the footer");
+  await act(async () => {
+    status.dispatchEvent(new dom.window.PointerEvent("pointerdown", {
+      bubbles: true, pointerId: 12, pointerType: "mouse", button: 2, buttons: 2, clientX: 8, clientY: 8,
+    }));
+    voice.dispatchEvent(new dom.window.MouseEvent("mousedown", {
+      bubbles: true, button: 0, buttons: 3, ...point,
+    }));
+    voice.dispatchEvent(new dom.window.MouseEvent("mouseup", {
+      bubbles: true, button: 0, buttons: 2, ...point,
+    }));
+    voice.dispatchEvent(new dom.window.PointerEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, pointerId: 12, pointerType: "mouse", button: 0, buttons: 2, ...point,
+    }));
+  });
+  assert.equal(opened.length === 1, true, "the primary Voice press opens the assistant after the status bar press");
+  assert.equal(opened[0] === "voice", true, "the primary Voice press opens the assistant");
+  await act(async () => { root.unmount(); });
+  dom.release();
+});
+
+test("a second primary Voice press opens the assistant after the secondary button comes up", async () => {
+  const dom = installDom();
+  const opened = [];
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => {
+    root.render(
+      <ScrollAndVoice scrollKey="home" onVoice={() => opened.push("voice")}>
+        <button type="button">Home</button>
+      </ScrollAndVoice>,
+    );
+  });
+  const voice = document.querySelector('button[aria-label="Voice assistant"]');
+  const point = { clientX: 20, clientY: 20 };
+  await act(async () => {
+    voice.dispatchEvent(new dom.window.PointerEvent("pointerdown", {
+      bubbles: true, pointerId: 8, pointerType: "mouse", button: 0, buttons: 1, ...point,
+    }));
+    voice.dispatchEvent(new dom.window.MouseEvent("mouseup", {
+      bubbles: true, button: 0, buttons: 2, ...point,
+    }));
+    voice.dispatchEvent(new dom.window.PointerEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, pointerId: 8, pointerType: "mouse", button: 0, buttons: 2, ...point,
+    }));
+  });
+  assert.equal(opened.length === 1, true, "the first primary Voice release opens the assistant while the second button stays down");
+  await act(async () => {
+    voice.dispatchEvent(new dom.window.MouseEvent("mousedown", {
+      bubbles: true, button: 0, buttons: 3, ...point,
+    }));
+    voice.dispatchEvent(new dom.window.PointerEvent("pointerup", {
+      bubbles: true, pointerId: 8, pointerType: "mouse", button: 2, buttons: 1, ...point,
+    }));
+    voice.dispatchEvent(new dom.window.PointerEvent("pointerup", {
+      bubbles: true, pointerId: 8, pointerType: "mouse", button: 0, buttons: 0, ...point,
+    }));
+    voice.dispatchEvent(new dom.window.PointerEvent("click", {
+      bubbles: true, cancelable: true, detail: 1, pointerId: 8, pointerType: "mouse", button: 0, buttons: 0, ...point,
+    }));
+  });
+  assert.equal(opened.length === 2, true, "the second primary Voice release opens the assistant after the secondary button comes up");
+  assert.equal(opened[1] === "voice", true, "the second primary Voice release opens the assistant");
+  await act(async () => { root.unmount(); });
+  dom.release();
+});
+
 test("a polite Voice status announces the result and the reminder while focus stays put", async () => {
   const dom = installDom();
   const modalRoot = document.createElement("div");
