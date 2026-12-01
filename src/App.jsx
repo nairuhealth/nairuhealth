@@ -574,10 +574,14 @@ let scrollbarUnclassified = false;
 let scrollbarUnclassifiedModeless = false;
 let scrollbarMouseDown = false;
 let scrollbarMouseHeld = false;
-let scrollbarPenCompatibility = false;
+let scrollbarPenPressCompat = false;
+let scrollbarPenReleaseCompat = false;
+let scrollbarPenPressTimer = 0;
+let scrollbarPenReleaseTimer = 0;
 let scrollbarScrollSettled = false;
 const scrollbarPointers = new Set();
 const scrollbarGutterPointers = new Set();
+const scrollbarMousePointerIds = new Set();
 let scrollbarSkipsFocusRestore = false;
 
 function scrollbarHeld() {
@@ -768,15 +772,63 @@ function scheduleScrollbarIdle() {
   scrollbarTimer = setTimeout(releaseScrollbarHold, 120);
 }
 
-function armPenCompatibilityMouse() {
-  scrollbarPenCompatibility = true;
-  queueMicrotask(() => {
-    scrollbarPenCompatibility = false;
-  });
+function expectPenCompat(kind) {
+  if (kind === "press") {
+    scrollbarPenPressCompat = true;
+    if (scrollbarPenPressTimer) clearTimeout(scrollbarPenPressTimer);
+    scrollbarPenPressTimer = setTimeout(() => {
+      scrollbarPenPressTimer = 0;
+      scrollbarPenPressCompat = false;
+    }, 0);
+    return;
+  }
+  scrollbarPenReleaseCompat = true;
+  if (scrollbarPenReleaseTimer) clearTimeout(scrollbarPenReleaseTimer);
+  scrollbarPenReleaseTimer = setTimeout(() => {
+    scrollbarPenReleaseTimer = 0;
+    scrollbarPenReleaseCompat = false;
+  }, 0);
+}
+
+function consumePenPressCompat() {
+  scrollbarPenPressCompat = false;
+  if (scrollbarPenPressTimer) clearTimeout(scrollbarPenPressTimer);
+  scrollbarPenPressTimer = 0;
+}
+
+function consumePenReleaseCompat() {
+  scrollbarPenReleaseCompat = false;
+  if (scrollbarPenReleaseTimer) clearTimeout(scrollbarPenReleaseTimer);
+  scrollbarPenReleaseTimer = 0;
+}
+
+function clearPenCompat() {
+  consumePenPressCompat();
+  consumePenReleaseCompat();
+}
+
+function forgetScrollbarPointer(id) {
+  scrollbarPointers.delete(id);
+  scrollbarGutterPointers.delete(id);
+  scrollbarMousePointerIds.delete(id);
+}
+
+function retireMousePointersForButtonUp(event) {
+  const id = event?.pointerId;
+  const identified = typeof event?.pointerType === "string" && typeof id === "number";
+  if (identified && scrollbarMousePointerIds.has(id)) {
+    forgetScrollbarPointer(id);
+    return;
+  }
+  if (identified && scrollbarPointers.has(id)) return;
+  for (const mouseId of [...scrollbarMousePointerIds]) forgetScrollbarPointer(mouseId);
 }
 
 function noteScrollbarMouseDown(event) {
-  if (scrollbarPenCompatibility || event?.pointerType === "pen") return;
+  if (event?.pointerType === "pen" || scrollbarPenPressCompat) {
+    consumePenPressCompat();
+    return;
+  }
   if (event?.button != null && event.button !== 0) return;
   scrollbarMouseDown = true;
   if (scrollbarTimer) clearTimeout(scrollbarTimer);
@@ -785,8 +837,10 @@ function noteScrollbarMouseDown(event) {
   if (scroller instanceof HTMLElement) holdScrollbarSurface(scroller, true);
 }
 
-function releaseMouseScrollbar() {
+function releaseMouseScrollbar(event) {
+  retireMousePointersForButtonUp(event);
   const mouseOwned = scrollbarAmbiguous && (scrollbarMouseHeld || scrollbarMouseDown);
+  const confirmedSurface = scrollbarConfirmed && scrollbarSurface instanceof HTMLElement;
   scrollbarMouseDown = false;
   scrollbarMouseHeld = false;
   if (scrollbarPointerHeld()) return;
@@ -795,7 +849,8 @@ function releaseMouseScrollbar() {
     return;
   }
   if (scrollEndSupported() && scrollbarAwaitingScrollEnd && !scrollbarScrollSettled) return;
-  if (scrollbarBrowserOwned && !scrollEndSupported()) {
+  if ((scrollbarBrowserOwned || confirmedSurface) && !scrollEndSupported()) {
+    scrollbarBrowserOwned = true;
     if (scrollbarSurface instanceof HTMLElement || scrollbarTimer) settleBrowserOwnedScrollbar();
     else scrollbarBrowserOwned = false;
     return;
@@ -804,20 +859,23 @@ function releaseMouseScrollbar() {
 }
 
 function noteScrollbarMouseButtons(event) {
-  if (!event || event.pointerType === "touch" || event.pointerType === "pen" || scrollbarPenCompatibility) return;
+  if (!event || event.pointerType === "touch" || event.pointerType === "pen" || scrollbarPenPressCompat || scrollbarPenReleaseCompat) return;
   if (typeof event.buttons !== "number") return;
   const held = (event.buttons & 1) === 1;
   if (!held && (scrollbarMouseHeld || scrollbarMouseDown)) {
-    releaseMouseScrollbar();
+    releaseMouseScrollbar(event);
     return;
   }
   scrollbarMouseHeld = held;
 }
 
 function noteScrollbarMouseUp(event) {
-  if (scrollbarPenCompatibility || event?.pointerType === "pen") return;
+  if (event?.pointerType === "pen" || scrollbarPenReleaseCompat) {
+    consumePenReleaseCompat();
+    return;
+  }
   if (event?.button != null && event.button !== 0) return;
-  releaseMouseScrollbar();
+  releaseMouseScrollbar(event);
 }
 
 function armScrollbarIdle() {
@@ -842,6 +900,7 @@ function scrollbarTipStaysNonModal() {
 function noteScrollbarPointerDown(event) {
   if (!event || event.pointerType === "touch") return;
   if (event.button != null && event.button !== 0) return;
+  if (event.pointerType === "pen") expectPenCompat("press");
   if (event.pointerId == null) return;
   const scroller = scrollbarScrollerAt(event);
   if (scrollbarBrowserOwned && !(scroller instanceof HTMLElement)) {
@@ -849,6 +908,7 @@ function noteScrollbarPointerDown(event) {
     return;
   }
   scrollbarPointers.add(event.pointerId);
+  if (event.pointerType !== "pen") scrollbarMousePointerIds.add(event.pointerId);
   if (scroller instanceof HTMLElement) {
     scrollbarGutterPointers.add(event.pointerId);
     holdScrollbarSurface(scroller, true);
@@ -861,27 +921,22 @@ function noteScrollbarPointerDown(event) {
 
 function noteScrollbarPointerUp(event) {
   if (!event || event.pointerType === "touch") return;
+  if (event.pointerType === "pen" && event.type === "pointerup") expectPenCompat("release");
   if (event.pointerType === "pen" && (scrollbarMouseHeld || scrollbarMouseDown)) {
-    if (event.pointerId != null && scrollbarPointers.has(event.pointerId)) {
-      scrollbarPointers.delete(event.pointerId);
-      scrollbarGutterPointers.delete(event.pointerId);
-    }
-    if (event.type === "pointerup") armPenCompatibilityMouse();
+    if (event.pointerId != null && scrollbarPointers.has(event.pointerId)) forgetScrollbarPointer(event.pointerId);
     return;
   }
   if (scrollbarAmbiguous && (event.button == null || event.button === 0)) {
     const tracked = event.pointerId != null && scrollbarPointers.has(event.pointerId);
     if (!tracked) return;
-    scrollbarPointers.delete(event.pointerId);
-    scrollbarGutterPointers.delete(event.pointerId);
+    forgetScrollbarPointer(event.pointerId);
     if (scrollbarPointerHeld() || scrollbarMouseDown || scrollbarMouseHeld) return;
     finishAmbiguousScrollbar();
     return;
   }
   if (event.pointerId == null || !scrollbarPointers.has(event.pointerId)) return;
   const gutterPointer = scrollbarGutterPointers.has(event.pointerId);
-  scrollbarPointers.delete(event.pointerId);
-  scrollbarGutterPointers.delete(event.pointerId);
+  forgetScrollbarPointer(event.pointerId);
   if (scrollbarPointerHeld()) return;
   if (scrollbarAwaitingScrollEnd && scrollEndSupported() && !scrollbarScrollSettled) return;
   if (!(scrollbarSurface instanceof HTMLElement)) return;
@@ -895,6 +950,8 @@ function noteScrollbarPointerUp(event) {
 function releaseScrollbarOnFocusLoss() {
   scrollbarPointers.clear();
   scrollbarGutterPointers.clear();
+  scrollbarMousePointerIds.clear();
+  clearPenCompat();
   scrollbarMouseDown = false;
   scrollbarMouseHeld = false;
   if (scrollbarSurface) {
@@ -1843,9 +1900,10 @@ export function bindAppScrollListeners() {
     document.removeEventListener("mouseup", noteScrollbarMouseUp, true);
     scrollbarMouseDown = false;
     scrollbarMouseHeld = false;
-    scrollbarPenCompatibility = false;
+    clearPenCompat();
     scrollbarPointers.clear();
     scrollbarGutterPointers.clear();
+    scrollbarMousePointerIds.clear();
     document.removeEventListener("wheel", onWheel, true);
     document.removeEventListener("touchstart", onTouchStart, true);
     document.removeEventListener("touchend", onTouchEnd, true);
