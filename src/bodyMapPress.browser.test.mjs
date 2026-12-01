@@ -1395,7 +1395,7 @@ appBrowserTest("a browser-owned Home scrollbar drag keeps the daily tip closed w
     assert.ok(dragged.top > before, "the browser-owned thumb moves Home");
     const whileMoving = await evaluate(`!!document.querySelector("[aria-label=\\"Today's Health Tip\\"]")`);
     assert.equal(whileMoving, false, "the daily tip stays closed while the browser-owned thumb is moving");
-    await new Promise((resolve) => setTimeout(resolve, 700));
+    await new Promise((resolve) => setTimeout(resolve, 1600));
     const held = await evaluate(`(() => {
       const scroller = document.querySelector("[data-app-scroll]");
       return { open: !!document.querySelector("[aria-label=\\"Today's Health Tip\\"]"), top: scroller.scrollTop };

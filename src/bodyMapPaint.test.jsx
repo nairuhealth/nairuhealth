@@ -9791,6 +9791,59 @@ test("a native scrollbar scroll with no press keeps the daily tip closed until t
   }
 });
 
+test("a native scrollbar scroll keeps the daily tip closed through scroll end until the pointer releases", async () => {
+  const dom = installDom();
+  const originalAdd = dom.window.document.addEventListener.bind(dom.window.document);
+  dom.window.document.addEventListener = function addEventListener(type, listener, options) {
+    if (type !== "scroll") return originalAdd(type, listener, options);
+    return originalAdd(type, function onScroll(event) {
+      const seen = event?.detail === "native" ? new Proxy(event, {
+        get(target, prop) {
+          if (prop === "isTrusted") return true;
+          const value = Reflect.get(target, prop, target);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      }) : event;
+      return listener.call(this, seen);
+    }, options);
+  };
+  dom.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe() {}
+    disconnect() {}
+  };
+  globalThis.ResizeObserver = dom.window.ResizeObserver;
+  document.body.innerHTML = "<div id=\"root\"></div>";
+  const root = createRoot(document.getElementById("root"));
+  try {
+    await act(async () => { root.render(<App />); });
+    const start = [...document.querySelectorAll("button")].find((button) => button.textContent.includes("Get Started"));
+    await act(async () => {
+      start.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+    });
+    const scroller = document.querySelector("[data-app-scroll]");
+    assert.equal("onscrollend" in dom.window, true, "the native scrollbar pause keeps scroll end");
+    scroller.scrollTop = 160;
+    await act(async () => {
+      scroller.dispatchEvent(new dom.window.CustomEvent("scroll", { bubbles: true, detail: "native" }));
+      scroller.dispatchEvent(new dom.window.Event("scrollend", { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 1600));
+    });
+    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "a native scrollbar pause keeps the daily tip closed through scroll end");
+    assert.equal(scroller.scrollTop === 160, true, "a native scrollbar pause keeps the scroll offset through scroll end");
+    await act(async () => {
+      document.dispatchEvent(new dom.window.MouseEvent("mouseup", { bubbles: true, button: 0, buttons: 0 }));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    const dialog = document.querySelector("[aria-label=\"Today's Health Tip\"]");
+    assert.equal(!!dialog, true, "the pointer release opens the daily tip after scroll end");
+    assert.equal(scroller.scrollTop === 160, true, "the pointer release keeps the scroll offset after scroll end");
+  } finally {
+    await act(async () => { root.unmount(); });
+    dom.release();
+  }
+});
+
 test("a More scrollbar press leaves a modeless daily tip modeless on Home", async () => {
   const dom = installDom();
   delete dom.window.onscrollend;

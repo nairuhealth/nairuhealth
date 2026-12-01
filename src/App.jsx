@@ -697,13 +697,36 @@ function settleBrowserOwnedScrollbar() {
   scrollbarAmbiguous = false;
 }
 
+function finishAmbiguousScrollbar() {
+  if (scrollbarTimer) clearTimeout(scrollbarTimer);
+  scrollbarTimer = 0;
+  if (scrollbarPointerHeld() || scrollbarMouseDown) return;
+  if (!(scrollbarSurface instanceof HTMLElement)) {
+    scrollbarBrowserOwned = false;
+    scrollbarAmbiguous = false;
+    scrollbarAwaitingScrollEnd = false;
+    return;
+  }
+  scrollbarIdleNonModal = true;
+  scrollbarSurface = null;
+  scrollbarConfirmed = false;
+  scrollbarAwaitingScrollEnd = false;
+  scrollbarScrollSettled = false;
+  nativeScrollEnded.forEach((notify) => notify(false));
+  flushDeferredReveal();
+  if (modelessDailyTipOpen()) recheckHomeFocusUnderTip();
+  scrollbarBrowserOwned = false;
+  scrollbarAmbiguous = false;
+}
+
 function scheduleScrollbarIdle() {
   if (scrollbarTimer) clearTimeout(scrollbarTimer);
   scrollbarTimer = 0;
   if (scrollbarPointerHeld() || scrollbarMouseDown) return;
   if (scrollEndSupported() && (scrollbarBrowserOwned || scrollbarAwaitingScrollEnd)) return;
   if (scrollbarBrowserOwned && !scrollEndSupported()) {
-    scrollbarTimer = setTimeout(settleBrowserOwnedScrollbar, scrollbarAmbiguous ? 1500 : 120);
+    if (scrollbarAmbiguous) return;
+    scrollbarTimer = setTimeout(settleBrowserOwnedScrollbar, 120);
     return;
   }
   scrollbarTimer = setTimeout(releaseScrollbarHold, 120);
@@ -722,6 +745,10 @@ function noteScrollbarMouseUp(event) {
   if (event?.button != null && event.button !== 0) return;
   scrollbarMouseDown = false;
   if (scrollbarPointerHeld()) return;
+  if (scrollbarAmbiguous) {
+    finishAmbiguousScrollbar();
+    return;
+  }
   if (scrollEndSupported() && scrollbarAwaitingScrollEnd && !scrollbarScrollSettled) return;
   if (scrollbarBrowserOwned && !scrollEndSupported()) {
     if (scrollbarSurface instanceof HTMLElement || scrollbarTimer) settleBrowserOwnedScrollbar();
@@ -771,7 +798,17 @@ function noteScrollbarPointerDown(event) {
 }
 
 function noteScrollbarPointerUp(event) {
-  if (event?.pointerId == null || !scrollbarPointers.has(event.pointerId)) return;
+  if (!event || event.pointerType === "touch") return;
+  if (scrollbarAmbiguous && (event.button == null || event.button === 0)) {
+    if (event.pointerId != null && scrollbarPointers.has(event.pointerId)) {
+      scrollbarPointers.delete(event.pointerId);
+      scrollbarGutterPointers.delete(event.pointerId);
+    }
+    if (scrollbarPointerHeld() || scrollbarMouseDown) return;
+    finishAmbiguousScrollbar();
+    return;
+  }
+  if (event.pointerId == null || !scrollbarPointers.has(event.pointerId)) return;
   const gutterPointer = scrollbarGutterPointers.has(event.pointerId);
   scrollbarPointers.delete(event.pointerId);
   scrollbarGutterPointers.delete(event.pointerId);
@@ -1514,7 +1551,7 @@ function noteNativeScrollEnd(target) {
   const scroller = scrollingHoldTarget(target);
   if (scrollEndSupported() && scroller && scrollbarSurface === scroller) {
     scrollbarScrollSettled = true;
-    if (!scrollbarGutterHeld() && !scrollbarMouseDown) releaseScrollbarHold();
+    if (!scrollbarAmbiguous && !scrollbarGutterHeld() && !scrollbarMouseDown) releaseScrollbarHold();
   }
   if (!scroller || !nativeScrollers.has(scroller)) return;
   if (touchScrollers.has(scroller) && wheelSurfaces.has(scroller)) {
