@@ -865,6 +865,7 @@ function retireMousePointersForButtonUp(event) {
   }
   if (identified && scrollbarPointers.has(id)) return;
   if (metadataFreeMouse(event) && scrollbarMousePointerIds.size > 0) return;
+  if (mismatchedTrackedMouse(event)) return;
   for (const mouseId of [...scrollbarMousePointerIds]) forgetScrollbarPointer(mouseId);
 }
 
@@ -892,6 +893,11 @@ function identifiedMousePointerReleased(event) {
 
 function metadataFreeMouse(event) {
   return !!event && event.pointerType == null && event.pointerId == null && event.sourceCapabilities == null;
+}
+
+function mismatchedTrackedMouse(event) {
+  if (!event || event.pointerType !== "mouse" || typeof event.pointerId !== "number") return false;
+  return scrollbarMousePointerIds.size > 0 && !scrollbarMousePointerIds.has(event.pointerId);
 }
 
 function noteScrollbarMouseDown(event) {
@@ -956,6 +962,7 @@ function noteScrollbarMouseButtons(event) {
   if (ambiguousLegacyMouse(event)) return;
   const mousePointerHeld = scrollbarMousePointerIds.size > 0;
   if (!held && mousePointerHeld && metadataFreeMouse(event)) return;
+  if (!held && mismatchedTrackedMouse(event)) return;
   if (!held && (scrollbarMouseHeld || scrollbarMouseDown || mousePointerHeld)) {
     releaseMouseScrollbar(event);
     return;
@@ -972,6 +979,7 @@ function noteScrollbarMouseUp(event) {
   }
   if (event?.button != null && event.button !== 0) return;
   if (metadataFreeMouse(event) && scrollbarMousePointerIds.size > 0) return;
+  if (mismatchedTrackedMouse(event)) return;
   releaseMouseScrollbar(event);
 }
 
@@ -5198,7 +5206,7 @@ function DailyTipModal({ tip, onClose, returnFocus, modal = true }) {
     <FrameLayer label="Today's Health Tip" onClose={onClose} returnFocus={returnFocus} recheckReturn modal={presentedModal}>
     <div
       className="absolute inset-0 z-30 flex items-end overflow-hidden"
-      style={{ background: "rgba(6,9,20,0.6)", opacity: entered ? 1 : 0, transition: "opacity 0.4s ease", pointerEvents: presentedModal ? "auto" : "none" }}
+      style={{ background: presentedModal ? "rgba(6,9,20,0.6)" : "transparent", opacity: entered ? 1 : 0, transition: "opacity 0.4s ease", pointerEvents: presentedModal ? "auto" : "none" }}
       onClick={presentedModal ? onClose : undefined}
     >
       <div
