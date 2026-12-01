@@ -10537,8 +10537,8 @@ test("a pen hover during a held mouse gutter press keeps the daily tip closed", 
     assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "a pen hover keeps the daily tip closed while the mouse holds the gutter");
     assert.equal(scroller.scrollTop === 160, true, "a pen hover keeps the scroll offset while the mouse holds the gutter");
     await act(async () => {
-      document.dispatchEvent(new dom.window.MouseEvent("mouseup", {
-        bubbles: true, button: 0, buttons: 0, clientX: 392, clientY: 200,
+      scroller.dispatchEvent(new dom.window.PointerEvent("pointerup", {
+        bubbles: true, pointerId: 17, pointerType: "mouse", button: 0, buttons: 0, clientX: 392, clientY: 200,
       }));
       await new Promise((resolve) => setTimeout(resolve, 50));
     });
@@ -10657,8 +10657,8 @@ test("a touch compatibility move leaves a held mouse gutter press holding the da
     assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "a touch compatibility move leaves the daily tip closed while the mouse holds the gutter");
     assert.equal(scroller.scrollTop === 160, true, "a touch compatibility move keeps the scroll offset while the mouse holds the gutter");
     await act(async () => {
-      document.dispatchEvent(new dom.window.MouseEvent("mouseup", {
-        bubbles: true, button: 0, buttons: 0, clientX: 392, clientY: 200,
+      scroller.dispatchEvent(new dom.window.PointerEvent("pointerup", {
+        bubbles: true, pointerId: 17, pointerType: "mouse", button: 0, buttons: 0, clientX: 392, clientY: 200,
       }));
       await new Promise((resolve) => setTimeout(resolve, 50));
     });
@@ -10939,6 +10939,117 @@ test("a buttonless mouse pointer move during a touch opens the daily tip", async
     assert.equal(!!background, true, "Home remains behind the daily tip");
     assert.equal(background.inert === true, false, "a buttonless mouse pointer move during a touch leaves Home active");
     assert.equal(scroller.scrollTop === 160, true, "a buttonless mouse pointer move during a touch keeps the scroll offset");
+  } finally {
+    dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
+    await act(async () => { root.unmount(); });
+    dom.release();
+  }
+});
+
+test("a delayed legacy mouseup leaves a tracked mouse gutter press holding the daily tip closed", async () => {
+  const dom = installDom();
+  delete dom.window.onscrollend;
+  listenForTrustedScrollbarScroll(dom);
+  const { root, scroller } = await openHomeForScrollbarTip(dom);
+  const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
+  try {
+    Object.defineProperty(scroller, "offsetWidth", { configurable: true, get: () => 400 });
+    Object.defineProperty(scroller, "clientWidth", { configurable: true, get: () => 384 });
+    dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+      if (this === scroller) return { x: 0, y: 80, top: 80, left: 0, right: 400, bottom: 400, width: 400, height: 320, toJSON() { return this; } };
+      return originalRect.call(this);
+    };
+    scroller.scrollTop = 160;
+    await act(async () => {
+      scroller.dispatchEvent(new dom.window.PointerEvent("pointerdown", {
+        bubbles: true, pointerId: 17, pointerType: "mouse", button: 0, buttons: 1, clientX: 392, clientY: 200,
+      }));
+      scroller.dispatchEvent(new dom.window.MouseEvent("mousedown", {
+        bubbles: true, button: 0, buttons: 1, clientX: 392, clientY: 200,
+      }));
+      scroller.dispatchEvent(new dom.window.CustomEvent("scroll", { bubbles: true, detail: "scrollbar" }));
+      await new Promise((resolve) => setTimeout(resolve, 700));
+    });
+    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "a held mouse gutter press keeps the daily tip closed");
+    const legacyUp = new dom.window.MouseEvent("mouseup", {
+      bubbles: true, button: 0, buttons: 0, clientX: 40, clientY: 200,
+    });
+    assert.equal(legacyUp.sourceCapabilities == null, true, "the delayed legacy mouseup has no sourceCapabilities");
+    assert.equal(legacyUp.pointerId == null, true, "the delayed legacy mouseup has no pointer id");
+    await act(async () => {
+      document.dispatchEvent(new dom.window.PointerEvent("pointerdown", {
+        bubbles: true, pointerId: 4, pointerType: "touch", button: 0, buttons: 1, clientX: 40, clientY: 200,
+      }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      document.dispatchEvent(legacyUp);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "a delayed legacy mouseup leaves the tracked mouse gutter press holding the daily tip closed");
+    assert.equal(scroller.scrollTop === 160, true, "a delayed legacy mouseup keeps the scroll offset");
+    await act(async () => {
+      scroller.dispatchEvent(new dom.window.PointerEvent("pointerup", {
+        bubbles: true, pointerId: 17, pointerType: "mouse", button: 0, buttons: 0, clientX: 392, clientY: 200,
+      }));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    const dialog = document.querySelector("[aria-label=\"Today's Health Tip\"]");
+    const frame = document.getElementById("nh-modal-root")?.parentElement;
+    const background = frame ? [...frame.children].find((el) => el.id !== "nh-modal-root" && el.contains(scroller)) : null;
+    assert.equal(!!dialog, true, "the tracked mouse pointer release opens the daily tip after the delayed legacy mouseup");
+    assert.equal(dialog.getAttribute("aria-modal") === "false", true, "the tracked mouse pointer release opens a modeless daily tip after the delayed legacy mouseup");
+    assert.equal(!!background, true, "Home remains behind the daily tip");
+    assert.equal(background.inert === true, false, "the tracked mouse pointer release leaves Home active after the delayed legacy mouseup");
+    assert.equal(scroller.scrollTop === 160, true, "the tracked mouse pointer release keeps the scroll offset after the delayed legacy mouseup");
+  } finally {
+    dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
+    await act(async () => { root.unmount(); });
+    dom.release();
+  }
+});
+
+test("a buttonless mouse pointer move during a pen hover opens the daily tip", async () => {
+  const dom = installDom();
+  delete dom.window.onscrollend;
+  listenForTrustedScrollbarScroll(dom);
+  const { root, scroller } = await openHomeForScrollbarTip(dom);
+  const originalRect = dom.window.HTMLElement.prototype.getBoundingClientRect;
+  try {
+    Object.defineProperty(scroller, "offsetWidth", { configurable: true, get: () => 400 });
+    Object.defineProperty(scroller, "clientWidth", { configurable: true, get: () => 384 });
+    dom.window.HTMLElement.prototype.getBoundingClientRect = function getBoundingClientRect() {
+      if (this === scroller) return { x: 0, y: 80, top: 80, left: 0, right: 400, bottom: 400, width: 400, height: 320, toJSON() { return this; } };
+      return originalRect.call(this);
+    };
+    scroller.scrollTop = 160;
+    await act(async () => {
+      scroller.dispatchEvent(new dom.window.PointerEvent("pointerdown", {
+        bubbles: true, pointerId: 17, pointerType: "mouse", button: 0, buttons: 1, clientX: 392, clientY: 200,
+      }));
+      scroller.dispatchEvent(new dom.window.MouseEvent("mousedown", {
+        bubbles: true, button: 0, buttons: 1, clientX: 392, clientY: 200,
+      }));
+      scroller.dispatchEvent(new dom.window.CustomEvent("scroll", { bubbles: true, detail: "scrollbar" }));
+      await new Promise((resolve) => setTimeout(resolve, 700));
+    });
+    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "a held mouse gutter press keeps the daily tip closed");
+    await act(async () => {
+      document.dispatchEvent(new dom.window.PointerEvent("pointermove", {
+        bubbles: true, pointerId: 8, pointerType: "pen", button: -1, buttons: 0, clientX: 392, clientY: 180,
+      }));
+      await new Promise((resolve) => queueMicrotask(resolve));
+      document.dispatchEvent(new dom.window.PointerEvent("pointermove", {
+        bubbles: true, pointerId: 17, pointerType: "mouse", button: 0, buttons: 0, clientX: 392, clientY: 200,
+      }));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    const dialog = document.querySelector("[aria-label=\"Today's Health Tip\"]");
+    const frame = document.getElementById("nh-modal-root")?.parentElement;
+    const background = frame ? [...frame.children].find((el) => el.id !== "nh-modal-root" && el.contains(scroller)) : null;
+    assert.equal(!!dialog, true, "a buttonless mouse pointer move during a pen hover opens the daily tip");
+    assert.equal(dialog.getAttribute("aria-modal") === "false", true, "a buttonless mouse pointer move during a pen hover opens a modeless daily tip");
+    assert.equal(!!background, true, "Home remains behind the daily tip");
+    assert.equal(background.inert === true, false, "a buttonless mouse pointer move during a pen hover leaves Home active");
+    assert.equal(scroller.scrollTop === 160, true, "a buttonless mouse pointer move during a pen hover keeps the scroll offset");
   } finally {
     dom.window.HTMLElement.prototype.getBoundingClientRect = originalRect;
     await act(async () => { root.unmount(); });
