@@ -897,7 +897,7 @@ function metadataFreeMouse(event) {
 }
 
 function mismatchedTrackedMouse(event) {
-  if (!event || event.pointerType !== "mouse" || typeof event.pointerId !== "number") return false;
+  if (!event || typeof event.pointerId !== "number") return false;
   return scrollbarMousePointerIds.size > 0 && !scrollbarMousePointerIds.has(event.pointerId);
 }
 
