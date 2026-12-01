@@ -16521,7 +16521,7 @@ test("a family strip keeps its own scroll hold while the page stays still", asyn
       strip.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
       await new Promise((resolve) => setTimeout(resolve, 150));
     });
-    assert.equal(voice.getAttribute("data-voice-docked"), "false", "a touch scroll on the family strip keeps the voice button floating past the takeover");
+    assert.equal(voice.getAttribute("data-voice-docked"), "true", "a cancelled touch scroll on the family strip docks the voice button once that scroll goes idle");
     assert.equal(scroller.scrollTop, parked, "a touch scroll on the family strip keeps the page still");
     await act(async () => {
       strip.dispatchEvent(new dom.window.Event("scrollend", { bubbles: true }));
@@ -22750,6 +22750,73 @@ test("a blur clears a held mouse button so the next scrollbar drag opens the dai
     });
     const dialog = document.querySelector("[aria-label=\"Today's Health Tip\"]");
     assert.equal(!!dialog && dialog.getAttribute("aria-modal") !== "true", true, "the next scrollbar drag opens the modeless tip with the abandoned button cleared");
+  } finally {
+    await act(async () => { root.unmount(); });
+    dom.release();
+  }
+});
+
+test("a cancelled touch that never reaches scrollend opens the daily tip once the scroll goes idle", async () => {
+  const dom = installDom();
+  if (!("onscrollend" in dom.window)) dom.window.onscrollend = null;
+  const { root, scroller } = await openHomeForScrollbarTip(dom);
+  const touch = new dom.window.Event("touchstart", { bubbles: true, cancelable: true });
+  Object.defineProperty(touch, "changedTouches", { value: [{ identifier: 31, target: scroller }] });
+  Object.defineProperty(touch, "touches", { value: [{ identifier: 31, target: scroller }] });
+  const cancel = new dom.window.Event("touchcancel", { bubbles: true, cancelable: true });
+  Object.defineProperty(cancel, "changedTouches", { value: [{ identifier: 31, target: scroller }] });
+  Object.defineProperty(cancel, "touches", { value: [] });
+  try {
+    scroller.dispatchEvent(touch);
+    scroller.scrollTop = 48;
+    scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 600));
+    });
+    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the daily tip stays closed while the touch is tracked");
+    scroller.dispatchEvent(cancel);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    });
+    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the daily tip opens once the cancelled touch goes idle");
+  } finally {
+    await act(async () => { root.unmount(); });
+    dom.release();
+  }
+});
+
+test("a scroll after a cancelled touch refreshes the idle fallback and the daily tip opens", async () => {
+  const dom = installDom();
+  if (!("onscrollend" in dom.window)) dom.window.onscrollend = null;
+  const { root, scroller } = await openHomeForScrollbarTip(dom);
+  const touch = new dom.window.Event("touchstart", { bubbles: true, cancelable: true });
+  Object.defineProperty(touch, "changedTouches", { value: [{ identifier: 33, target: scroller }] });
+  Object.defineProperty(touch, "touches", { value: [{ identifier: 33, target: scroller }] });
+  const cancel = new dom.window.Event("touchcancel", { bubbles: true, cancelable: true });
+  Object.defineProperty(cancel, "changedTouches", { value: [{ identifier: 33, target: scroller }] });
+  Object.defineProperty(cancel, "touches", { value: [] });
+  try {
+    scroller.dispatchEvent(touch);
+    scroller.scrollTop = 48;
+    scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 600));
+    });
+    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the daily tip stays closed while the touch is tracked");
+    scroller.dispatchEvent(cancel);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 80));
+    });
+    scroller.scrollTop = 80;
+    scroller.dispatchEvent(new dom.window.Event("scroll", { bubbles: true }));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 80));
+    });
+    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), false, "the daily tip stays closed while the scroll after the cancelled touch is still settling");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    });
+    assert.equal(!!document.querySelector("[aria-label=\"Today's Health Tip\"]"), true, "the daily tip opens once that scroll after the cancelled touch goes idle");
   } finally {
     await act(async () => { root.unmount(); });
     dom.release();

@@ -1015,12 +1015,17 @@ function releaseGestureTrackingIfIdle() {
   gestureOffsetSealed = false;
 }
 
+function liveTouchRemains() {
+  for (const id of nativeTouchContacts) {
+    if (!cancelledTouchContacts.has(id)) return true;
+  }
+  return false;
+}
+
 function sealOffsetFromCancelledContacts() {
   if (cancelledTouchContacts.size === 0) return;
   if (keyboardActivationHeld() || scrollerPresses.size > 0 || wheelScrollActive || nativeScrollers.size > 0 || scrollTakeovers > 0) return;
-  for (const id of nativeTouchContacts) {
-    if (!cancelledTouchContacts.has(id)) return;
-  }
+  if (liveTouchRemains()) return;
   gestureOffsetSealed = true;
   clearReleaseKeepsOffset();
 }
@@ -1030,6 +1035,25 @@ function clearScrollTakeover() {
   scrollTakeovers = 0;
   scrollTakeoverTimers.forEach((timer) => clearTimeout(timer));
   scrollTakeoverTimers.clear();
+}
+
+function settleCancelledScroller(scroller) {
+  const timer = nativeScrollTimers.get(scroller);
+  if (timer) clearTimeout(timer);
+  nativeScrollTimers.delete(scroller);
+  wheelSurfaces.delete(scroller);
+  touchScrollers.delete(scroller);
+  nativeScrollers.delete(scroller);
+  if (wheelSurfaces.size === 0) {
+    wheelScrollActive = false;
+    wheelScrollPending = false;
+    programmaticWrite = null;
+    scriptedScroll = null;
+  }
+  releaseCancelledContacts();
+  if (cancelledTouchContacts.size > 0 || nativeScrollers.size > 0 || nativeTouchContacts.size > 0) {
+    retireCancelledContacts();
+  }
 }
 
 function armScrollFallback(scroller) {
@@ -1042,19 +1066,7 @@ function armScrollFallback(scroller) {
       settleNativeScroller(scroller);
       return;
     }
-    wheelSurfaces.delete(scroller);
-    touchScrollers.delete(scroller);
-    nativeScrollers.delete(scroller);
-    if (wheelSurfaces.size === 0) {
-      wheelScrollActive = false;
-      wheelScrollPending = false;
-      programmaticWrite = null;
-      scriptedScroll = null;
-    }
-    releaseCancelledContacts();
-    if (cancelledTouchContacts.size > 0 || nativeScrollers.size > 0 || nativeTouchContacts.size > 0) {
-      retireCancelledContacts();
-    }
+    settleCancelledScroller(scroller);
   }, 120);
   nativeScrollTimers.set(scroller, fallback);
 }
@@ -1469,7 +1481,7 @@ function noteNativeScroll(target, event) {
   const timer = nativeScrollTimers.get(scroller);
   if (timer) clearTimeout(timer);
   nativeScrollTimers.delete(scroller);
-  if (nativeTouchContacts.size === 0 || abandonedTouchScroll || !scrollEndSupported()) armScrollFallback(scroller);
+  if (!liveTouchRemains() || abandonedTouchScroll || !scrollEndSupported()) armScrollFallback(scroller);
 }
 
 function noteNativeScrollEnd(target) {
@@ -1564,6 +1576,9 @@ function noteTouchCancel(event) {
   }
   armContactFallback();
   retireSettledWheelOverlaps();
+  if (!liveTouchRemains()) {
+    for (const scroller of nativeScrollers) armScrollFallback(scroller);
+  }
 }
 
 function clearDetachedParentTakeover() {
