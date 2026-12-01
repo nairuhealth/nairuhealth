@@ -570,7 +570,10 @@ let scrollbarBrowserOwned = false;
 let scrollbarIdleNonModal = false;
 let scrollbarConfirmed = false;
 let scrollbarAmbiguous = false;
+let scrollbarUnclassified = false;
+let scrollbarUnclassifiedModeless = false;
 let scrollbarMouseDown = false;
+let scrollbarMouseHeld = false;
 let scrollbarScrollSettled = false;
 const scrollbarPointers = new Set();
 const scrollbarGutterPointers = new Set();
@@ -660,6 +663,9 @@ function clearScrollbarHold() {
   scrollbarIdleNonModal = false;
   scrollbarConfirmed = false;
   scrollbarAmbiguous = false;
+  scrollbarUnclassified = false;
+  scrollbarUnclassifiedModeless = false;
+  scrollbarMouseHeld = false;
   scrollbarScrollSettled = false;
 }
 
@@ -695,6 +701,31 @@ function settleBrowserOwnedScrollbar() {
   if (modelessDailyTipOpen()) recheckHomeFocusUnderTip();
   scrollbarBrowserOwned = false;
   scrollbarAmbiguous = false;
+  scrollbarUnclassified = false;
+}
+
+function settleUnclassifiedScrollbar() {
+  if (scrollbarTimer) clearTimeout(scrollbarTimer);
+  scrollbarTimer = 0;
+  if (scrollbarPointerHeld() || scrollbarMouseDown || scrollbarMouseHeld || scrollbarGutterHeld()) return;
+  if (!(scrollbarSurface instanceof HTMLElement)) {
+    scrollbarBrowserOwned = false;
+    scrollbarUnclassified = false;
+    scrollbarAwaitingScrollEnd = false;
+    return;
+  }
+  scrollbarUnclassifiedModeless = true;
+  scrollbarIdleNonModal = true;
+  scrollbarSurface = null;
+  scrollbarConfirmed = false;
+  scrollbarAwaitingScrollEnd = false;
+  scrollbarScrollSettled = false;
+  nativeScrollEnded.forEach((notify) => notify(false));
+  flushDeferredReveal();
+  if (modelessDailyTipOpen()) recheckHomeFocusUnderTip();
+  scrollbarBrowserOwned = false;
+  scrollbarAmbiguous = false;
+  scrollbarUnclassified = false;
 }
 
 function finishAmbiguousScrollbar() {
@@ -722,10 +753,14 @@ function finishAmbiguousScrollbar() {
 function scheduleScrollbarIdle() {
   if (scrollbarTimer) clearTimeout(scrollbarTimer);
   scrollbarTimer = 0;
-  if (scrollbarPointerHeld() || scrollbarMouseDown) return;
+  if (scrollbarPointerHeld() || scrollbarMouseDown || scrollbarMouseHeld) return;
+  if (scrollbarUnclassified) {
+    scrollbarTimer = setTimeout(settleUnclassifiedScrollbar, 120);
+    return;
+  }
+  if (scrollbarAmbiguous) return;
   if (scrollEndSupported() && (scrollbarBrowserOwned || scrollbarAwaitingScrollEnd)) return;
   if (scrollbarBrowserOwned && !scrollEndSupported()) {
-    if (scrollbarAmbiguous) return;
     scrollbarTimer = setTimeout(settleBrowserOwnedScrollbar, 120);
     return;
   }
@@ -741,11 +776,19 @@ function noteScrollbarMouseDown(event) {
   if (scroller instanceof HTMLElement) holdScrollbarSurface(scroller, true);
 }
 
+function noteScrollbarMouseButtons(event) {
+  if (!event || event.pointerType === "touch" || event.pointerType === "pen") return;
+  if (typeof event.buttons !== "number") return;
+  scrollbarMouseHeld = (event.buttons & 1) === 1;
+}
+
 function noteScrollbarMouseUp(event) {
   if (event?.button != null && event.button !== 0) return;
+  const mouseOwned = scrollbarAmbiguous && (scrollbarMouseHeld || scrollbarMouseDown);
   scrollbarMouseDown = false;
+  scrollbarMouseHeld = false;
   if (scrollbarPointerHeld()) return;
-  if (scrollbarAmbiguous) {
+  if (mouseOwned) {
     finishAmbiguousScrollbar();
     return;
   }
@@ -760,7 +803,7 @@ function noteScrollbarMouseUp(event) {
 
 function armScrollbarIdle() {
   const tipOpen = dailyTipOpen();
-  if (scrollbarBrowserOwned && !scrollbarAmbiguous && (scrollbarIdleNonModal || tipOpen)) {
+  if (scrollbarBrowserOwned && !scrollbarAmbiguous && !scrollbarUnclassified && (scrollbarIdleNonModal || tipOpen)) {
     scrollbarIdleNonModal = false;
     notifyScrollbarHoldStarted();
   }
@@ -774,7 +817,7 @@ function scrollbarDelaysTip() {
 }
 
 function scrollbarTipStaysNonModal() {
-  return scrollbarIdleNonModal && !scrollEndSupported();
+  return scrollbarUnclassifiedModeless || (scrollbarIdleNonModal && !scrollEndSupported());
 }
 
 function noteScrollbarPointerDown(event) {
@@ -800,11 +843,11 @@ function noteScrollbarPointerDown(event) {
 function noteScrollbarPointerUp(event) {
   if (!event || event.pointerType === "touch") return;
   if (scrollbarAmbiguous && (event.button == null || event.button === 0)) {
-    if (event.pointerId != null && scrollbarPointers.has(event.pointerId)) {
-      scrollbarPointers.delete(event.pointerId);
-      scrollbarGutterPointers.delete(event.pointerId);
-    }
-    if (scrollbarPointerHeld() || scrollbarMouseDown) return;
+    const tracked = event.pointerId != null && scrollbarPointers.has(event.pointerId);
+    if (!tracked) return;
+    scrollbarPointers.delete(event.pointerId);
+    scrollbarGutterPointers.delete(event.pointerId);
+    if (scrollbarPointerHeld() || scrollbarMouseDown || scrollbarMouseHeld) return;
     finishAmbiguousScrollbar();
     return;
   }
@@ -844,14 +887,17 @@ function scrollbarScrollEvidence(event) {
 function noteScrollbarDrag(scroller, event, browserOwned) {
   const requested = !!browserOwned;
   const confirmed = requested && scrollbarScrollEvidence(event);
-  const ambiguous = requested && !confirmed && !wheelScrollActive;
-  browserOwned = confirmed || ambiguous;
+  const mouseOwns = scrollbarMouseHeld || scrollbarMouseDown;
+  const unclassified = requested && !confirmed && !mouseOwns && !wheelScrollActive;
+  const ambiguous = requested && !confirmed && mouseOwns && !wheelScrollActive;
+  browserOwned = confirmed || ambiguous || unclassified;
   scrollbarScrollSettled = false;
   if (scrollbarPointerHeld() || browserOwned || scrollbarGutterHeld()) {
     if (scrollbarCandidateTimer) clearTimeout(scrollbarCandidateTimer);
     scrollbarCandidateTimer = 0;
     scrollbarCandidate = null;
     scrollbarAmbiguous = ambiguous && !scrollbarPointerHeld() && !scrollbarGutterHeld();
+    scrollbarUnclassified = unclassified && !scrollbarPointerHeld() && !scrollbarGutterHeld();
     const browserOwnedHold = confirmed && !scrollbarPointerHeld() && scrollEndSupported();
     holdScrollbarSurface(scroller, scrollbarGutterHeld() || (browserOwnedHold && dailyTipOpen()));
     if (browserOwned && !scrollbarPointerHeld()) scrollbarBrowserOwned = true;
@@ -1551,7 +1597,8 @@ function noteNativeScrollEnd(target) {
   const scroller = scrollingHoldTarget(target);
   if (scrollEndSupported() && scroller && scrollbarSurface === scroller) {
     scrollbarScrollSettled = true;
-    if (!scrollbarAmbiguous && !scrollbarGutterHeld() && !scrollbarMouseDown) releaseScrollbarHold();
+    if (scrollbarUnclassified && !scrollbarMouseHeld && !scrollbarMouseDown && !scrollbarGutterHeld()) settleUnclassifiedScrollbar();
+    else if (!scrollbarAmbiguous && !scrollbarUnclassified && !scrollbarGutterHeld() && !scrollbarMouseDown && !scrollbarMouseHeld) releaseScrollbarHold();
   }
   if (!scroller || !nativeScrollers.has(scroller)) return;
   if (touchScrollers.has(scroller) && wheelSurfaces.has(scroller)) {
@@ -1745,6 +1792,8 @@ export function bindAppScrollListeners() {
   document.addEventListener("pointerup", onScrollbarPointerUp, true);
   document.addEventListener("pointercancel", onScrollbarPointerUp, true);
   document.addEventListener("mousedown", noteScrollbarMouseDown, true);
+  document.addEventListener("mousemove", noteScrollbarMouseButtons, true);
+  document.addEventListener("pointermove", noteScrollbarMouseButtons, true);
   document.addEventListener("mouseup", noteScrollbarMouseUp, true);
   document.addEventListener("wheel", onWheel, { capture: true, passive: true });
   document.addEventListener("touchstart", onTouchStart, true);
@@ -1761,8 +1810,11 @@ export function bindAppScrollListeners() {
     document.removeEventListener("pointerup", onScrollbarPointerUp, true);
     document.removeEventListener("pointercancel", onScrollbarPointerUp, true);
     document.removeEventListener("mousedown", noteScrollbarMouseDown, true);
+    document.removeEventListener("mousemove", noteScrollbarMouseButtons, true);
+    document.removeEventListener("pointermove", noteScrollbarMouseButtons, true);
     document.removeEventListener("mouseup", noteScrollbarMouseUp, true);
     scrollbarMouseDown = false;
+    scrollbarMouseHeld = false;
     scrollbarPointers.clear();
     scrollbarGutterPointers.clear();
     document.removeEventListener("wheel", onWheel, true);
@@ -11724,7 +11776,11 @@ export default function App() {
   const [dailyTipSeen, setDailyTipSeen] = useState(false);
   if (dailyTipSeen) {
     if (tipPresentedModal != null) setTipPresentedModal(null);
-  } else if (showDailyTip && tipPresentedModal == null) setTipPresentedModal(!scrollbarTipStaysNonModal());
+  } else if (showDailyTip && tipPresentedModal == null) {
+    const modelessTip = scrollbarTipStaysNonModal();
+    if (scrollbarUnclassifiedModeless) scrollbarUnclassifiedModeless = false;
+    setTipPresentedModal(!modelessTip);
+  }
   const [alertsSeen, setAlertsSeen] = useState(false);
   const [sheetCount, setSheetCount] = useState(0);
   const [tipDue, setTipDue] = useState(false);
