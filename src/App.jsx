@@ -629,6 +629,12 @@ function dailyTipOpen() {
   return typeof document !== "undefined" && !!document.querySelector("[aria-label=\"Today's Health Tip\"]");
 }
 
+function modelessDailyTipOpen() {
+  if (typeof document === "undefined") return false;
+  const tip = document.querySelector("[aria-label=\"Today's Health Tip\"]");
+  return tip instanceof HTMLElement && !tip.hidden && tip.getAttribute("aria-modal") !== "true";
+}
+
 function holdScrollbarSurface(scroller, dismissTip) {
   const starting = !(scrollbarSurface instanceof HTMLElement);
   scrollbarSurface = scroller;
@@ -684,7 +690,7 @@ function settleBrowserOwnedScrollbar() {
   scrollbarScrollSettled = false;
   nativeScrollEnded.forEach((notify) => notify(false));
   flushDeferredReveal();
-  recheckHomeFocusUnderTip();
+  if (modelessDailyTipOpen()) recheckHomeFocusUnderTip();
   scrollbarBrowserOwned = false;
 }
 
@@ -789,7 +795,14 @@ function releaseScrollbarOnFocusLoss() {
   scrollbarCandidate = null;
 }
 
+function scrollbarScrollEvidence(event) {
+  if (event?.detail === "scrollbar") return true;
+  if (scrollbarGutterHeld()) return true;
+  return scrollbarMouseDown && scrollbarSurface instanceof HTMLElement;
+}
+
 function noteScrollbarDrag(scroller, event, browserOwned) {
+  browserOwned = !!browserOwned && scrollbarScrollEvidence(event);
   scrollbarScrollSettled = false;
   if (scrollbarPointerHeld() || browserOwned || scrollbarGutterHeld()) {
     if (scrollbarCandidateTimer) clearTimeout(scrollbarCandidateTimer);

@@ -1649,16 +1649,22 @@ appBrowserTest("a native Home scrollbar scrollend opens the daily tip and other 
     assert.ok(Math.abs(openedAt - paused.top) < 2, `opening the tip keeps the scrollbar offset (${openedAt} from ${paused.top})`);
     const programmed = await evaluate(`(() => {
       const scroller = document.querySelector("[data-app-scroll]");
+      const dialog = document.querySelector("[aria-label=\\"Today's Health Tip\\"]");
+      window.__tipDialog = dialog;
       const before = scroller.scrollTop;
-      document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, buttons: 1, pointerId: 4, pointerType: "mouse", clientX: 24, clientY: 24 }));
       scroller.scrollTop = before + 80;
+      const during = document.querySelector("[aria-label=\\"Today's Health Tip\\"]") === dialog;
+      document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, buttons: 1, pointerId: 4, pointerType: "mouse", clientX: 24, clientY: 24 }));
       document.body.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, button: 0, buttons: 0, pointerId: 4, pointerType: "mouse", clientX: 24, clientY: 24 }));
-      return scroller.scrollTop > before;
+      const after = document.querySelector("[aria-label=\\"Today's Health Tip\\"]") === dialog;
+      return { moved: scroller.scrollTop > before, during, after };
     })()`);
-    assert.equal(programmed, true, "a scripted scroll moves Home");
+    assert.equal(programmed.moved, true, "a scripted scroll moves Home");
+    assert.equal(programmed.during, true, "the original daily tip stays mounted through the programmatic scroll");
+    assert.equal(programmed.after, true, "the original daily tip stays mounted after the outside pointer");
     await new Promise((resolve) => setTimeout(resolve, 80));
-    const afterProgram = await evaluate(`!!document.querySelector("[aria-label=\\"Today's Health Tip\\"]")`);
-    assert.equal(afterProgram, true, "an outside pointer and a programmatic scroll leave the daily tip open");
+    const afterProgram = await evaluate(`document.querySelector("[aria-label=\\"Today's Health Tip\\"]") === window.__tipDialog`);
+    assert.equal(afterProgram, true, "an outside pointer and a programmatic scroll leave the original daily tip mounted");
     const wheeled = await evaluate(`(() => {
       const scroller = document.querySelector("[data-app-scroll]");
       const before = scroller.scrollTop;
