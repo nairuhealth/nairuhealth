@@ -580,6 +580,8 @@ let scrollbarPenMoveCompat = false;
 let scrollbarPenPressTimer = 0;
 let scrollbarPenReleaseTimer = 0;
 let scrollbarPenMoveTimer = 0;
+let scrollbarTouchCompat = false;
+let scrollbarTouchCompatTimer = 0;
 let scrollbarScrollSettled = false;
 const scrollbarPointers = new Set();
 const scrollbarGutterPointers = new Set();
@@ -825,6 +827,21 @@ function clearPenCompat() {
   consumePenMoveCompat();
 }
 
+function noteRecentTouch() {
+  scrollbarTouchCompat = true;
+  if (scrollbarTouchCompatTimer) clearTimeout(scrollbarTouchCompatTimer);
+  scrollbarTouchCompatTimer = setTimeout(() => {
+    scrollbarTouchCompat = false;
+    scrollbarTouchCompatTimer = 0;
+  }, 0);
+}
+
+function clearRecentTouch() {
+  scrollbarTouchCompat = false;
+  if (scrollbarTouchCompatTimer) clearTimeout(scrollbarTouchCompatTimer);
+  scrollbarTouchCompatTimer = 0;
+}
+
 function penContactOpen() {
   if (scrollbarPenPressCompat || scrollbarPenReleaseCompat || scrollbarPenMoveCompat) return true;
   for (const id of scrollbarPointers) {
@@ -854,8 +871,19 @@ function touchCompatMouse(event) {
   return event?.sourceCapabilities?.firesTouchEvents === true;
 }
 
+function mouseGutterTracked() {
+  return scrollbarMouseDown || scrollbarMouseHeld || scrollbarMousePointerIds.size > 0;
+}
+
+function ambiguousLegacyMouse(event) {
+  if (!scrollbarTouchCompat || !mouseGutterTracked()) return false;
+  if (!event || event.pointerType === "pen" || event.pointerType === "touch") return false;
+  if (touchCompatMouse(event)) return false;
+  return event.sourceCapabilities == null;
+}
+
 function noteScrollbarMouseDown(event) {
-  if (touchCompatMouse(event)) return;
+  if (touchCompatMouse(event) || ambiguousLegacyMouse(event)) return;
   if (event?.pointerType === "pen" || scrollbarPenPressCompat) {
     consumePenPressCompat();
     return;
@@ -899,7 +927,8 @@ function trackedMousePointerReleased(event) {
 }
 
 function noteScrollbarMouseButtons(event) {
-  if (!event || event.pointerType === "touch" || touchCompatMouse(event)) return;
+  if (event?.pointerType === "touch") noteRecentTouch();
+  if (!event || event.pointerType === "touch" || touchCompatMouse(event) || ambiguousLegacyMouse(event)) return;
   if (event.pointerType === "pen") {
     expectPenCompat("move");
     return;
@@ -917,7 +946,7 @@ function noteScrollbarMouseButtons(event) {
 }
 
 function noteScrollbarMouseUp(event) {
-  if (touchCompatMouse(event)) return;
+  if (touchCompatMouse(event) || ambiguousLegacyMouse(event)) return;
   if (event?.pointerType === "pen" || scrollbarPenReleaseCompat) {
     consumePenReleaseCompat();
     return;
@@ -946,6 +975,7 @@ function scrollbarTipStaysNonModal() {
 }
 
 function noteScrollbarPointerDown(event) {
+  if (event?.pointerType === "touch") noteRecentTouch();
   if (!event || event.pointerType === "touch") return;
   if (event.button != null && event.button !== 0) return;
   if (event.pointerType === "pen") expectPenCompat("press");
@@ -968,6 +998,7 @@ function noteScrollbarPointerDown(event) {
 }
 
 function noteScrollbarPointerUp(event) {
+  if (event?.pointerType === "touch") noteRecentTouch();
   if (!event || event.pointerType === "touch") return;
   if (event.pointerType === "pen" && event.type === "pointerup") expectPenCompat("release");
   if (event.pointerType === "pen" && (scrollbarMouseHeld || scrollbarMouseDown)) {
@@ -1012,6 +1043,7 @@ function releaseScrollbarOnFocusLoss() {
   scrollbarGutterPointers.clear();
   scrollbarMousePointerIds.clear();
   clearPenCompat();
+  clearRecentTouch();
   scrollbarMouseDown = false;
   scrollbarMouseHeld = false;
   if (scrollbarSurface) {
@@ -1647,6 +1679,7 @@ function retireDisconnectedScrollers() {
 }
 
 function noteTouchStart(event) {
+  noteRecentTouch();
   eachTouch(event?.changedTouches, (touch) => rememberTouch(touch, event?.target));
   rememberScrollOffsets(event?.target);
 }
@@ -1790,6 +1823,7 @@ function finishTouchContacts() {
 }
 
 function noteTouchContactEnd(event) {
+  noteRecentTouch();
   const changed = event?.changedTouches;
   const touches = event?.touches;
   if (changed && typeof changed.length === "number" && changed.length > 0) {
@@ -1817,6 +1851,7 @@ function noteTouchContactEnd(event) {
 }
 
 function noteTouchCancel(event) {
+  noteRecentTouch();
   if (!(nativeScrollGesture || scrollTakeovers > 0 || nativeScrollers.size > 0)) {
     noteTouchContactEnd(event);
     return;
@@ -1961,6 +1996,7 @@ export function bindAppScrollListeners() {
     scrollbarMouseDown = false;
     scrollbarMouseHeld = false;
     clearPenCompat();
+    clearRecentTouch();
     scrollbarPointers.clear();
     scrollbarGutterPointers.clear();
     scrollbarMousePointerIds.clear();
